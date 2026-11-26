@@ -321,53 +321,28 @@ rm -rf "$GATE_OUT_DIR"
 "$KUJO_BIN" run main.kujo run examples/release_gate_suite.json --output-dir "$GATE_OUT_DIR" --summary-only > "$GATE_LOG_FILE" 2>&1 &
 GATE_PID=$!
 
-gate_success=0
 gate_timed_out=0
 gate_start_epoch="$(date +%s)"
 
-while true; do
-
-    if [ -f "$GATE_OUT_DIR/summary.json" ] && [ -f "$GATE_OUT_DIR/artifact-manifest.json" ]; then
-        if grep -q '"status":"PASS"' "$GATE_OUT_DIR/summary.json" && grep -q '"artifacts"' "$GATE_OUT_DIR/artifact-manifest.json"; then
-            gate_success=1
-            break
-        fi
-    fi
-
-    if ! kill -0 "$GATE_PID" 2>/dev/null; then
-        break
-    fi
-
+while kill -0 "$GATE_PID" 2>/dev/null; do
     gate_now_epoch="$(date +%s)"
     gate_elapsed_seconds=$((gate_now_epoch - gate_start_epoch))
     if [ "$gate_elapsed_seconds" -ge "$GATE_TIMEOUT_SECONDS" ]; then
         gate_timed_out=1
+        kill -KILL "$GATE_PID" 2>/dev/null || true
         break
     fi
-
     sleep 0.05
 done
 
-if [ "$gate_success" -eq 1 ]; then
-    if kill -0 "$GATE_PID" 2>/dev/null; then
-        kill "$GATE_PID" 2>/dev/null || true
-    fi
-    wait "$GATE_PID" 2>/dev/null || true
-else
+gate_exit_code=0
+wait "$GATE_PID" || gate_exit_code=$?
+if [ "$gate_timed_out" -eq 1 ] || [ "$gate_exit_code" -ne 0 ]; then
     if [ "$gate_timed_out" -eq 1 ]; then
-        echo "FAIL: Release gate suite watchdog timed out after ${GATE_TIMEOUT_SECONDS}s before PASS artifacts were produced"
+        echo "FAIL: Release gate suite watchdog timed out after ${GATE_TIMEOUT_SECONDS}s before Eval completed"
     else
-        if wait "$GATE_PID"; then
-            gate_exit_code=0
-        else
-            gate_exit_code=$?
-        fi
         echo "FAIL: Release gate suite execution command returned non-zero (exit $gate_exit_code)"
     fi
-    if kill -0 "$GATE_PID" 2>/dev/null; then
-        kill "$GATE_PID" 2>/dev/null || true
-    fi
-    wait "$GATE_PID" 2>/dev/null || true
     if [ -f "$GATE_LOG_FILE" ]; then
         tail -n 40 "$GATE_LOG_FILE"
     fi
@@ -379,8 +354,8 @@ if [ -f "$GATE_LOG_FILE" ] && ! grep -q "Summary: PASS" "$GATE_LOG_FILE"; then
     tail -n 40 "$GATE_LOG_FILE"
     exit 1
 fi
-if [ ! -f "$GATE_OUT_DIR/summary.json" ]; then
-    echo "FAIL: Missing summary artifact: $GATE_OUT_DIR/summary.json"
+if ! grep -q '"status":"PASS"' "$GATE_OUT_DIR/summary.json"; then
+    echo "FAIL: Release gate summary missing PASS status"
     exit 1
 fi
 if [ ! -f "$GATE_OUT_DIR/artifact-manifest.json" ]; then
@@ -391,12 +366,17 @@ if ! grep -q '"artifacts"' "$GATE_OUT_DIR/artifact-manifest.json"; then
     echo "FAIL: Artifact manifest missing artifacts payload"
     exit 1
 fi
+if ! "$KUJO_BIN" run main.kujo verify-receipt "$GATE_OUT_DIR/eval-receipt.json" --json >> "$GATE_LOG_FILE" 2>&1; then
+    echo "FAIL: Release gate evidence receipt did not verify"
+    tail -n 40 "$GATE_LOG_FILE"
+    exit 1
+fi
 echo "PASS: Release gate suite executes successfully"
 rm -rf "$GATE_OUT_DIR"
 rm -f "$GATE_LOG_FILE"
 echo ""
 
-# Gate 5: List checks shows all 20 types
+# Gate 5: List all supported check types
 echo "[GATE 5] Check type count..."
 if ! CHECKS_OUT="$($KUJO_BIN run main.kujo list-checks 2>&1)"; then
     echo "FAIL: list-checks command execution failed"
