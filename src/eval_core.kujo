@@ -786,6 +786,11 @@ func safe_assertion(check, params) {
 }
 
 export func run_suite(config_path, options) {
+    return run_loaded_suite(load_config(config_path), options)
+}
+
+// CLI planning and execution share the same admitted definition across trials.
+export func run_loaded_suite(result, options) {
 	opts := {}
 	if type(options) == "dict" {
 		opts = options
@@ -821,7 +826,6 @@ export func run_suite(config_path, options) {
 	selection := {"filter_pattern": filter_pattern, "exclude_pattern": exclude_pattern,
 		"tags_list": tags_list, "skip_tags_list": skip_tags_list, "only_failed_list": only_failed_list,
 		"only_failed_requested": dict_get_or(opts, "only_failed_requested", false)}
-	result := load_config(config_path)
 
 	if result["ok"] == false {
 		return make_result(false, dict_get_or(result, "error", "Config load failed"), {"suite_name": "", "passed": 0, "failed": 0, "skipped": 0, "total": 0, "duration_ms": 0, "test_results": [], "timestamp": ""})

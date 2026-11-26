@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Publish a coherent set of run artifacts when a report executes a suite. Reject damaged cached runs and reserved summary-channel paths before invoking suite hooks.
+- Verify the full checksum inventory, check receipt policy and case identities, and match cached report bytes before reuse.
+- Freeze a CLI invocation's suite definition across trials, honor suite worker defaults, bound selected JSON reads, and let idle watchers sleep.
 - Add exclusive case outcomes, policy verdicts, explicit coverage and incomplete-run exit status.
 - Preserve lifecycle, retry and repeated-trial observations.
 - Add digest-bound receipts, case-aware comparisons and auditable baselines.

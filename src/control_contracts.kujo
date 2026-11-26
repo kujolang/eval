@@ -1,6 +1,6 @@
 # Producer-neutral workflow-control result helpers for Eval.
 
-from src.common import dict_get_or, normalize_string, make_result
+from src.common import dict_get_or, normalize_string, make_result, read_selected_text, hash_artifact_file
 from src.outcome import verdict_for
 
 func iso_at_ms(timestamp_ms) {
@@ -37,7 +37,7 @@ export func load_subject_context(path, default_run_id) {
 
     payload := null
     try {
-        payload = parse_json(read_file(requested_path))
+        payload = parse_json(read_selected_text(requested_path, 1048576))
     } except err {
         return make_result(false, "Subject context is not valid JSON: " + requested_path, {"path": requested_path})
     }
@@ -69,11 +69,8 @@ export func load_subject_context(path, default_run_id) {
 
 export func make_evidence_ref(id, kind, path, media_type, subject, created_at) {
     integrity := {"status": "unverified"}
-    if path_exists(path) == true {
-        try {
-            integrity = {"status": "sha256", "sha256": sha256(read_file(path))}
-        } except err {}
-    }
+    digest := hash_artifact_file(path)
+    if digest != "" { integrity = {"status": "sha256", "sha256": digest} }
     return {
         "schema": "kujo.evidence-ref/v1",
         "id": id,
@@ -101,7 +98,7 @@ export func build_evaluation_result(results_data, config_path, subject_data, sta
     }
     config_sha256 := dict_get_or(results_data, "definition_sha256", "")
     if config_sha256 == "" && path_exists(config_path) == true {
-        try { config_sha256 = sha256(read_file(config_path)) } except err { config_sha256 = "" }
+        try { config_sha256 = sha256(read_selected_text(config_path, 1048576)) } except err { config_sha256 = "" }
     }
     evaluator := {"name": "eval", "version": "2.0.0"}
     if config_sha256 != "" { evaluator["configuration_sha256"] := config_sha256 }

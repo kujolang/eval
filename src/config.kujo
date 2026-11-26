@@ -30,7 +30,7 @@ DEFAULT_HISTORY_RETENTION_RUNS := 200
 DEFAULT_AUX_ARTIFACT_RETENTION_FILES := 25
 DEFAULT_PARALLEL_WORKERS := 1
 
-from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result
+from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text
 
 func is_known_policy_profile(profile_name) {
 	if profile_name == "strict-ci" || profile_name == "local-dev" || profile_name == "release-gate" {
@@ -551,8 +551,10 @@ export func lint_config_file(config_path) {
 	}
 
 	raw := ""
+	oversized := false
 	try {
-		raw = read_file(path)
+		oversized = file_size(path) > MAX_CONFIG_SIZE_BYTES
+		if oversized == false { raw = read_selected_text(path, MAX_CONFIG_SIZE_BYTES) }
 	} except err {
 		diagnostics = append_lint_diagnostic(diagnostics, "CFG_READ_FAILED", "$", "Failed to read config file: " + path, "Check file permissions and retry.")
 		return make_result(false, "Config lint failed with 1 diagnostic", {
@@ -563,7 +565,7 @@ export func lint_config_file(config_path) {
 		})
 	}
 
-	if len(raw) > MAX_CONFIG_SIZE_BYTES {
+	if oversized {
 		diagnostics = append_lint_diagnostic(diagnostics, "CFG_SIZE_LIMIT", "$", "Config exceeds maximum size of " + to_string(MAX_CONFIG_SIZE_BYTES) + " bytes", "Split large suites into multiple configs and run them independently.")
 		return make_result(false, "Config lint failed with 1 diagnostic", {
 			"path": path,
@@ -723,11 +725,14 @@ export func load_config(config_path) {
 	}
 
 	raw := ""
-	try { raw = read_file(path) } except err {
+	try {
+		if file_size(path) > MAX_CONFIG_SIZE_BYTES {
+			return make_result(false, "Config file exceeds maximum size of " + to_string(MAX_CONFIG_SIZE_BYTES) + " bytes", {"path": path})
+		}
+		raw = read_selected_text(path, MAX_CONFIG_SIZE_BYTES)
+	} except err {
 		return make_result(false, "Failed to read config file: " + path, {"path": path})
 	}
-
-	if len(raw) > MAX_CONFIG_SIZE_BYTES { return make_result(false, "Config file exceeds maximum size of " + to_string(MAX_CONFIG_SIZE_BYTES) + " bytes", {"path": path}) }
 
 	cfg := {}
 	try { cfg = parse_json(raw) } except err {

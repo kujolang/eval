@@ -21,11 +21,11 @@
 #   eval report
 #   eval compare
 
-from src.eval_core import run_suite, compare_runs, contract_version
+from src.eval_core import run_loaded_suite, compare_runs, contract_version
 from src.config import init_config, load_config, default_config_path, KNOWN_CHECKS, lint_config_file, policy_explain_config
-from src.report import save_report, save_report_with_options, print_report
+from src.report import save_report_with_options, print_report
 from src.snapshot import list_snapshots, delete_snapshot
-from src.common import dict_get_or, normalize_string, normalize_int, make_result
+from src.common import dict_get_or, normalize_string, normalize_int, make_result, read_selected_text, hash_artifact_file
 from src.cli import parse_cli_flags, print_help
 from src.control_contracts import load_subject_context, make_evidence_ref, build_evaluation_result
 from src.outcome import percent, case_outcome, exit_for, status_for, trials_result
@@ -303,6 +303,18 @@ func resolve_summary_channel_path(flags, output_dir) {
     return output_dir + "/cli-summary.json"
 }
 
+func summary_channel_path_conflicts(path, output_dir) {
+    parent := dirname(path)
+    if parent == "" { parent = "." }
+    if path_is_dir(parent) == false { return true }
+    if path_absolute(parent) != path_absolute(output_dir) { return false }
+    name := lower(basename(path))
+    return starts_with(name, "eval-report.") || contains([
+        "last_run.json", "history.json", "badge.json", "last_failures.json", "summary.json",
+        "evaluation-result.json", "eval-receipt.json", "artifact-manifest.json", ".eval-publish.lock"
+    ], name)
+}
+
 func write_summary_channel(summary_channel_path, payload) {
     if write_file_replace(summary_channel_path, to_json(payload)) == false {
         return make_result(false, "Failed to write machine summary channel: " + summary_channel_path, {"path": summary_channel_path})
@@ -310,43 +322,19 @@ func write_summary_channel(summary_channel_path, payload) {
     return make_result(true, "", {"path": summary_channel_path})
 }
 
-func checksum_entry_for_artifact(path) {
-    content := ""
-    checksum := ""
-    exists := path_exists(path) == true
-    if exists {
-        try {
-            content = read_file(path)
-            checksum = sha256(content)
-        } except err {}
-    }
-
-    return {
-        "path": path,
-        "exists": exists,
-        "sha256": checksum
-    }
-}
-
 func build_artifact_checksums(artifact_entries) {
     checksum_entries := []
-    i := 0
-    while i < len(artifact_entries) {
-        entry := artifact_entries[i]
-        if type(entry) == "dict" {
-            path := normalize_string(dict_get_or(entry, "path", ""), "")
-            if path != "" {
-                checksum_entries = push(checksum_entries, checksum_entry_for_artifact(path))
-            }
+    seen := {}
+    for entry in artifact_entries {
+        path := entry["path"]
+        checksum := hash_artifact_file(path)
+        if checksum == "" || has_key(seen, path) == 1 {
+            return make_result(false, "Cannot checksum an unreadable or duplicate artifact: " + path, {})
         }
-        i := i + 1
+        seen[path] := true
+        checksum_entries = push(checksum_entries, {"path": path, "exists": true, "sha256": checksum})
     }
-
-    return {
-        "algorithm": "sha256",
-        "entries": checksum_entries,
-        "generated_at_ms": time()
-    }
+    return make_result(true, "", {"algorithm": "sha256", "entries": checksum_entries, "generated_at_ms": time()})
 }
 
 func write_artifact_manifest(output_dir, results_data, command_name, artifact_entries, include_checksums) {
@@ -359,7 +347,9 @@ func write_artifact_manifest(output_dir, results_data, command_name, artifact_en
         "artifacts": artifact_entries
     }
     if include_checksums {
-        manifest["checksums"] := build_artifact_checksums(artifact_entries)
+        checksums := build_artifact_checksums(artifact_entries)
+        if checksums["ok"] == false { return checksums }
+        manifest["checksums"] := checksums["data"]
     }
     if write_file_replace(manifest_path, to_json(manifest)) == false {
         return make_result(false, "Failed to write artifact manifest: " + manifest_path, {"path": manifest_path})
@@ -372,44 +362,43 @@ func verify_artifact_manifest_payload(manifest_path) {
         return make_result(false, "Manifest file not found: " + manifest_path, {"path": manifest_path})
     }
 
-    raw := ""
     manifest := {}
     try {
-        raw = read_file(manifest_path)
-        manifest = parse_json(raw)
+        parent := dirname(manifest_path)
+        if parent == "" { parent = "." }
+        manifest = parse_json(read_file_beneath(parent, basename(manifest_path), 1048576))
     } except err {
         return make_result(false, "Failed to read or parse manifest: " + manifest_path, {"path": manifest_path})
     }
 
     checksums := dict_get_or(manifest, "checksums", {})
-    algorithm := normalize_string(dict_get_or(checksums, "algorithm", ""), "")
+    algorithm := dict_get_or(checksums, "algorithm", "")
     entries := dict_get_or(checksums, "entries", [])
-    if algorithm != "sha256"||type(entries) != "array"||len(entries) == 0 {
-        return make_result(false, "Manifest does not include checksum entries. Re-run with --artifact-checksums or config artifact_checksums=true.", {"path": manifest_path})
+    artifacts := dict_get_or(manifest, "artifacts", [])
+    if algorithm != "sha256" || type(entries) != "array" || len(entries) == 0 ||
+        type(artifacts) != "array" || len(artifacts) != len(entries) {
+        return make_result(false, "Manifest needs one checksum for every declared artifact", {"path": manifest_path})
     }
-
-    failed_paths := []
-    i := 0
-    while i < len(entries) {
-        entry := entries[i]
-        if type(entry) == "dict" {
-            path := normalize_string(dict_get_or(entry, "path", ""), "")
-            expected := normalize_string(dict_get_or(entry, "sha256", ""), "")
-            if path == ""||expected == ""||path_exists(path) == false {
-                failed_paths = push(failed_paths, path)
-            } else {
-                actual := ""
-                try {
-                    actual = sha256(read_file(path))
-                } except err {
-                    actual = ""
-                }
-                if actual != expected {
-                    failed_paths = push(failed_paths, path)
-                }
-            }
+    declared := {}
+    for artifact in artifacts {
+        path := dict_get_or(artifact, "path", "")
+        if type(path) != "string" || path == "" || has_key(declared, path) == 1 ||
+            dict_get_or(artifact, "exists", false) != true {
+            return make_result(false, "Malformed or duplicate manifest artifact", {"path": manifest_path})
         }
-        i := i + 1
+        declared[path] := true
+    }
+    seen := {}
+    failed_paths := []
+    for entry in entries {
+        path := dict_get_or(entry, "path", "")
+        expected := dict_get_or(entry, "sha256", "")
+        if type(path) != "string" || path == "" || has_key(declared, path) == 0 ||
+            has_key(seen, path) == 1 || valid_digest(expected) == false || dict_get_or(entry, "exists", false) != true {
+            return make_result(false, "Malformed, duplicate or undeclared manifest checksum", {"path": manifest_path})
+        }
+        seen[path] := true
+        if hash_artifact_file(path) != expected { failed_paths = push(failed_paths, path) }
     }
 
     if len(failed_paths) > 0 {
@@ -492,11 +481,11 @@ func read_identity_option(flags) {
     if path == "" { return make_result(true, "", {}) }
     try {
         if file_size(path) > 1048576 { return make_result(false, "Identity exceeds 1 MiB", {}) }
-        return make_result(true, "", parse_json(read_file(path)))
+        return make_result(true, "", parse_json(read_selected_text(path, 1048576)))
     } except err { return make_result(false, "Cannot read identity JSON", {}) }
 }
 
-func command_run(parsed) {
+func command_run(parsed, as_report, config_load_result) {
     flags := parsed["flags"]
     positionals := parsed["positionals"]
     run_started_ms := time()
@@ -507,11 +496,9 @@ func command_run(parsed) {
     }
     config_path = normalize_string(dict_get_or(flags, "config", ""), config_path)
 
-    loaded_config := {}
-    config_load_result := load_config(config_path)
-    if config_load_result["ok"] == true {
-        loaded_config = dict_get_or(dict_get_or(config_load_result, "data", {}), "config", {})
-    }
+    if config_load_result == null { config_load_result = load_config(config_path) }
+    if config_load_result["ok"] == false { print(to_json(config_load_result)); exit(2) }
+    loaded_config := config_load_result["data"]["config"]
 
     output_dir := normalize_string(dict_get_or(flags, "output-dir", ""), normalize_string(dict_get_or(loaded_config, "output_dir", ""), "./eval_results"))
     snapshot_dir := normalize_string(dict_get_or(flags, "snapshot-dir", ""), normalize_string(dict_get_or(loaded_config, "snapshot_dir", ""), "./snapshots"))
@@ -546,7 +533,7 @@ func command_run(parsed) {
         is_json = true
     }
 
-    if is_json == false {
+    if is_json == false && as_report == false {
         print_lines(["Running eval suite: " + config_path, ""])
     }
 
@@ -574,14 +561,15 @@ func command_run(parsed) {
         print(to_json(identity_result))
         exit(2)
     }
-    parallel_workers_val := normalize_int(dict_get_or(flags, "parallel-workers", dict_get_or(flags, "parallel_workers", 1)), 1)
-    if parallel_workers_val < 1 {
-        parallel_workers_val = 1
-    }
+    parallel_workers_val := normalize_int(dict_get_or(flags, "parallel-workers", dict_get_or(flags, "parallel_workers", 0)), 0)
 
     lease := 0
     if dry_run_mode == false && config_load_result["ok"] == true {
         lease = publish_directory_lease(output_dir)
+        if summary_channel_path_conflicts(resolve_summary_channel_path(flags, output_dir), output_dir) {
+            print(to_json(make_result(false, "Summary channel needs an existing directory and an unused artifact name", {})))
+            exit(2)
+        }
         acceptance := dict_get_or(loaded_config, "acceptance", {})
         if dict_get_or(acceptance, "mode", "") == "strict" &&
             (path_exists(output_dir + "/last_run.json") == true || path_exists(output_dir + "/eval-receipt.json") == true) &&
@@ -629,7 +617,7 @@ func command_run(parsed) {
     all_runs := []
     if dry_run_mode { repeat_count = 1 }
     while len(all_runs) < repeat_count {
-        trial := run_suite(config_path, run_options)
+        trial := run_loaded_suite(config_load_result, run_options)
         if len(all_runs) == 0 && trial["ok"] == false {
             print(to_json(trial))
             exit(2)
@@ -638,41 +626,32 @@ func command_run(parsed) {
         if dict_get_or(trial["data"], "cancelled", false) == true { break }
     }
     results := trials_result(all_runs, repeat_count)
-    if dry_run_mode == false && dict_get_or(config_load_result["data"], "sha256", "") !=
-        dict_get_or(results["data"], "definition_sha256", "") {
-        print(to_json(make_result(false, "Suite changed between planning and execution", {})))
-        exit(2)
-    }
     if dry_run_mode {
         if is_json { print(to_json(results)) }
         return
-    }
-
-    try {
-        create_dir(output_dir)
-    } except err {}
-
-    save_result := save_report(results, output_dir, "eval-report", dict_get_or(flags, "format", "md"))
-    if save_result["ok"] == false {
-        print(to_json(make_result(false, dict_get_or(save_result, "error", "Failed to save report"), {})))
-        exit(2)
-    }
-    save_data := dict_get_or(save_result, "data", {})
-
-    artifact_entries := []
-    report_path := normalize_string(dict_get_or(save_data, "path", ""), "")
-    if report_path != "" {
-        artifact_entries = push(artifact_entries, make_artifact_entry("report", report_path))
     }
 
     stamped_result := results["data"]
     stamped_result["run_id"] := subject_data["subject"]["run_id"]
     results["data"] = stamped_result
     last_run_json := to_json(results)
-    if len(last_run_json) > 8388608 {
+    if byte_length(last_run_json) > 8388608 {
         print(to_json(make_result(false, "Evaluation result exceeds the 8 MiB receipt limit", {})))
         exit(2)
     }
+
+    report_format := dict_get_or(flags, "format", "md")
+    incremental := as_report && (bool_flag(dict_get_or(flags, "incremental", false), false) ||
+        bool_flag(dict_get_or(flags, "incremental-report", false), false))
+    save_result := save_report_with_options(results, output_dir, "eval-report", report_format, {"incremental_mode": incremental})
+    if save_result["ok"] == false {
+        print(to_json(make_result(false, dict_get_or(save_result, "error", "Failed to save report"), {})))
+        exit(2)
+    }
+    save_data := save_result["data"]
+    report_path := save_data["path"]
+    artifact_entries := [make_artifact_entry("report", report_path)]
+
     last_run_path := output_dir + "/last_run.json"
     if write_file_replace(last_run_path, last_run_json) == false {
         print(to_json(make_result(false, "Failed to write run artifact: " + last_run_path, {})))
@@ -769,9 +748,11 @@ func command_run(parsed) {
 
     summary_channel_path := resolve_summary_channel_path(flags, output_dir)
     manifest_path_target := output_dir + "/artifact-manifest.json"
+    artifact_command := "run"
+    if as_report { artifact_command = "report" }
     summary_channel_payload := {
-        "ok": (exit_for(results_data) == 0),
-        "command": "run",
+        "ok": (as_report || exit_for(results_data) == 0),
+        "command": artifact_command,
         "gate": summary_payload["gate"],
         "coverage": summary_payload["coverage"],
         "outcomes": summary_payload["outcomes"],
@@ -796,6 +777,12 @@ func command_run(parsed) {
         "manifest_path": manifest_path_target,
         "generated_at_ms": time()
     }
+    if as_report {
+        summary_channel_payload["from_cache"] := false
+        summary_channel_payload["report_incremental_mode"] := incremental
+        summary_channel_payload["report_incremental_cache_hit"] := dict_get_or(save_data, "incremental_cache_hit", false)
+        summary_channel_payload["report_incremental_unchanged_sections"] := dict_get_or(save_data, "unchanged_sections", [])
+    }
     summary_channel_result := write_summary_channel(summary_channel_path, summary_channel_payload)
     if summary_channel_result["ok"] == false {
         print(to_json(summary_channel_result))
@@ -803,7 +790,7 @@ func command_run(parsed) {
     }
     artifact_entries = push(artifact_entries, make_artifact_entry("cli_summary_channel", summary_channel_path))
 
-    manifest_result := write_artifact_manifest(output_dir, results_data, "run", artifact_entries, manifest_checksums_enabled)
+    manifest_result := write_artifact_manifest(output_dir, results_data, artifact_command, artifact_entries, manifest_checksums_enabled)
     if manifest_result["ok"] == false {
         print(to_json(manifest_result))
         exit(2)
@@ -814,6 +801,11 @@ func command_run(parsed) {
     if write_file_replace(receipt_path, to_json(receipt)) == false {
         print(to_json(make_result(false, "Failed to publish evaluation receipt", {})))
         exit(2)
+    }
+    if as_report {
+        file_unlock(lease)
+        show_rendered_report(flags, results, save_data, false, summary_channel_path)
+        return
     }
     if is_json { print(to_json(results)) }
     else if summary_only_mode { print_compact_summary(results) }
@@ -826,7 +818,6 @@ func command_run(parsed) {
 func command_report(parsed) {
     flags := parsed["flags"]
     positionals := parsed["positionals"]
-    report_started_ms := time()
     config_path := default_config_path()
     if len(positionals) > 1 {
         config_path = positionals[1]
@@ -840,7 +831,6 @@ func command_report(parsed) {
     }
 
     output_dir := normalize_string(dict_get_or(flags, "output-dir", ""), normalize_string(dict_get_or(loaded_config, "output_dir", ""), "./eval_results"))
-    snapshot_dir := normalize_string(dict_get_or(flags, "snapshot-dir", ""), normalize_string(dict_get_or(loaded_config, "snapshot_dir", ""), "./snapshots"))
     manifest_checksums_enabled := should_include_artifact_checksums(loaded_config, flags)
     aux_artifact_retention_files := normalize_int(dict_get_or(loaded_config, "aux_artifact_retention_files", 25), 25)
     if aux_artifact_retention_files < 0 {
@@ -884,44 +874,44 @@ func command_report(parsed) {
         return
     }
 
+    if dict_get_or(flags, "rerun", false) == true {
+        command_run(parsed, true, config_load_result)
+        return
+    }
+
     lease := publish_directory_lease(output_dir)
-    rerun_flag := dict_get_or(flags, "rerun", false)
-    should_rerun := false
-    if rerun_flag == true {
-        should_rerun = true
+    if summary_channel_path_conflicts(resolve_summary_channel_path(flags, output_dir), output_dir) {
+        print(to_json(make_result(false, "Summary channel needs an existing directory and an unused artifact name", {})))
+        exit(2)
+    }
+    last_run_path := output_dir + "/last_run.json"
+    if path_exists(last_run_path) == false {
+        file_unlock(lease)
+        command_run(parsed, true, config_load_result)
+        return
     }
 
     results := {}
-    loaded_from_cache := false
-
-    if should_rerun == false {
-        last_run_path := output_dir + "/last_run.json"
-        if path_exists(last_run_path) == true {
-            try {
-                raw := read_file(last_run_path)
-                cached := parse_json(raw)
-                if type(cached) == "dict" {
-                    results = cached
-                    loaded_from_cache = true
-                }
-            } except err {}
+    try {
+        raw := read_file_beneath(output_dir, "last_run.json", 8388608)
+        if path_exists(output_dir + "/eval-receipt.json") {
+            receipt := parse_json(read_file_beneath(output_dir, "eval-receipt.json", 1048576))
+            if dict_get_or(receipt, "result_sha256", "") != sha256(raw) {
+                print(to_json(make_result(false, "Saved run digest disagrees with its receipt. Use --rerun to execute again.", {})))
+                exit(1)
+            }
         }
+        results = parse_json(raw)
+        if type(dict_get_or(results, "data", null)) != "dict" {
+            print(to_json(make_result(false, "Saved run must contain a result object. Use --rerun to execute again.", {})))
+            exit(1)
+        }
+    } except err {
+        print(to_json(make_result(false, "Cannot read saved run. Use --rerun to execute again.", {})))
+        exit(1)
     }
 
-    if loaded_from_cache == false {
-        identity_result := read_identity_option(flags)
-        if identity_result["ok"] == false { print(to_json(identity_result)); exit(2) }
-        observed := run_suite(config_path, {
-            "identity": identity_result["data"],
-            "quiet": bool_flag(dict_get_or(flags, "json", false), false),
-            "policy_stage": normalize_string(dict_get_or(flags, "policy-stage", ""), ""),
-            "output_dir_override": output_dir,
-            "snapshot_dir_override": snapshot_dir
-        })
-        results = trials_result([observed], 1)
-    }
-
-    if results["ok"] == false {
+    if dict_get_or(results, "ok", false) != true {
         print(to_json(make_result(false, dict_get_or(results, "error", "Run failed"), {})))
         exit(1)
     }
@@ -950,10 +940,7 @@ func command_report(parsed) {
     }
     artifact_entries = push(artifact_entries, make_artifact_entry("summary", summary_path))
 
-    last_run_path := output_dir + "/last_run.json"
-    if path_exists(last_run_path) == true {
-        artifact_entries = push(artifact_entries, make_artifact_entry("last_run", last_run_path))
-    }
+    artifact_entries = push(artifact_entries, make_artifact_entry("last_run", last_run_path))
 
     history_path := output_dir + "/history.json"
     if path_exists(history_path) == true {
@@ -961,21 +948,6 @@ func command_report(parsed) {
     }
 
     evaluation_result_path := output_dir + "/evaluation-result.json"
-    if loaded_from_cache == false {
-        default_run_id := "eval-" + substring(sha256(config_path + "::" + to_string(report_started_ms)), 0, 24)
-        subject_context_result := load_subject_context(dict_get_or(flags, "subject-context", ""), default_run_id)
-        if subject_context_result["ok"] == false {
-            print(to_json(subject_context_result))
-            exit(1)
-        }
-        subject_data := dict_get_or(subject_context_result, "data", {})
-        evaluation_result_write := write_evaluation_result_artifact(output_dir, results_data, config_path, subject_data, report_started_ms, time(), report_path, last_run_path, summary_path, dict_get_or(flags, "format", "md"))
-        if evaluation_result_write["ok"] == false {
-            print(to_json(evaluation_result_write))
-            exit(1)
-        }
-        evaluation_result_path = dict_get_or(dict_get_or(evaluation_result_write, "data", {}), "path", evaluation_result_path)
-    }
     if path_exists(evaluation_result_path) == true {
         artifact_entries = push(artifact_entries, make_artifact_entry("evaluation_result", evaluation_result_path))
     }
@@ -996,7 +968,7 @@ func command_report(parsed) {
         "skipped": dict_get_or(results_data, "skipped", 0),
         "total": dict_get_or(results_data, "total", 0),
         "duration_ms": dict_get_or(results_data, "duration_ms", 0),
-        "from_cache": loaded_from_cache,
+        "from_cache": true,
         "report_cached": bool_flag(dict_get_or(save_data, "cached", false), false),
         "report_incremental_mode": bool_flag(dict_get_or(save_data, "incremental_mode", false), false),
         "report_incremental_cache_hit": bool_flag(dict_get_or(save_data, "incremental_cache_hit", false), false),
@@ -1023,6 +995,10 @@ func command_report(parsed) {
     prune_aux_backup_artifacts(output_dir, aux_artifact_retention_files)
     file_unlock(lease)
 
+    show_rendered_report(flags, results, save_data, true, summary_channel_path)
+}
+
+func show_rendered_report(flags, results, save_data, loaded_from_cache, summary_channel_path) {
     json_output := dict_get_or(flags, "json_output", false)
     json_output_flag := dict_get_or(flags, "json", false)
     is_json := false
@@ -1459,26 +1435,22 @@ func command_watch(parsed) {
     }
 
     last_content := ""
-    try {last_content = read_file(config_path)} except err {}
+    try {last_content = read_selected_text(config_path, 1048576)} except err {}
 
     loop_count := 0
     while loop_count < max_loops {
         loop_count = loop_count + 1
         current := ""
-        try {current = read_file(config_path)} except err {}
+        try {current = read_selected_text(config_path, 1048576)} except err {}
 
         if current != last_content&&current != "" {
             print("Change detected — re-running suite...")
-            command_run(parsed)
+            command_run(parsed, false, null)
             print("---")
             last_content = current
         }
 
-        start_wait := time()
-        while time() - start_wait < poll_ms {
-            noop := 0
-            noop = noop + 1
-        }
+        if poll_ms > 0 { sleep(poll_ms) }
     }
 }
 
@@ -1507,7 +1479,7 @@ if subcommand == "init" {
     command_init(parsed)
     exit(0)
 } else if subcommand == "run" {
-    command_run(parsed)
+    command_run(parsed, false, null)
     exit(0)
 } else if subcommand == "report" {
     command_report(parsed)

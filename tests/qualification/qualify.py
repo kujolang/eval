@@ -428,12 +428,88 @@ def subjective_oracle(d):
                       *identity(d, evidence), acceptance={"mode": "strict"})
     assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
 
+def coherent_report_publication(d):
+    run, _ = d.run([file_case("present")], "--output-dir", "out", "--artifact-checksums")
+    assert run.returncode == 0
+    (d.cwd / "present").unlink()
+    run = d.cli("report", str(d.path), "--rerun", "--output-dir", "out", "--artifact-checksums", "--json")
+    assert run.returncode == 0
+    report = json.loads(run.stdout)["data"]["results"]["data"]
+    saved = json.loads(d.read("last_run.json"))["data"]
+    receipt = json.loads(d.read("eval-receipt.json"))
+    projected = json.loads(d.read("evaluation-result.json"))
+    assert report["run_id"] == saved["run_id"] == receipt["run_id"] == projected["subject"]["run_id"]
+    assert report["gate"]["verdict"] == saved["gate"]["verdict"] == receipt["gate"]["verdict"] == projected["verdict"] == "fail"
+    assert d.cli("verify-receipt", "out/eval-receipt.json").returncode == 0
+    assert d.cli("verify-manifest", "--output-dir", "out", "--json").returncode == 0
+
+def safe_report_cache(d):
+    run, _ = d.run([file_case("present")], "--output-dir", "out", setup="touch observer")
+    assert run.returncode == 0
+    marker = d.cwd / "observer"
+    marker.unlink()
+    args = ("report", str(d.path), "--output-dir", "out", "--incremental", "--json")
+    assert d.cli(*args).returncode == 0
+    rendered = d.output / "eval-report.md"
+    expected = rendered.read_bytes()
+    rendered.write_text("unrelated old report\n")
+    second = d.cli(*args)
+    assert second.returncode == 0 and rendered.read_bytes() == expected
+    assert not json.loads(second.stdout)["data"]["report_incremental_cache_hit"]
+    saved = d.output / "last_run.json"
+    saved.write_text(saved.read_text() + "\n")
+    assert d.cli(*args).returncode != 0 and not marker.exists()
+    saved.write_text("not JSON")
+    assert d.cli(*args).returncode != 0 and not marker.exists()
+    blocked = d.cli("run", str(d.path), "--output-dir", "out", "--summary-channel-path", "out/./last_run.json", "--json")
+    assert blocked.returncode == 2 and not marker.exists()
+
+def manifest_completeness(d):
+    run, _ = d.run([file_case("present")], "--output-dir", "out", "--artifact-checksums")
+    assert run.returncode == 0
+    original = json.loads(d.read("artifact-manifest.json"))
+    path = d.output / "altered.json"
+    entries = original["checksums"]["entries"]
+    for changed in ([None] * len(entries), entries[:-1], entries[:-1] + [entries[0]]):
+        document = {**original, "checksums": {**original["checksums"], "entries": changed}}
+        path.write_text(json.dumps(document))
+        check = d.cli("verify-manifest", "--manifest", str(path), "--json")
+        assert check.returncode == 1 and json.loads(check.stdout)["ok"] is False
+
+def frozen_cli_trials(d):
+    replacement = {"name": "next run", "tests": [file_case("missing", False)]}
+    (d.cwd / "replacement.json").write_text(json.dumps(replacement))
+    run, data = d.run([file_case("original")], "--output-dir", "out", "--repeat", "2",
+                      setup="cp replacement.json suite.json", parallel_workers=4)
+    assert run.returncode == 0 and data["trial_summary"]["passed"] == 2
+    assert {trial["definition_sha256"] for trial in data["trials"]} == {data["definition_sha256"]}
+    assert [row["name"] for row in data["test_results"]] == ["original", "original"]
+    assert json.loads(d.path.read_text()) == replacement
+    assert d.cli("verify-receipt", "out/eval-receipt.json").returncode == 0
+    run, data = d.run([file_case("parallel")], "--output-dir", "next", parallel_workers=4)
+    assert run.returncode == 0 and data["parallel_workers"] == 4
+
+def receipt_semantics(d):
+    run, _ = d.run([file_case("present")], "--output-dir", "out")
+    assert run.returncode == 0
+    saved = json.loads(d.read("last_run.json"))
+    receipt = json.loads(d.read("eval-receipt.json"))
+    saved["data"]["gate"]["mode"] = "unsupported"
+    receipt["gate"] = saved["data"]["gate"]
+    encoded = json.dumps(saved).encode()
+    receipt["result_sha256"] = digest(encoded)
+    (d.output / "last_run.json").write_bytes(encoded)
+    (d.output / "eval-receipt.json").write_text(json.dumps(receipt))
+    check = d.cli("verify-receipt", "out/eval-receipt.json")
+    assert check.returncode == 2 and json.loads(check.stdout)["ok"] is False
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
           signed_digest, external_report, model_output, baseline, incompatible_subjects, non_kujo_behavior,
           independent_release, interrupted_run, symlink_and_binary, missing_input, lifecycle_prefetch,
-          file_path_parity, minimum_trials, strict_negative_absence, concurrent_publication, subjective_oracle]
+          file_path_parity, minimum_trials, strict_negative_absence, concurrent_publication, subjective_oracle,
+          coherent_report_publication, safe_report_cache, manifest_completeness, frozen_cli_trials, receipt_semantics]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

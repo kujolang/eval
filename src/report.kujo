@@ -276,6 +276,7 @@ func build_report_section_signatures(results_data, fmt) {
 		}
 
 		return {
+			"input": sha256(to_json(results_data)),
 			"intro": sha256(to_json(intro_payload)),
 			"summary": sha256(to_json(summary_payload)),
 			"test_results": sha256(to_json(tests)),
@@ -328,14 +329,15 @@ func all_report_sections_unchanged(current_signatures, previous_signatures) {
 	return true
 }
 
-func write_report_incremental_cache(cache_path, fmt, section_signatures) {
+func write_report_incremental_cache(cache_path, fmt, section_signatures, report) {
 	cache_payload := {
 		"format": fmt,
 		"section_signatures": section_signatures,
+		"report_sha256": sha256(report),
 		"updated_at_ms": time()
 	}
 	try {
-		write_file(cache_path, to_json(cache_payload))
+		write_file_atomic(cache_path, to_json(cache_payload), true)
 	} except err {}
 }
 
@@ -357,7 +359,12 @@ export func save_report_with_options(results, output_dir, report_name, format, o
 	file_path := dir + "/" + filename
 	cache_path := file_path + ".cache.json"
 	section_signatures := {}
+	existing_report := null
+	if path_exists(file_path) {
+		try { existing_report = read_file_beneath(dir, filename, 8388608) } except err {}
+	}
 	previous_signatures := {}
+	cached_report_digest := ""
 	unchanged_sections := []
 	changed_sections := []
 
@@ -365,10 +372,11 @@ export func save_report_with_options(results, output_dir, report_name, format, o
 		section_signatures = build_report_section_signatures(results_data, fmt)
 		if path_exists(cache_path) == true {
 			try {
-				cache_raw := read_file(cache_path)
+				cache_raw := read_file_beneath(dir, filename + ".cache.json", 1048576)
 				cache_payload := parse_json(cache_raw)
 				if type(cache_payload) == "dict" {
 					previous_signatures = dict_get_or(cache_payload, "section_signatures", {})
+					cached_report_digest = dict_get_or(cache_payload, "report_sha256", "")
 					if type(previous_signatures) != "dict" {
 						previous_signatures = {}
 					}
@@ -379,13 +387,8 @@ export func save_report_with_options(results, output_dir, report_name, format, o
 		unchanged_sections = unchanged_report_sections(section_signatures, previous_signatures)
 		changed_sections = changed_report_sections(section_signatures, previous_signatures)
 
-		if path_exists(file_path) == true && all_report_sections_unchanged(section_signatures, previous_signatures) {
-			existing_report := ""
-			try {
-				existing_report = read_file(file_path)
-			} except err {
-				existing_report = ""
-			}
+		if type(existing_report) == "string" && all_report_sections_unchanged(section_signatures, previous_signatures) &&
+			cached_report_digest == sha256(existing_report) {
 
 			return make_result(true, "", {
 				"path": file_path,
@@ -413,19 +416,13 @@ export func save_report_with_options(results, output_dir, report_name, format, o
 	} else {
 		report = generate_markdown_report(results_data)
 	}
-	if path_exists(file_path) == true {
-		existing_report := ""
-		try {
-			existing_report = read_file(file_path)
-		} except err {
-			existing_report = ""
-		}
+	if type(existing_report) == "string" {
 		if existing_report == report {
 			if incremental_mode {
 				if len(keys(section_signatures)) == 0 {
 					section_signatures = build_report_section_signatures(results_data, fmt)
 				}
-				write_report_incremental_cache(cache_path, fmt, section_signatures)
+				write_report_incremental_cache(cache_path, fmt, section_signatures, report)
 			}
 			return make_result(true, "", {
 				"path": file_path,
@@ -441,15 +438,10 @@ export func save_report_with_options(results, output_dir, report_name, format, o
 		}
 	}
 
-	backup_path := file_path + ".bak"
-	if path_exists(file_path) == true {
-		try { rename_file(file_path, backup_path) } except err {}
+	if type(existing_report) == "string" {
+		try { write_file_atomic(file_path + ".bak", existing_report, true) } except err {}
 	}
-
-	try { write_file(file_path, report) } except err {
-		if path_exists(file_path) == false && path_exists(backup_path) == true {
-			try { rename_file(backup_path, file_path) } except err {}
-		}
+	try { write_file_atomic(file_path, report, true) } except err {
 		return make_result(false, "Failed to write report: " + file_path, {"path": file_path})
 	}
 
@@ -457,7 +449,7 @@ export func save_report_with_options(results, output_dir, report_name, format, o
 		if len(keys(section_signatures)) == 0 {
 			section_signatures = build_report_section_signatures(results_data, fmt)
 		}
-		write_report_incremental_cache(cache_path, fmt, section_signatures)
+		write_report_incremental_cache(cache_path, fmt, section_signatures, report)
 		if len(unchanged_sections) == 0 && len(changed_sections) == 0 {
 			unchanged_sections = unchanged_report_sections(section_signatures, previous_signatures)
 			changed_sections = changed_report_sections(section_signatures, previous_signatures)

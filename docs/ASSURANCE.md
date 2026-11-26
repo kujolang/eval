@@ -27,7 +27,7 @@ For `run` and its summary channel:
 | 1 | `fail` | A gating assertion failed. Its outcome does not imply that the whole suite executed. |
 | 2 | `inconclusive` or input error | Coverage failed, execution or evidence was faulty, or publication did not complete. |
 
-`report` is a renderer. Its process status can confirm rendering a failed run. Read the persisted gate and `exit_code` fields for the evaluation verdict. The v1 portable result maps `inconclusive` to `indeterminate` with `evaluation_status` set to `error` or `blocked`. Informational failed assertions are warnings in that projection.
+`report` returns success when it renders a result, including a failed evaluation. Read the persisted gate and `exit_code` fields for the evaluation verdict. A report that executes a suite, through `--rerun` or when no saved run exists, publishes the same run evidence as `run`. For strict reruns, select a fresh output directory. When a saved run exists but cannot be read or disagrees with its receipt, use an explicit rerun. The v1 portable result maps `inconclusive` to `indeterminate` with `evaluation_status` set to `error` or `blocked`. Informational failed assertions are warnings in that projection.
 
 ## Policies
 
@@ -39,7 +39,7 @@ Use `skip_reason` to record a configured exclusion. Filters emit their own selec
 
 ## Portable evidence
 
-`eval-receipt.json` follows the [receipt schema](../schema/eval-receipt.schema.json). It binds the run ID, suite ID, exact suite definition bytes, the sibling `last_run.json`, gate, coverage and identity. The [full run](../schema/eval-run.schema.json) preserves case hashes, attempts, lifecycle, selection and the outcome policy. `evaluation-result.json` stays a sibling workflow-control projection. Track its bytes through the artifact manifest where a consumer needs both projections.
+`eval-receipt.json` follows the [receipt schema](../schema/eval-receipt.schema.json). It binds the run ID, suite ID, exact suite definition bytes, the sibling `last_run.json`, gate, coverage and identity. A CLI invocation admits its suite definition once. Edits during a run apply to subsequent invocations. The [full run](../schema/eval-run.schema.json) preserves case hashes, attempts, lifecycle, selection and the outcome policy. `evaluation-result.json` stays a sibling workflow-control projection. Use `--artifact-checksums` and verify the manifest to check the bytes of every artifact it declares. Verify the receipt separately. A custom summary channel requires an existing parent directory and a distinct artifact filename.
 
 Use `--identity identity.json` and the [identity input schema](../schema/eval-identity.schema.json) to supply a workspace-relative subject path, SHA-256 and a stable subject ID. Optional `repository`, `git_commit` and `dirty` record source provenance. For strict mode include `environment_sha256`, `runtime_sha256` and `oracle_sha256`. `dataset_sha256` and explicit experiment, treatment, seed, provider, model and execution-mode IDs are available. `runledger_id`, `watchdog_trace_id`, `workcell_run_id` and `workflow_run_id` are foreign keys. Eval never infers these identities. For independently checkable context descriptors, list their paths/digests in `evidence` too.
 

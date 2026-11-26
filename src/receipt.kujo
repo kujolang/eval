@@ -133,7 +133,8 @@ export func verify_receipt(receipt_path, expected_digest) {
 
     data := dict_get_or(result, "data", {})
     identity := dict_get_or(receipt, "identity", {})
-    if type(identity) != "dict" || valid_digest(dict_get_or(receipt, "definition_sha256", "")) == false ||
+    if dict_get_or(result, "ok", false) != true || type(identity) != "dict" ||
+        valid_digest(dict_get_or(receipt, "definition_sha256", "")) == false ||
         dict_get_or(receipt, "run_id", "") == "" || receipt["run_id"] != dict_get_or(data, "run_id", "") ||
         receipt["suite_id"] != dict_get_or(data, "suite_id", "") ||
         receipt["definition_sha256"] != dict_get_or(data, "definition_sha256", "") ||
@@ -142,25 +143,52 @@ export func verify_receipt(receipt_path, expected_digest) {
         to_json(identity) != to_json(dict_get_or(data, "identity", {})) {
         return make_result(false, "Receipt and result identities or verdict disagree", {})
     }
+    policy := dict_get_or(data, "policy", {})
+    gate := receipt["gate"]
+    verdict := dict_get_or(gate, "verdict", "")
+    mode := dict_get_or(gate, "mode", "")
+    if (mode != "strict" && mode != "standard") || mode != dict_get_or(policy, "mode", "") ||
+        (verdict != "pass" && verdict != "fail" && verdict != "inconclusive") {
+        return make_result(false, "Receipt gate is inconsistent with its outcome policy", {})
+    }
     rows := dict_get_or(data, "test_results", [])
+    seen := {}
     for row in rows {
         state := dict_get_or(row, "outcome", "")
-        if state == "" || row["passed"] != (state == "passed") || row["skipped"] != (state == "skipped") {
+        id := dict_get_or(row, "id", "")
+        trial_number := dict_get_or(row, "trial", 1)
+        key := to_json([id, trial_number])
+        if type(id) != "string" || id == "" || type(trial_number) != "int" || trial_number < 1 ||
+            has_key(seen, key) == 1 ||
+            !contains(["passed", "failed", "skipped", "blocked", "not_executed", "evaluator_error",
+                "invalid_input", "timed_out", "cancelled", "inconclusive"], state) ||
+            row["passed"] != (state == "passed") || row["skipped"] != (state == "skipped") {
             return make_result(false, "Contradictory case result", {})
         }
+        seen[key] := true
     }
-    coverage_check := case_counts(rows, dict_get_or(data, "lifecycle", []), dict_get_or(data, "policy", {}))
-    if to_json(coverage_check["coverage"]) != to_json(receipt["coverage"]) {
-        return make_result(false, "Case results do not support receipt coverage", {})
+    coverage_check := case_counts(rows, dict_get_or(data, "lifecycle", []), policy)
+    if to_json(coverage_check["coverage"]) != to_json(receipt["coverage"]) ||
+        to_json(coverage_check["outcomes"]) != to_json(dict_get_or(data, "outcomes", {})) {
+        return make_result(false, "Case results do not support receipt coverage or outcomes", {})
     }
-    if verdict_for(data) == "pass" {
-        policy := dict_get_or(data, "policy", {})
-        trials := dict_get_or(data, "trials", [])
+    trials := dict_get_or(data, "trials", [])
+    if type(trials) != "array" || (len(trials) == 0 && verdict_for(coverage_check) != verdict) {
+        return make_result(false, "Case results do not support the receipt verdict", {})
+    }
+    if verdict == "pass" {
         completed := 1
         if len(trials) > 0 {
+            cohort := dict_get_or(data, "trial_summary", {})
+            if dict_get_or(cohort, "planned", 0) != len(trials) || dict_get_or(cohort, "recorded", 0) != len(trials) {
+                return make_result(false, "Passing receipt has an incomplete trial cohort", {})
+            }
             completed = 0
             for trial in trials {
-                if exit_for(trial) != 0 { return make_result(false, "Passing cohort has a non-passing trial", {}) }
+                observed := case_counts(dict_get_or(trial, "test_results", []), dict_get_or(trial, "lifecycle", []), policy)
+                if exit_for(trial) != 0 || verdict_for(observed) != "pass" {
+                    return make_result(false, "Passing cohort has a non-passing trial", {})
+                }
                 completed = completed + 1
             }
         }

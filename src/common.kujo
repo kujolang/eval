@@ -10,6 +10,19 @@ export func dict_get_or(obj, key, default_value) {
 	return get(obj, key, default_value)
 }
 
+// Resolve the caller-selected input once and then read a regular file through
+// the runtime's bounded primitive. Symlinked selectors remain supported.
+export func read_selected_text(path, max_bytes) {
+	resolved := path_absolute(path)
+	return read_file_beneath(dirname(resolved), basename(resolved), max_bytes)
+}
+
+export func hash_artifact_file(path) {
+	parent := dirname(path)
+	if parent == "" { parent = "." }
+	try { return sha256_file_beneath(parent, basename(path), 134217728)["sha256"] } except err { return "" }
+}
+
 export func normalize_string(value, fallback) {
 	if type(value) == "string" {
 		trimmed := trim(value)
