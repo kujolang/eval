@@ -1,6 +1,5 @@
 # Changelog
 
-
 ## Unreleased
 
 - Add exclusive case outcomes, policy verdicts, explicit coverage and incomplete-run exit status.
@@ -8,9 +7,12 @@
 - Add digest-bound receipts, case-aware comparisons and auditable baselines.
 - Add external evaluator artifacts, file digests and numeric tolerances.
 - Qualify behavior with independent known outcomes, deliberate mutations and offline historical corpus validation.
-- Require the release health check to wait for Eval's exit and verify the receipt before accepting its summary. Use portable temporary file names for repeated local gate runs.
 
 [Upgrade notes](docs/RELEASE_NOTES.md) and [migration](docs/MIGRATION.md).
+
+- Save snapshot updates atomically, limit mismatch output to 64 KiB, list only regular snapshots in filename order, and reject symlink leaves.
+- Require the release suite process to exit successfully and verify its artifact checksums and assurance receipt before accepting its summary.
+- Use temporary path templates that work with both BSD and GNU `mktemp`.
 
 ## [1.1.0] - 2026-10-14
 
