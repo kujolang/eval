@@ -86,7 +86,7 @@ run_benchmark_suite_duration_ms() {
     label="$1"
     config_path="$2"
     out_dir=".eval_bench_${label}_gate"
-    log_file="$(mktemp "${TMPDIR:-/tmp}/kujo-eval-bench-${label}.XXXXXX.log")"
+    log_file="$(mktemp "${TMPDIR:-/tmp}/kujo-eval-bench-${label}.log.XXXXXX")"
 
     rm -rf "$out_dir"
     if ! "$KUJO_BIN" run main.kujo run "$config_path" --output-dir "$out_dir" --summary-only > "$log_file" 2>&1; then
@@ -144,7 +144,7 @@ BENCH_TREND_FILE="eval_results/benchmark_trend.csv"
 if [ ! -f "$BENCH_TREND_FILE" ]; then
     echo "timestamp,benchmark_suite_ms,medium_suite_ms,large_suite_ms,io_heavy_suite_ms" > "$BENCH_TREND_FILE"
 else
-    BENCH_TREND_SANITIZED="$(mktemp "${TMPDIR:-/tmp}/kujo-eval-bench-trend-sanitize.XXXXXX.csv")"
+    BENCH_TREND_SANITIZED="$(mktemp "${TMPDIR:-/tmp}/kujo-eval-bench-trend-sanitize.csv.XXXXXX")"
     awk -F',' '
         NR == 1 { print; next }
         $2 ~ /^[0-9]+(\.[0-9]+)?$/ && $3 ~ /^[0-9]+(\.[0-9]+)?$/ && $4 ~ /^[0-9]+(\.[0-9]+)?$/ && $5 ~ /^[0-9]+(\.[0-9]+)?$/ { print }
@@ -154,7 +154,7 @@ fi
 
 echo "$(date -u +"%Y-%m-%dT%H:%M:%SZ"),$BENCH_SUITE_MS,$MEDIUM_SUITE_MS,$LARGE_SUITE_MS,$IO_HEAVY_SUITE_MS" >> "$BENCH_TREND_FILE"
 
-TREND_TMP_FILE="$(mktemp "${TMPDIR:-/tmp}/kujo-eval-bench-trend.XXXXXX.csv")"
+TREND_TMP_FILE="$(mktemp "${TMPDIR:-/tmp}/kujo-eval-bench-trend.csv.XXXXXX")"
 {
     head -n1 "$BENCH_TREND_FILE"
     tail -n +2 "$BENCH_TREND_FILE" | tail -n "$BENCH_TREND_WINDOW_RUNS"
@@ -314,7 +314,7 @@ echo ""
 # Gate 4: Release gate suite runs end-to-end
 echo "[GATE 4] Release gate suite execution..."
 GATE_OUT_DIR=".eval_release_gate"
-GATE_LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/kujo-eval-gate4.XXXXXX.log")"
+GATE_LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/kujo-eval-gate4.log.XXXXXX")"
 GATE_TIMEOUT_SECONDS="${KUJO_EVAL_GATE_TIMEOUT_SECONDS:-120}"
 rm -rf "$GATE_OUT_DIR"
 

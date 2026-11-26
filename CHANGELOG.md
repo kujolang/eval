@@ -8,7 +8,7 @@
 - Add digest-bound receipts, case-aware comparisons and auditable baselines.
 - Add external evaluator artifacts, file digests and numeric tolerances.
 - Qualify behavior with independent known outcomes, deliberate mutations and offline historical corpus validation.
-- Require the release health check to wait for Eval's exit and verify the receipt before accepting its summary.
+- Require the release health check to wait for Eval's exit and verify the receipt before accepting its summary. Use portable temporary file names for repeated local gate runs.
 
 [Upgrade notes](docs/RELEASE_NOTES.md) and [migration](docs/MIGRATION.md).
 
