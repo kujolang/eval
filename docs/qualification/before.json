@@ -1,0 +1,66 @@
+{
+  "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+  "working_tree_dirty": true,
+  "runtime": "kujo 1.8.1",
+  "results": [
+    {
+      "fixture": "passing",
+      "passed": true
+    },
+    {
+      "fixture": "mixed",
+      "passed": false,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "fixture": "mixed_skip",
+      "passed": false,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "fixture": "all_skip",
+      "passed": false,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "fixture": "filtered",
+      "passed": false,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "fixture": "empty",
+      "passed": false,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "fixture": "setup",
+      "passed": false,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "fixture": "teardown",
+      "passed": false,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "fixture": "stopped",
+      "passed": false,
+      "diagnostic": "IndexError list index out of range"
+    },
+    {
+      "fixture": "repeats",
+      "passed": false,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "fixture": "retries",
+      "passed": false,
+      "diagnostic": "KeyError 'attempts'"
+    },
+    {
+      "fixture": "swapped",
+      "passed": false,
+      "diagnostic": "AssertionError "
+    }
+  ]
+}

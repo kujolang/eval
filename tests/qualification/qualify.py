@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""Exercise the real CLI against independent expectations in disposable directories."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import signal
+import sys
+import time
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+
+def file_case(name, exists=True, **policy):
+    return {"name": name, "check": "file_exists", "params": {
+        "path": "present" if exists else "missing"}, **policy}
+
+def command_case(name, command, **policy):
+    return {"name": name, "check": "command_succeeds", "params": {"command": command, "allowed_commands": ["test", "touch", "false"]}, **policy}
+
+class Driver:
+    def __init__(self, runtime, cwd, source):
+        self.runtime = runtime
+        self.source = source
+        self.cwd = cwd
+        self.path = cwd / "suite.json"
+        self.path.with_name("present").write_text("known input\n")
+        self.output = cwd / "out"
+
+    def run(self, checks, *options, **settings):
+        self.path.write_text(json.dumps({"name": "qualification", "tests": checks, **settings}))
+        process = self.cli("run", str(self.path), "--json", *options)
+        try:
+            data = json.loads(process.stdout)["data"]
+        except ValueError as exc:
+            raise ValueError(f"exit={process.returncode} stdout={process.stdout[:200]} stderr={process.stderr[:300]}") from exc
+        return process, data
+
+    def cli(self, *args):
+        return subprocess.run([self.runtime, "run", str(self.source / "main.kujo"), *args],
+                              cwd=self.cwd, capture_output=True, text=True, timeout=35)
+
+    def read(self, name):
+        return (self.output / name).read_text()
+
+    def summary(self):
+        return json.loads(self.read("summary.json"))
+
+def passing(d):
+    run, data = d.run([file_case("pass")], "--output-dir", "out")
+    assert run.returncode == 0 and data["passed"] == 1
+
+def mixed(d):
+    run, data = d.run([file_case("pass"), file_case("bad", False)], "--output-dir", "out")
+    assert run.returncode == 1 and data["passed"] == data["failed"] == 1
+    assert "50%" in d.read("eval-report.md") and d.summary()["pass_rate"] == 50
+
+def mixed_skip(d):
+    run, data = d.run([file_case("pass"), file_case("skip", skip=True)], "--output-dir", "out")
+    assert run.returncode == 0 and data["passed"] == 1
+    assert data["test_results"][1]["passed"] is False
+    assert data["test_results"][1]["outcome"] == "skipped"
+    assert d.summary()["executed_pass_rate"] == 100
+
+def all_skip(d):
+    run, data = d.run([file_case("skip", skip=True)], "--output-dir", "out")
+    assert run.returncode == 2 and data["gate"]["verdict"] == "inconclusive"
+    assert d.summary()["status"] == "INCONCLUSIVE"
+
+def filtered(d):
+    run, data = d.run([file_case("pass")], "--output-dir", "out", "--filter", "absent")
+    assert run.returncode == 2 and data["coverage"]["executed"] == 0
+
+def empty(d):
+    run, _ = d.run([], "--output-dir", "out")
+    assert run.returncode == 2
+
+def setup(d):
+    run, data = d.run([file_case("stale")], "--output-dir", "out", setup="false")
+    assert run.returncode == 2 and data["passed"] == 0
+    assert data["test_results"][0]["outcome"] == "blocked"
+    assert data["lifecycle"][0]["outcome"] == "evaluator_error"
+
+def teardown(d):
+    run, data = d.run([file_case("pass")], "--output-dir", "out", teardown="false")
+    assert run.returncode == 2 and data["passed"] == 1
+    assert data["lifecycle"][-1]["outcome"] == "evaluator_error"
+
+def stopped(d):
+    run, data = d.run([file_case("bad", False), file_case("unvisited")],
+                      "--output-dir", "out", stop_on_failure=True)
+    assert run.returncode == 1 and data["test_results"][1]["outcome"] == "not_executed"
+
+def repeats(d):
+    run, data = d.run([command_case("once", "test ! -e marker && touch marker")],
+                      "--output-dir", "out", "--repeat", "2")
+    assert run.returncode == 1 and data["failed"] == 1
+    assert [t["gate"]["verdict"] for t in data["trials"]] == ["pass", "fail"]
+
+def retries(d):
+    run, data = d.run([command_case("recover", "test -e marker || (touch marker && false)", retry=1)],
+                      "--output-dir", "out")
+    assert run.returncode == 0 and data["passed"] == 1
+    assert [a["outcome"] for a in data["test_results"][0]["attempts"]] == ["failed", "passed"]
+
+def swapped(d):
+    checks = [file_case("first"), file_case("second", False)]
+    d.run(checks, "--output-dir", "out")
+    shutil.copy(d.output / "last_run.json", d.cwd / "before.json")
+    (d.cwd / "present").unlink()
+    (d.cwd / "missing").touch()
+    d.run(checks, "--output-dir", "out")
+    process = d.cli("compare", "before.json", "out/last_run.json", "--json")
+    result = json.loads(process.stdout)["data"]
+    assert result["regression"] and result["improvement"]
+
+def all_fail(d):
+    run, data = d.run([file_case("first", False), file_case("second", False)], "--output-dir", "out")
+    assert run.returncode == 1 and data["outcomes"]["failed"] == 2
+    assert d.summary()["executed_pass_rate"] == 0
+    assert json.loads(d.read("evaluation-result.json"))["verdict"] == "fail"
+
+def dry_plan(d):
+    run, plan = d.run([file_case("first"), file_case("second")], "--output-dir", "out",
+                      "--filter", "second", "--dry-run")
+    assert run.returncode == 0 and plan["test_names"] == ["second"] and plan["planned_cases"] == 2
+    assert not d.output.exists()
+
+def missing_executable(d):
+    run, data = d.run([{"name": "missing executable", "check": "command_succeeds",
+                                   "params": {"command": "eval-fixture-program-unavailable"}}],
+                      "--output-dir", "out", allowed_commands=["eval-fixture-program-unavailable"])
+    assert run.returncode == 2 and data["outcomes"]["evaluator_error"] == 1
+    assert data["failed"] == 0
+
+def interrupted_command(d):
+    run, data = d.run([{"name": "deadline", "check": "command_succeeds", "timeout_seconds": 1,
+                                   "params": {"command": "sleep 2"}}],
+                      "--output-dir", "out", allowed_commands=["sleep"])
+    assert run.returncode == 2 and data["outcomes"]["timed_out"] == 1
+    assert json.loads(d.read("evaluation-result.json"))["evaluation_status"] == "error"
+
+def duplicate(d):
+    run, _ = d.run([file_case("first", id="same"), file_case("second", id="same")],
+                   "--output-dir", "out")
+    assert run.returncode == 2 and not d.output.exists()
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+def identity(d, evidence=(), subject_id="candidate"):
+    (d.cwd / "identity.json").write_text(json.dumps({
+        "subject": {"id": subject_id, "path": "present", "sha256": digest((d.cwd / "present").read_bytes())},
+        "environment_sha256": digest(b"qualification environment descriptor"),
+        "runtime_sha256": digest(Path(d.runtime).read_bytes()),
+        "oracle_sha256": digest(b"independent qualification oracle"),
+        "evidence": evidence,
+    }))
+    return ("--identity", "identity.json")
+
+def strict_exclusions(d):
+    options = identity(d)
+    policy = {"mode": "strict"}
+    run, data = d.run([file_case("mandatory"), file_case("optional", requirement="optional", skip=True)],
+                      "--output-dir", "out", *options, acceptance=policy)
+    assert run.returncode == 0 and data["coverage"]["mandatory"] == 1
+    run, data = d.run([file_case("mandatory", skip=True), file_case("other", requirement="optional")],
+                      "--output-dir", "excluded", *options, acceptance=policy)
+    assert run.returncode == 2 and data["coverage"]["mandatory_passed"] == 0
+    run, data = d.run([file_case("mandatory")], "--output-dir", "empty-filter",
+                      *options, "--filter", "does not match", acceptance=policy)
+    assert run.returncode == 2 and data["coverage"]["executed"] == 0
+
+def missing_group(d):
+    run, data = d.run([file_case("mandatory")], "--output-dir", "out",
+                      *identity(d), acceptance={"mode": "strict", "required_groups": ["release"]})
+    assert run.returncode == 2 and data["coverage"]["required_groups"]["release"]["planned"] == 0
+
+def freshness(d):
+    evidence = [{"path": "fresh", "kind": "fresh", "sha256": digest(b"fresh")}]
+    options = identity(d, evidence)
+    (d.cwd / "fresh").write_bytes(b"fresh")
+    check = {"name": "fresh", "check": "file_exists", "params": {"path": "fresh"}}
+    run, stale = d.run([check], "--output-dir", "stale", *options, acceptance={"mode": "strict"})
+    assert run.returncode == 2 and stale["outcomes"]["blocked"] == 1
+    (d.cwd / "fresh").unlink()
+    run, fresh = d.run([check], "--output-dir", "out", *options, acceptance={"mode": "strict"},
+                       setup="printf fresh > fresh")
+    assert run.returncode == 0 and fresh["evidence_verified"] is True
+
+def signed_digest(d):
+    options = identity(d)
+    run, data = d.run([file_case("proof")], "--output-dir", "out", *options,
+                      acceptance={"mode": "strict"}, artifact_checksums=True)
+    assert run.returncode == 0 and data["evidence_verified"] is True
+    path = "out/eval-receipt.json"
+    receipt = json.loads(d.read("eval-receipt.json"))
+    assert receipt["resources"]["cost"] is None and receipt["resources"]["input_tokens"] is None
+    known = digest((d.cwd / path).read_bytes())
+    assert d.cli("verify-receipt", path, "--sha256", known).returncode == 0
+    (d.cwd / "present").write_text("modified")
+    assert d.cli("verify-receipt", path, "--sha256", known).returncode == 2
+    (d.cwd / "present").write_text("known input\n")
+    (d.output / "last_run.json").write_text("{}")
+    assert d.cli("verify-receipt", path, "--sha256", known).returncode == 2
+    (d.cwd / path).write_text("not JSON")
+    assert d.cli("verify-receipt", path).returncode == 2
+
+def external_report(d):
+    input_digest = digest((d.cwd / "present").read_bytes())
+    fixture = {"schema": "kujo.external-evaluator/v1", "input_sha256": input_digest,
+               "evaluator": {"id": "python-oracle", "version": "1", "kind": "deterministic"},
+               "verdict": "pass", "observations": {"input_tokens": None}}
+    check = {"name": "independent oracle", "check": "external_result", "params": {
+        "path": "grader.json", "evaluator_id": "python-oracle", "evaluator_version": "1",
+        "input_sha256": input_digest}}
+    (d.cwd / "grader.json").write_text(json.dumps(fixture))
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 0, run.stdout
+    result = data["test_results"][0]["details"]["evaluator_reported_observations"]
+    assert result["input_tokens"] is None and result["cost_usd_micros"] is None
+    fixture["evaluator"]["version"] = "changed"
+    (d.cwd / "grader.json").write_text(json.dumps(fixture))
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+
+def model_output(d):
+    (d.cwd / "answer.json").write_text('{"values":[{"result": 44.02}]}')
+    check = {"name": "independent numeric correctness", "check": "json_value_equals",
+             "params": {"path": "answer.json", "json_path": "values[0].result",
+                        "expected": 44.0, "tolerance": 0.05}}
+    run, _ = d.run([check], "--output-dir", "out")
+    assert run.returncode == 0, run.stdout
+    (d.cwd / "answer.json").write_text('{"values":[{"result": 45.0}]}')
+    run, _ = d.run([check], "--output-dir", "out")
+    assert run.returncode == 1
+
+def baseline(d):
+    d.run([file_case("passing"), file_case("removed", False)], "--output-dir", "out")
+    first = d.cli("baseline", "out/last_run.json", "baseline.json")
+    assert first.returncode == 0, first.stdout
+    captured = json.loads(first.stdout)["data"]["sha256"]
+    assert d.cli("baseline", "out/last_run.json", "baseline.json").returncode == 2
+    d.run([file_case("passing")], "--output-dir", "out")
+    result = d.cli("compare", "baseline.json", "out/last_run.json")
+    comparison = json.loads(result.stdout)["data"]
+    assert comparison["eligibility"] == "partially_comparable" and comparison["improvement"] is False
+    assert [c["id"] for c in comparison["cases"] if c["change"] == "removed"] == ["removed"]
+    assert d.cli("baseline", "out/last_run.json", "baseline.json",
+                 "--previous-sha256", captured).returncode == 0
+    assert digest((d.cwd / f"baseline.json.{captured}").read_bytes()) == captured
+
+def incompatible_subjects(d):
+    checks = [file_case("passing")]
+    d.run(checks, "--output-dir", "a", *identity(d, subject_id="product-a"))
+    d.run(checks, "--output-dir", "b", *identity(d, subject_id="product-b"))
+    comparison = json.loads(d.cli("compare", "a/last_run.json", "b/last_run.json").stdout)["data"]
+    assert comparison["eligibility"] == "incompatible"
+
+def non_kujo_behavior(d):
+    script = d.cwd / "shipping.py"
+    script.write_text("print(499)\n")
+    checks = [{"name": "discounted cart qualifies for free shipping", "check": "output_contains",
+               "params": {"command": "python3 shipping.py", "expected": "0\n"}}]
+    bad, _ = d.run(checks, "--output-dir", "before", allowed_commands=["python3"])
+    assert bad.returncode == 1
+    script.write_text("print(0)\n")
+    good, _ = d.run(checks, "--output-dir", "after", allowed_commands=["python3"])
+    assert good.returncode == 0
+    result = json.loads(d.cli("compare", "before/last_run.json", "after/last_run.json").stdout)["data"]
+    assert result["improvement"] and not result["regression"]
+
+def independent_release(d):
+    run, _ = d.run([file_case("release")], "--output-dir", "out", *identity(d),
+                  acceptance={"mode": "strict"})
+    assert run.returncode == 0
+    receipt = d.output / "eval-receipt.json"
+    verifier = ROOT / "tests/qualification/verify_release.py"
+    command = [sys.executable, str(verifier), str(receipt), "--workspace", str(d.cwd),
+               "--sha256", digest(receipt.read_bytes())]
+    verified = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert verified.returncode == 0 and json.loads(verified.stdout)["mandatory_verified"] == 1
+    (d.cwd / "present").write_text("different")
+    assert subprocess.run(command, capture_output=True, check=False).returncode == 1
+
+def interrupted_run(d):
+    d.path.write_text(json.dumps({"name": "interrupt", "setup": "touch started",
+        "allowed_commands": ["touch", "sleep"], "tests": [
+            {"name": "known wait", "check": "command_succeeds", "params": {"command": "sleep 8"}}]}))
+    invocation = [d.runtime, "run", str(d.source / "main.kujo"), "run", str(d.path),
+                  "--json", "--output-dir", "out"]
+    with subprocess.Popen(invocation, cwd=d.cwd, start_new_session=True,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+        try:
+            end = time.monotonic() + 4
+            while not (d.cwd / "started").exists() and time.monotonic() < end:
+                time.sleep(0.025)
+            assert (d.cwd / "started").exists()
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+            process.wait(timeout=3)
+    assert process.returncode != 0
+    if (d.output / "eval-receipt.json").exists():
+        raw = json.loads(d.read("last_run.json"))["data"]
+        assert raw["gate"]["verdict"] == "inconclusive" and raw["outcomes"]["cancelled"] == 1
+
+def symlink_and_binary(d):
+    content = bytes(range(256))
+    (d.cwd / "image.dat").write_bytes(content)
+    check = {"name": "binary integrity", "check": "file_sha256",
+             "params": {"path": "image.dat", "expected": digest(content)}}
+    run, _ = d.run([check], "--output-dir", "out")
+    assert run.returncode == 0, run.stdout
+    (d.cwd / "link.dat").symlink_to("image.dat")
+    check["params"]["path"] = "link.dat"
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+
+def missing_input(d):
+    check = {"name": "artifact JSON", "check": "json_value_equals",
+             "params": {"path": "missing.json", "json_path": "ok", "expected": True}}
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["evaluator_error"] == 1
+
+def lifecycle_prefetch(d):
+    (d.cwd / "value").write_text("stale")
+    checks = [{"name": "fresh value", "check": "file_contains",
+               "params": {"path": "value", "expected": "fresh"}}]
+    run, data = d.run(checks, "--output-dir", "out", "--parallel-workers", "4",
+                      before_each="printf fresh > value")
+    assert run.returncode == 0 and data["parallel_used"] is False
+
+def minimum_trials(d):
+    checks = [file_case("control")]
+    policy = {"minimum_trials": 2}
+    run, data = d.run(checks, "--output-dir", "out", acceptance=policy)
+    assert run.returncode == 2 and data["trial_summary"]["recorded"] == 1
+    run, data = d.run(checks, "--output-dir", "out", "--repeat", "2", acceptance=policy)
+    assert run.returncode == 0 and data["trial_summary"]["passed"] == 2
+
+CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
+          stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
+          interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
+          signed_digest, external_report, model_output, baseline, incompatible_subjects, non_kujo_behavior,
+          independent_release, interrupted_run, symlink_and_binary, missing_input, lifecycle_prefetch, minimum_trials]
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kujo", default=os.environ.get("KUJO_BIN", "kujo"))
+    parser.add_argument("--receipt", type=Path)
+    parser.add_argument("--source-root", type=Path, default=ROOT)
+    parser.add_argument("--only", action="append", choices=[test.__name__ for test in CHECKS])
+    args = parser.parse_args()
+    source = args.source_root.resolve()
+    runtime = shutil.which(args.kujo)
+    if not runtime:
+        parser.error("Kujo runtime is unavailable")
+    results = []
+    for check in CHECKS:
+        if args.only and check.__name__ not in args.only:
+            continue
+        with tempfile.TemporaryDirectory(prefix="eval-qualify-") as directory:
+            try:
+                check(Driver(runtime, Path(directory), source))
+            except (AssertionError, LookupError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+                results.append({"fixture": check.__name__, "passed": False,
+                                "diagnostic": type(exc).__name__ + " " + str(exc)})
+            else:
+                results.append({"fixture": check.__name__, "passed": True})
+    tracked = subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"], capture_output=True, text=True)
+    receipt = {"revision": tracked.stdout.strip() if tracked.returncode == 0 else None,
+               "source_digest": digest(b"".join(path.read_bytes() for path in
+                   [source / "main.kujo", *sorted((source / "src").glob("*.kujo"))])),
+               "working_tree_dirty": bool(subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"]))
+               if tracked.returncode == 0 else None,
+               "runtime": subprocess.check_output([runtime, "--version"], text=True).strip(),
+               "results": results}
+    print(json.dumps(receipt, indent=2))
+    if args.receipt:
+        args.receipt.write_text(json.dumps(receipt, indent=2) + "\n")
+    return int(any(not item["passed"] for item in results))
+
+if __name__ == "__main__":
+    raise SystemExit(main())
