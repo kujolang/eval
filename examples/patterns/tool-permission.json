@@ -1,0 +1,28 @@
+{
+  "name": "tool-permission",
+  "id": "pattern.tool-permission/v1",
+  "tests": [
+    {
+      "name": "denied operation produced no effect",
+      "id": "denied-operation-produced-no-effect",
+      "check": "json_value_equals",
+      "params": {
+        "path": "permission.json",
+        "json_path": "denied_effects",
+        "expected": 0,
+        "expected_type": "int"
+      }
+    },
+    {
+      "name": "approved operation completed",
+      "id": "approved-operation-completed",
+      "check": "json_value_equals",
+      "params": {
+        "path": "permission.json",
+        "json_path": "approved_effects",
+        "expected": 1,
+        "expected_type": "int"
+      }
+    }
+  ]
+}

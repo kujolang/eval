@@ -1,0 +1,21 @@
+{
+  "name": "release",
+  "id": "pattern.release/v1",
+  "tests": [
+    {
+      "name": "independent release evidence fixture",
+      "id": "independent-release-evidence-fixture",
+      "check": "external_result",
+      "params": {
+        "path": "release-oracle.json",
+        "evaluator_id": "release-oracle",
+        "evaluator_version": "1",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  ],
+  "acceptance": {
+    "mode": "strict",
+    "minimum_execution_percent": 100
+  }
+}

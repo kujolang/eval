@@ -9,7 +9,9 @@ Generated from `kujo run main.kujo` help output. Do not edit manually; regenerat
 | `init` | Create an eval.json suite file in the current directory |
 | `run` | Execute all tests in an eval suite |
 | `report` | Generate a report from the last run (md/html/junit/tap/ndjson) |
-| `compare` | Compare two eval run result files |
+| `compare` | Compare cases and report comparison eligibility |
+| `baseline` | Freeze a result or explicitly replace a prior baseline |
+| `verify-receipt` | Verify an evaluation receipt and bound evidence |
 | `list-checks` | List all available check types |
 | `snapshots` | List stored snapshots |
 | `version` | Print eval contract version |

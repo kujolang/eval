@@ -1,0 +1,15 @@
+{
+  "name": "build",
+  "id": "pattern.build/v1",
+  "tests": [
+    {
+      "name": "build produced immutable binary",
+      "id": "build-produced-immutable-binary",
+      "check": "file_sha256",
+      "params": {
+        "path": "output.bin",
+        "expected": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  ]
+}

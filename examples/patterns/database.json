@@ -1,0 +1,28 @@
+{
+  "name": "database",
+  "id": "pattern.database/v1",
+  "tests": [
+    {
+      "name": "rolled back record stays absent",
+      "id": "rolled-back-record-stays-absent",
+      "check": "json_value_equals",
+      "params": {
+        "path": "transaction-proof.json",
+        "json_path": "rollback_written_rows",
+        "expected": 0,
+        "expected_type": "int"
+      }
+    },
+    {
+      "name": "committed row appears once",
+      "id": "committed-row-appears-once",
+      "check": "json_value_equals",
+      "params": {
+        "path": "transaction-proof.json",
+        "json_path": "committed_rows",
+        "expected": 1,
+        "expected_type": "int"
+      }
+    }
+  ]
+}

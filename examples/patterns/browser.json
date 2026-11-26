@@ -1,0 +1,17 @@
+{
+  "name": "browser",
+  "id": "pattern.browser/v1",
+  "tests": [
+    {
+      "name": "first tap changes the intended visible control",
+      "id": "first-tap-changes-the-intended-visible-control",
+      "check": "external_result",
+      "params": {
+        "path": "browser-oracle.json",
+        "evaluator_id": "browser-oracle",
+        "evaluator_version": "1",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  ]
+}

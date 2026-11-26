@@ -1,0 +1,17 @@
+{
+  "name": "configuration",
+  "id": "pattern.configuration/v1",
+  "tests": [
+    {
+      "name": "invalid and valid options match documented semantics",
+      "id": "invalid-and-valid-options-match-documented-semantics",
+      "check": "external_result",
+      "params": {
+        "path": "configuration-oracle.json",
+        "evaluator_id": "configuration-oracle",
+        "evaluator_version": "1",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  ]
+}

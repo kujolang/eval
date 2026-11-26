@@ -336,3 +336,5 @@ Output shape:
   "test_results": [...]
 }
 ```
+
+See [acceptance policy, coverage and identities](ASSURANCE.md), [external evaluators](EVALUATOR_EXTENSION.md), and [migration](MIGRATION.md) for the unreleased assurance contract.

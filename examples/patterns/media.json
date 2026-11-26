@@ -1,0 +1,28 @@
+{
+  "name": "media",
+  "id": "pattern.media/v1",
+  "tests": [
+    {
+      "name": "media duration within tolerance",
+      "id": "media-duration-within-tolerance",
+      "check": "json_value_equals",
+      "params": {
+        "path": "media.json",
+        "json_path": "duration_ms",
+        "expected": 5000,
+        "tolerance": 50
+      }
+    },
+    {
+      "name": "media includes required audio",
+      "id": "media-includes-required-audio",
+      "check": "json_value_equals",
+      "params": {
+        "path": "media.json",
+        "json_path": "audio_tracks",
+        "expected": 1,
+        "expected_type": "int"
+      }
+    }
+  ]
+}

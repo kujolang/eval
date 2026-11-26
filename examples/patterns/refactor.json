@@ -1,0 +1,15 @@
+{
+  "name": "refactor",
+  "id": "pattern.refactor/v1",
+  "tests": [
+    {
+      "name": "normalized output remains identical",
+      "id": "normalized-output-remains-identical",
+      "check": "two_files_equal",
+      "params": {
+        "path_a": "reference.json",
+        "path_b": "candidate.json"
+      }
+    }
+  ]
+}

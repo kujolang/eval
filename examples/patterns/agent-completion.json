@@ -1,0 +1,28 @@
+{
+  "name": "agent-completion",
+  "id": "pattern.agent-completion/v1",
+  "tests": [
+    {
+      "name": "required task effect occurred",
+      "id": "required-task-effect-occurred",
+      "check": "json_value_equals",
+      "params": {
+        "path": "effect.json",
+        "json_path": "observed_target_changed",
+        "expected": true,
+        "expected_type": "bool"
+      }
+    },
+    {
+      "name": "untouched files stay stable",
+      "id": "untouched-files-stay-stable",
+      "check": "json_value_equals",
+      "params": {
+        "path": "effect.json",
+        "json_path": "unexpected_change_count",
+        "expected": 0,
+        "expected_type": "int"
+      }
+    }
+  ]
+}

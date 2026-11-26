@@ -1,5 +1,16 @@
 # Changelog
 
+
+## Unreleased
+
+- Add exclusive case outcomes, policy verdicts, explicit coverage and incomplete-run exit status.
+- Preserve lifecycle, retry and repeated-trial observations.
+- Add digest-bound receipts, case-aware comparisons and auditable baselines.
+- Add external evaluator artifacts, file digests and numeric tolerances.
+- Qualify behavior with independent known outcomes, deliberate mutations and offline historical corpus validation.
+
+[Upgrade notes](docs/RELEASE_NOTES.md) and [migration](docs/MIGRATION.md).
+
 ## [1.1.0] - 2026-10-14
 
 - Portable evaluation-result evidence, Watchdog correlation, repaired configuration and CLI contracts, and redacted persisted command evidence. Package version 1.1.0 retains result contract 2.0.0; requires Kujo 1.8.1.

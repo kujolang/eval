@@ -1,0 +1,29 @@
+{
+  "name": "cli",
+  "id": "pattern.cli/v1",
+  "tests": [
+    {
+      "name": "valid invocation prints typed response",
+      "id": "valid-invocation-prints-typed-response",
+      "check": "command_stdout_json_path_equals",
+      "params": {
+        "command": "python3 app.py --describe",
+        "json_path": "command",
+        "expected": "describe",
+        "expected_type": "string"
+      }
+    },
+    {
+      "name": "bad option has defined exit",
+      "id": "bad-option-has-defined-exit",
+      "check": "exit_code_equals",
+      "params": {
+        "command": "python3 app.py --bad-option",
+        "expected": 2
+      }
+    }
+  ],
+  "allowed_commands": [
+    "python3"
+  ]
+}

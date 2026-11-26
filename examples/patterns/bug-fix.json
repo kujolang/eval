@@ -1,0 +1,28 @@
+{
+  "name": "bug-fix",
+  "id": "pattern.bug-fix/v1",
+  "tests": [
+    {
+      "name": "null record handled",
+      "id": "null-record-handled",
+      "check": "json_value_equals",
+      "params": {
+        "path": "reproduction.json",
+        "json_path": "status",
+        "expected": "accepted",
+        "expected_type": "string"
+      }
+    },
+    {
+      "name": "unchanged path remains valid",
+      "id": "unchanged-path-remains-valid",
+      "check": "json_value_equals",
+      "params": {
+        "path": "reproduction.json",
+        "json_path": "control_status",
+        "expected": "accepted",
+        "expected_type": "string"
+      }
+    }
+  ]
+}

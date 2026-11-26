@@ -1,0 +1,28 @@
+{
+  "name": "workflow",
+  "id": "pattern.workflow/v1",
+  "tests": [
+    {
+      "name": "blocked workflow did not dispatch downstream",
+      "id": "blocked-workflow-did-not-dispatch-downstream",
+      "check": "json_value_equals",
+      "params": {
+        "path": "workflow.json",
+        "json_path": "blocked_downstream_calls",
+        "expected": 0,
+        "expected_type": "int"
+      }
+    },
+    {
+      "name": "successful control produced output",
+      "id": "successful-control-produced-output",
+      "check": "json_value_equals",
+      "params": {
+        "path": "workflow.json",
+        "json_path": "accepted_output_count",
+        "expected": 1,
+        "expected_type": "int"
+      }
+    }
+  ]
+}

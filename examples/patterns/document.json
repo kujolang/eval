@@ -1,0 +1,28 @@
+{
+  "name": "document",
+  "id": "pattern.document/v1",
+  "tests": [
+    {
+      "name": "required sections extracted",
+      "id": "required-sections-extracted",
+      "check": "json_value_equals",
+      "params": {
+        "path": "document.json",
+        "json_path": "missing_sections",
+        "expected": 0,
+        "expected_type": "int"
+      }
+    },
+    {
+      "name": "page count matches request",
+      "id": "page-count-matches-request",
+      "check": "json_value_equals",
+      "params": {
+        "path": "document.json",
+        "json_path": "pages",
+        "expected": 2,
+        "expected_type": "int"
+      }
+    }
+  ]
+}

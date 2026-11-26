@@ -1,0 +1,17 @@
+{
+  "name": "api",
+  "id": "pattern.api/v1",
+  "tests": [
+    {
+      "name": "invalid requests are rejected and idempotency holds",
+      "id": "invalid-requests-are-rejected-and-idempotency-holds",
+      "check": "external_result",
+      "params": {
+        "path": "api-oracle.json",
+        "evaluator_id": "api-oracle",
+        "evaluator_version": "1",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  ]
+}

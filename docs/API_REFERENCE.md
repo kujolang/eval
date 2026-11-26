@@ -32,7 +32,7 @@ Generated from `describe_*_module()` functions (contract v2.0.0).
 - `load_config(path)` — Loads and validates eval.json, returns envelope
 - `validate_config(cfg)` — Validates config structure, returns envelope with normalized config
 - `init_config(name, out_dir, snap_dir, template)` — Creates default eval.json
-- `KNOWN_CHECKS()` — Returns array of all 27 check type names
+- `KNOWN_CHECKS()` — Returns array of all 29 check type names
 - `default_config_path()` — Returns `"eval.json"`
 - `lint_config_file(path)` — Returns structured lint diagnostics with code/location/suggested fix
 - `policy_explain_config(cfg, stage)` — Returns effective merged policy view for local/ci/release stage
@@ -59,6 +59,8 @@ Policy helpers normalize `policy_profile` and `path_policy_profile` values into 
 - `check_file_size_greater_than(params)` — Asserts file size > bytes
 - `check_file_size_less_than(params)` — Asserts file size < bytes
 - `check_file_line_count(params)` — Asserts file line count
+- `check_file_sha256(params)` — Compares a bounded workspace artifact with an expected digest
+- `check_external_result(params)` — Verifies and consumes a typed external observation
 - `check_two_files_equal(params)` — Asserts two files identical
 
 ### Output Checks
@@ -124,3 +126,5 @@ The generated CLI command surface is tracked in `docs/COMMAND_INVENTORY.md` and 
 - `compare_snapshot(dir, name, content)` — Compares against stored snapshot
 - `list_snapshots(dir)` — Lists all snapshots in directory
 - `delete_snapshot(dir, name)` — Deletes a snapshot
+
+[Canonical outcome, policy and receipt API](ASSURANCE.md) · [External evaluator contract](EVALUATOR_EXTENSION.md).

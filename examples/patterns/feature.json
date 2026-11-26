@@ -1,0 +1,28 @@
+{
+  "name": "feature",
+  "id": "pattern.feature/v1",
+  "tests": [
+    {
+      "name": "idempotent creation preserves reference",
+      "id": "idempotent-creation-preserves-reference",
+      "check": "json_value_equals",
+      "params": {
+        "path": "feature.json",
+        "json_path": "same_id_on_retry",
+        "expected": true,
+        "expected_type": "bool"
+      }
+    },
+    {
+      "name": "malformed request rejected",
+      "id": "malformed-request-rejected",
+      "check": "json_value_equals",
+      "params": {
+        "path": "feature.json",
+        "json_path": "negative_status",
+        "expected": 400,
+        "expected_type": "int"
+      }
+    }
+  ]
+}

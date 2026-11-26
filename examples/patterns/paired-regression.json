@@ -1,0 +1,28 @@
+{
+  "name": "paired-regression",
+  "id": "pattern.paired-regression/v1",
+  "tests": [
+    {
+      "name": "discounted cart ships free",
+      "id": "discounted-cart-ships-free",
+      "check": "json_value_equals",
+      "params": {
+        "path": "cart.json",
+        "json_path": "shipping_cents",
+        "expected": 0,
+        "expected_type": "int"
+      }
+    },
+    {
+      "name": "fraud rule holds",
+      "id": "fraud-rule-holds",
+      "check": "json_value_equals",
+      "params": {
+        "path": "cart.json",
+        "json_path": "invalid_payment_rejected",
+        "expected": true,
+        "expected_type": "bool"
+      }
+    }
+  ]
+}

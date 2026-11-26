@@ -4,9 +4,9 @@
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 [![built with Kujo](https://img.shields.io/badge/built%20with-Kujo-white.svg)](https://github.com/kujolang/kujo)
 
-Evaluation framework for AI-native software — deterministic checks for agents, CLIs, files, snapshots, and workflow outputs.
+A standalone evaluation engine for observable software behavior, AI systems, workflows and artifacts.
 
-> **v1.1.0 stable release:** 27 checks, 14 CLI commands, 9 test suites.
+> **v1.1.0 development checkout with unreleased assurance changes:** 29 checks, 16 CLI commands, 9 test suites.
 
 Eval answers the question:
 
@@ -32,7 +32,7 @@ Every serious AI-native ecosystem needs evaluations. Without evals, agents are v
 
 Eval provides:
 
-- **27 deterministic checks** — command success/failure, file existence/content/line count, JSON shape/value/path, HTTP status/body, regex, timing, snapshots, directory comparison, environment variables, and more.
+- **29 built-in checks** — command success/failure, file existence/content/line count, JSON shape/value/path, HTTP status/body, regex, timing, snapshots, directory comparison, environment variables, and more.
 - **5 report formats** — Markdown, HTML (collapsible details + summary cards), JUnit XML, TAP, and NDJSON streaming.
 - **Snapshot testing** — store expected outputs and detect regressions with unified diff.
 - **Run comparison** — compare two eval runs to detect improvements or regressions.
@@ -41,7 +41,7 @@ Eval provides:
 - **Enterprise policy presets** — use `"policy_profile": "strict-ci" | "local-dev" | "release-gate"` for fast onboarding.
 - **Timing** — every run records `duration_ms`; `command_timing_less_than` check for perf regression.
 - **Quiet/verbose modes** — `--quiet` suppresses per-test output (CI mode); `--verbose` prints full check details.
-- **14 CLI commands** — init, run, report, compare, list-checks, snapshots, version, watch, lint, policy-explain, diff, export, verify-manifest, completion.
+- **16 CLI commands** — init, run, report, compare, baseline, verify-receipt, list-checks, snapshots, version, watch, lint, policy-explain, diff, export, verify-manifest, completion.
 - **CI-ready** — non-zero exit on failure; JSON/NDJSON output; GitHub Actions step summary; shields.io badge.
 - **Deterministic CI artifacts** — each run writes `summary.json`, a producer-neutral `evaluation-result.json`, and `artifact-manifest.json` for machine consumers.
 - **Machine summary channel** — run/report write `cli-summary.json` (or `--summary-channel-path`) as a stable automation handoff artifact.
@@ -265,6 +265,8 @@ The implementation lives in `src/`; the root stays intentionally small and runti
 
 Root copies of `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`, package manifests, `Dockerfile`, and `RUNTIME_VERSION` are kept for GitHub/package-manager conventions. Generated outputs such as `eval_results/`, `.eval_*`, `snapshots/`, and `tests/*.out` are ignored.
 
+[Outcomes, policy and receipts](docs/ASSURANCE.md) · [Patterns](docs/PATTERNS.md) · [Migration](docs/MIGRATION.md)
+
 ## Quick Start
 
 Minimal runnable path from a clean checkout:
@@ -335,7 +337,7 @@ Validated on 2026-05-25 with the `kujo` command on `PATH`.
 | Command | Exit | Expected Output Signal |
 |---|---:|---|
 | `kujo run main.kujo version` | 0 | Prints `Eval v2.0.0` and `Contract version: 2.0.0` |
-| `kujo run main.kujo list-checks` | 0 | Prints available check list and `Total: 27 check types` |
+| `kujo run main.kujo list-checks` | 0 | Prints available check list and `Total: 29 check types` |
 | `kujo run main.kujo snapshots` | 0 | Prints snapshot listing output (or empty listing message) |
 | `kujo run main.kujo diff README.md README.md` | 0 | Reports no differences for identical files |
 | `kujo run main.kujo run examples/release_gate_suite.json --output-dir .eval_status --json` | 0 | JSON result envelope includes `"ok":true` |
@@ -364,6 +366,8 @@ kujo test-run tests/watchdog_telemetry_tests.kujo -v
 
 | Check | Description |
 |-------|-------------|
+| `file_sha256` | Compare an independently expected artifact SHA-256 |
+| `external_result` | Validate and consume a versioned external evaluator observation |
 | `command_succeeds` | Run a shell command, assert exit code 0 |
 | `command_fails` | Run a shell command, assert non-zero exit code |
 | `exit_code_equals` | Run a command, assert specific exit code |
@@ -515,7 +519,7 @@ kujo run main.kujo compare ./eval_results/run-v1.json ./eval_results/run-v2.json
 
 ## CI Integration
 
-Eval exits with code 1 on any test failure, making it CI-ready:
+Eval returns a gate-specific exit status. A failed assertion exits 1 and incomplete execution or evidence exits 2:
 
 ```yaml
 - name: Run eval suite
@@ -530,14 +534,14 @@ Eval currently uses explicit process exit classes:
 
 | Exit Code | Class | Meaning |
 |---:|---|---|
-| `0` | Success | Command completed successfully (for `run`, all assertions passed). |
+| `0` | Pass | The command completed. For `run`, the configured gate passed. |
 | `1` | Assertion failure | At least one eval assertion failed during `run`. |
-| `1` | Usage/config/runtime error | Invalid command usage, missing/invalid config, or command execution error. |
+| `2` | Inconclusive or invalid | The run lacked evidence, coverage or execution health, or input was invalid. |
 
 Practical CI guidance:
 
 1. Treat any non-zero exit as a hard failure gate.
-2. Parse `--json` envelopes to distinguish assertion failures from usage/config/runtime failures.
+2. Read the canonical gate and outcome counts in `--json` or `summary.json`.
 3. Use JUnit/TAP artifacts for external dashboards where required.
 
 ## Command Reference
@@ -547,8 +551,10 @@ Practical CI guidance:
 | `init` | Create an eval suite file (`--name <name>`) |
 | `run` | Execute all tests in a suite (`--filter`, `--exclude`, `--tags`, `--only-failed`, `--quiet`, `--summary-only`, `--verbose`, `--json`) |
 | `report` | Generate a report from cached results (`--rerun`, `--format <md\|html\|junit\|tap\|ndjson>`, `--json`) |
+| `baseline` | Freeze a result as a baseline or explicitly replace it by digest |
+| `verify-receipt` | Verify a portable receipt and bound evidence |
 | `compare` | Compare two eval run result files |
-| `list-checks` | List all 27 available check types |
+| `list-checks` | List all 29 available check types |
 | `snapshots` | List stored snapshots (`--snapshot-dir <dir>`) |
 | `version` | Print eval contract version (currently v2.0.0) |
 | `watch` | Watch config file and re-run on changes |
@@ -600,7 +606,7 @@ The result envelope contract (`{ok, error, data}`) is stable since v2.0.0 and us
 ## Roadmap
 
 **Completed**:
-- [x] 27 check types (command, file, output, JSON, snapshot, diff, glob, HTTP, env, file size)
+- [x] 29 check types (command, file, output, JSON, snapshot, diff, glob, HTTP, env, file size)
 - [x] Markdown, JUnit XML, TAP, and HTML report formats
 - [x] Snapshot testing with unified diff output
 - [x] Run comparison (regression/improvement detection)
@@ -641,7 +647,7 @@ The result envelope contract (`{ok, error, data}`) is stable since v2.0.0 and us
 - `src/common.kujo`: Shared utilities (`dict_get_or`, `normalize_*`, `make_check_*`)
 - `src/cli.kujo`: CLI argument parsing and help text
 - `src/config.kujo`: Configuration loading, validation, and KNOWN_CHECKS
-- `src/checks.kujo`: All 27 check implementations + security validators
+- `src/checks.kujo`: All 29 check implementations + security validators
 - `src/eval_core.kujo`: Core eval engine, suite runner, compare_runs
 - `src/report.kujo`: Markdown, HTML, JUnit XML, TAP, and NDJSON report generation
 - `src/snapshot.kujo`: Snapshot management (save, compare, diff, list, delete)

@@ -1,0 +1,15 @@
+# Assurance security review
+
+The reviewed change separates runner custody, oracle ownership and artifact integrity. Treat suite definitions, execution hooks, existing command-backed checks and configuration policy as trusted runner inputs. Candidate files and external evaluator output are data. Keep holdouts, oracle source and the expected receipt digest outside candidate control.
+
+| Boundary | Implementation | Independent evidence and residual risk |
+|---|---|---|
+| External evaluator intake | Contract marker, explicit oracle kind, version and input binding, bounded UTF-8 data, typed observations. | Qualification rejects a mismatched oracle. A shape-compliant report under candidate control still carries a caller trust problem. No in-engine model, HTTP or shell transport was added to this check. |
+| Evidence access | Relative paths, symlink/path guard and pinned runtime beneath-root bounded digest/read primitives. | Qualification hashes binary bytes and rejects symlink input. Access occurs on a runner-owned workspace. Receipts are not a sandbox or attestation. |
+| Hook and checkpoint health | Failed setup blocks affected checks. Cleanup is recorded. Timeouts and cancellation preserve incomplete status when available. | Direct controls include stale evidence, an unavailable executable, timeout and interrupted processes. An abruptly killed host may have no final receipt. |
+| Publication | Individual artifacts use same-directory atomic rename. Writers use a POSIX advisory lease for output and baseline destinations. The final receipt is published after the other outputs. | Concurrent publication control rejects a second writer. A lease coordinates cooperating writers. It is not a filesystem transaction or a durability guarantee against power loss. A consuming workflow verifies receipt integrity and uses a unique output location. |
+| Policy and redaction | New paths reuse existing checks. Negative prefetch follows filesystem guard rules. Inline check details and artifacts have limits. Invalid configuration no longer dumps raw content. | Native policy and redaction tests include known rejection and bounded literals. Existing command policy is a guardrail for trusted configurations. Run untrusted code in a separate Workcell or equivalent isolation boundary with controlled egress. |
+| Evidence tampering | Expected SHA-256 pins the receipt. The receipt binds the raw run and verifies required evidence. The verifier cross-checks canonical flags and coverage. | Qualification changes both a bound artifact and the raw result and presents malformed input. Without trusted prior digest, self-consistent replacement is outside the integrity claim. |
+| Dependency footprint | Standalone engine adds no packages, provider calls or remote runner. Python standard library powers the independent harness. | Tested against existing local Kujo distributions. Official packaging and cross-platform qualification belong to the release process. |
+
+Historical evidence was read from checksummed files only. The reviewed examples use synthetic subjects. No live inference was needed.

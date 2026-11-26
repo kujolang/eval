@@ -1,0 +1,17 @@
+{
+  "name": "frontier-model",
+  "id": "pattern.frontier-model/v1",
+  "tests": [
+    {
+      "name": "task outcome verified on frozen held out behavior",
+      "id": "task-outcome-verified-on-frozen-held-out-behavior",
+      "check": "external_result",
+      "params": {
+        "path": "model-task-oracle.json",
+        "evaluator_id": "model-task-oracle",
+        "evaluator_version": "1",
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  ]
+}

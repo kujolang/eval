@@ -1,0 +1,75 @@
+# Eval outcome and assurance reference
+
+Eval verifies observable claims about software, workflows, AI outputs and artifacts. A case defines an oracle and a condition. The run reports what the oracle observed, how much of the evaluation executed, and whether the configured gate passed. A product release remains a decision for the consuming workflow.
+
+## Run and case records
+
+| Field | Meaning |
+|---|---|
+| `outcome` | Exclusive case state. Possible states are `passed`, `failed`, `skipped`, `not_executed`, `blocked`, `invalid_input`, `evaluator_error`, `timed_out`, `cancelled` and `inconclusive`. |
+| `passed`, `skipped` | Compatibility projections. Exactly one matching flag can be true. Both are false for a blocked or unvisited case. |
+| `requirement`, `requirements`, `groups` | Gate role, external requirement references and locally assigned group names. |
+| `attempts`, `recovered_after_retry` | Numbered case attempts, duration, diagnostics and reason for a retry. Only an assertion failure is retried. Hook, semantic input and evaluator faults remain visible. |
+| `lifecycle` | Suite setup, case setup, case teardown, suite teardown and evidence preflight/finalization records. A failed setup blocks its checks. Teardown failure leaves any already observed product outcomes intact and blocks acceptance. |
+| `coverage`, `outcomes` | Planned and executed assertions, mandatory passes, required groups and mutually exclusive outcomes. |
+| `gate` | Policy verdict and reason. Recoverable product retries, infrastructure errors, and coverage have explicit effects on this verdict. |
+| `trials`, `trial_summary` | Each repeated trial and its verdict. The top-level rows cover all recorded trials, and cases have a trial index. Cancelled runs stop initiating subsequent trials. |
+
+A normal `file_exists` mismatch is a failed assertion. A missing file that a JSON evaluator needs to open is an evaluator failure. A timeout or absent command is an execution problem. A captured negative native process status indicates cancellation or signal termination, without identifying which signal occurred. A process killed before publication may leave no result. Consumers must treat an absent or unverifiable receipt as incomplete.
+
+`pass_rate` uses passed cases divided by planned cases. `executed_pass_rate` divides passed cases by completed product assertions, which are passed plus failed. `mandatory_pass_percent` divides passed mandatory cases by planned mandatory cases. Percentages are integer percentages rounded down. Zero denominators are unknown and represented by JSON null or `n/a`. Historical aggregates with unknown outcome classes cannot establish present coverage.
+
+For `run` and its summary channel:
+
+| Exit | Gate | Meaning |
+|---|---|---|
+| 0 | `pass` | Completed the configured gate. Check `gate.mode` before treating it as a strict result. |
+| 1 | `fail` | A gating assertion failed. Its outcome does not imply that the whole suite executed. |
+| 2 | `inconclusive` or input error | Coverage failed, execution or evidence was faulty, or publication did not complete. |
+
+`report` is a renderer. Its process status can confirm rendering a failed run. Read the persisted gate and `exit_code` fields for the evaluation verdict. The v1 portable result maps `inconclusive` to `indeterminate` with `evaluation_status` set to `error` or `blocked`. Informational failed assertions are warnings in that projection.
+
+## Policies
+
+`acceptance.mode: standard` is the default for a standalone smoke or exploratory run. At least one assertion must complete. Evaluation errors block acceptance. A failed mandatory or optional assertion fails the gate. Informational failures are preserved without failing the gate. Filtered cases remain in coverage.
+
+`acceptance.mode: strict` additionally requires a bound subject and evaluator context, at least one mandatory case or explicit required group, and all mandatory cases to pass. Select a fresh output directory. A case marked optional can be skipped. A required group needs at least one member and every member must pass. Snapshot updates cannot supply strict acceptance. Explicitly set `allow_retry_recovery: true` to accept a mandatory case that recovered after retry. `minimum_execution_percent` controls planned-case coverage and `minimum_trials` sets the minimum completed cohort size for the CLI. `--repeat N` accepts 1–10 and every requested trial must pass. Repeating the same deterministic case and seed measures repeatability on that case.
+
+Use `skip_reason` to record a configured exclusion. Filters emit their own selection reason. For a platform-conditional requirement, generate and retain the intended suite and platform identity before running it. A changed suite or environment may restrict comparison eligibility. Command execution policies such as `release-gate` remain separate from outcome policy and are still applicable.
+
+## Portable evidence
+
+`eval-receipt.json` follows the [receipt schema](../schema/eval-receipt.schema.json). It binds the run ID, suite ID, exact suite definition bytes, the sibling `last_run.json`, gate, coverage and identity. The [full run](../schema/eval-run.schema.json) preserves case hashes, attempts, lifecycle, selection and the outcome policy. `evaluation-result.json` stays a sibling workflow-control projection. Track its bytes through the artifact manifest where a consumer needs both projections.
+
+Use `--identity identity.json` and the [identity input schema](../schema/eval-identity.schema.json) to supply a workspace-relative subject path, SHA-256 and a stable subject ID. Optional `repository`, `git_commit` and `dirty` record source provenance. For strict mode include `environment_sha256`, `runtime_sha256` and `oracle_sha256`. `dataset_sha256` and explicit experiment, treatment, seed, provider, model and execution-mode IDs are available. `runledger_id`, `watchdog_trace_id`, `workcell_run_id` and `workflow_run_id` are foreign keys. Eval never infers these identities. For independently checkable context descriptors, list their paths/digests in `evidence` too.
+
+Each evidence item supplies `path`, `sha256` and `kind`. `immutable` verifies identical bytes before and after the trial, for example captured replay inputs. `fresh` requires the target to be absent at preflight and to match its digest at finalization. Use runner-owned per-trial workspace paths for fresh outputs. Files use relative paths beneath the current workspace, no symlink traversal, and a 16 MiB digest bound. For larger assets, bind a manifest generated by a trusted external harness.
+
+Run verification from the same workspace root or a relocated bundle with the same relative evidence layout.
+
+```sh
+kujo run /path/to/eval/main.kujo verify-receipt out/eval-receipt.json --sha256 EXPECTED_RECEIPT_DIGEST
+```
+
+Supply a digest from a trusted independent channel to detect rewriting of the receipt itself. An unpinned verification detects inconsistent or corrupted artifacts. Byte integrity establishes neither authorship nor truthfulness. Verify evidence in a stable, access-controlled workspace. Eval runs trusted suite commands with host permissions. Use Workcell or another isolated runner for untrusted candidate code.
+
+## Comparisons and baselines
+
+```sh
+kujo run /path/to/eval/main.kujo baseline before/last_run.json baseline.json
+kujo run /path/to/eval/main.kujo compare baseline.json after/last_run.json --json
+```
+
+Baselines retain the recorded result and a digest. Replacement requires `--previous-sha256` and archives the previous bytes at a digest-suffixed sibling path. A POSIX publication lease serializes writes to the same baseline. Retain the digest-addressed prior version with its receipt. Compare reports per-case transitions and added, removed or changed definitions. Outcome-only changes can yield both improvement and regression with identical totals.
+
+| Eligibility | Interpretation |
+|---|---|
+| `strictly_comparable` | Matching suite bytes, selection, trial count and supplied comparison context for the same subject family. Candidate bytes can change. |
+| `compatible` | Matching suite and selection with no explicit environment/oracle context. Assess environment equivalence separately. |
+| `partially_comparable` | Changed suite, identity context, selection, or cohort size. Case observations are visible. No regression or improvement conclusion is issued. |
+| `incompatible` | Different stable suite or subject identity. |
+| `legacy_unverified` | Missing modern suite/definition identity. Aggregate counts and available rows are descriptive. |
+
+`compare` exits 0 when it successfully produces a comparison, including an incompatible comparison. Automation must inspect the eligibility and case transitions. Invalid comparison files exit 2. See the [migration guide](MIGRATION.md).
+
+The CLI uses a POSIX publication lease for output directories and baseline updates. Readers must verify complete receipts. Shared or hostile filesystems require a controlled runner.
