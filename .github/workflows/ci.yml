@@ -127,8 +127,10 @@ jobs:
       - name: Run Watchdog telemetry contract tests
         run: kujo test-run tests/watchdog_telemetry_tests.kujo -v
 
-      - name: Run snapshot storage assertions
-        run: kujo test-run tests/snapshot_storage_tests.kujo -v
+      - name: Run snapshot storage assertions in both runtimes
+        run: |
+          kujo run tests/snapshot_storage_tests.kujo
+          kujo run --interpreter tests/snapshot_storage_tests.kujo
 
       - name: Run scale and parallel performance assertions
         if: matrix.os == 'ubuntu-latest'
