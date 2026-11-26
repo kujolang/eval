@@ -782,7 +782,8 @@ export func validate_config(cfg) {
 	validated_tests := []
 	ids := {}
 	names := {}
-	known := KNOWN_CHECKS()
+	known := {}
+	for kind in KNOWN_CHECKS() { known[kind] := true }
 	i := 0
 	while i < len(tests) {
 		tdef := normalize_dict(tests[i])
@@ -793,16 +794,9 @@ export func validate_config(cfg) {
 		check_type := normalize_string(dict_get_or(tdef, "check", ""), "")
 		if check_type == "" { return make_result(false, "Test '" + test_name + "' missing required 'check' field", {}) }
 
-		check_valid := false
-		j := 0
-		while j < len(known) {
-			if known[j] == check_type {
-				check_valid := true
-			}
-			j := j + 1
+		if has_key(known, check_type) == 0 {
+			return make_result(false, "Test '" + test_name + "' has unknown check type: " + check_type, {})
 		}
-
-		if check_valid == false { return make_result(false, "Test '" + test_name + "' has unknown check type: " + check_type, {}) }
 
 		id := dict_get_or(tdef, "id", test_name)
 		if type(id) != "string" || trim(id) == "" || len(id) > MAX_STRING_LENGTH {

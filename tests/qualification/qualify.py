@@ -387,11 +387,32 @@ def concurrent_publication(d):
     assert process.returncode == 0, stdout + stderr
     assert d.cli("verify-receipt", "out/eval-receipt.json").returncode == 0
 
+def subjective_oracle(d):
+    subject_digest = digest((d.cwd / "present").read_bytes())
+    path = d.cwd / "judgment.json"
+    path.write_text(json.dumps({
+        "schema": "kujo.external-evaluator/v1",
+        "evaluator": {"id": "rubric-judge", "version": "1", "kind": "model",
+                      "provider": "fixture", "model": "saved-judgment", "rubric_sha256": digest(b"frozen rubric")},
+        "input_sha256": subject_digest, "verdict": "pass",
+    }))
+    evidence = [{"path": path.name, "kind": "immutable", "sha256": digest(path.read_bytes())}]
+    check = {"name": "saved model judgment", "requirement": "informational", "check": "external_result",
+             "params": {"path": path.name, "oracle_kind": "model", "allow_judgment": True,
+                        "evaluator_id": "rubric-judge", "evaluator_version": "1", "input_sha256": subject_digest}}
+    run, data = d.run([file_case("direct control"), check], "--output-dir", "out",
+                      *identity(d, evidence), acceptance={"mode": "strict"})
+    assert run.returncode == 0 and data["test_results"][1]["details"]["oracle_kind"] == "model"
+    check["requirement"] = "mandatory"
+    run, data = d.run([file_case("direct control"), check], "--output-dir", "required",
+                      *identity(d, evidence), acceptance={"mode": "strict"})
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
           signed_digest, external_report, model_output, baseline, incompatible_subjects, non_kujo_behavior,
-          independent_release, interrupted_run, symlink_and_binary, missing_input, lifecycle_prefetch, minimum_trials, strict_negative_absence, concurrent_publication]
+          independent_release, interrupted_run, symlink_and_binary, missing_input, lifecycle_prefetch, minimum_trials, strict_negative_absence, concurrent_publication, subjective_oracle]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
