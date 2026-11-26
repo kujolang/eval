@@ -1,0 +1,45 @@
+{
+  "runtime": "kujo 1.8.1",
+  "candidate_engine_revision": "c611acafbe953e4a13b575d5200b9b7a9637c923",
+  "commands": [
+    {
+      "command": "bash scripts/verify_artifact_contract.sh",
+      "result": "pass"
+    },
+    {
+      "command": "bash scripts/verify_docs_command_parity.sh",
+      "result": "pass",
+      "fixture_parity_files": 9
+    },
+    {
+      "command": "KUJO_EVAL_CLI_SMOKE_INCLUDE_INTERPRETER=1 bash scripts/cli_smoke_matrix.sh",
+      "result": "pass",
+      "runtime_modes": [
+        "vm",
+        "interpreter"
+      ]
+    },
+    {
+      "command": "bash scripts/check_import_boundaries.sh",
+      "result": "pass"
+    },
+    {
+      "command": "bash scripts/verify_readme_counts.sh",
+      "result": "pass",
+      "assertion_types": 29,
+      "cli_commands": 16,
+      "native_suites_discovered": 9
+    },
+    {
+      "command": "bash scripts/supply_chain_policy_check.sh",
+      "result": "pass",
+      "checks": 9
+    }
+  ],
+  "schema_verification": {
+    "validator": "python jsonschema Draft7Validator",
+    "schema_documents_checked": 6,
+    "pattern_definitions_validated": 19
+  },
+  "verified_engine_digest": "f240c887a2f01c7c97a1ac42fcffccd7669c7678972e0a6fa596ef6cb6a838ee"
+}

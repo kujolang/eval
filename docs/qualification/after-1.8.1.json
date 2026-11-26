@@ -1,0 +1,148 @@
+{
+  "revision": "fbb09924a4145cbfedd3edf8510f1c76a403c8c6",
+  "source_digest": "f240c887a2f01c7c97a1ac42fcffccd7669c7678972e0a6fa596ef6cb6a838ee",
+  "working_tree_dirty": true,
+  "runtime": "kujo 1.8.1",
+  "results": [
+    {
+      "fixture": "passing",
+      "passed": true
+    },
+    {
+      "fixture": "mixed",
+      "passed": true
+    },
+    {
+      "fixture": "mixed_skip",
+      "passed": true
+    },
+    {
+      "fixture": "all_skip",
+      "passed": true
+    },
+    {
+      "fixture": "filtered",
+      "passed": true
+    },
+    {
+      "fixture": "empty",
+      "passed": true
+    },
+    {
+      "fixture": "setup",
+      "passed": true
+    },
+    {
+      "fixture": "teardown",
+      "passed": true
+    },
+    {
+      "fixture": "stopped",
+      "passed": true
+    },
+    {
+      "fixture": "repeats",
+      "passed": true
+    },
+    {
+      "fixture": "retries",
+      "passed": true
+    },
+    {
+      "fixture": "swapped",
+      "passed": true
+    },
+    {
+      "fixture": "all_fail",
+      "passed": true
+    },
+    {
+      "fixture": "dry_plan",
+      "passed": true
+    },
+    {
+      "fixture": "missing_executable",
+      "passed": true
+    },
+    {
+      "fixture": "interrupted_command",
+      "passed": true
+    },
+    {
+      "fixture": "duplicate",
+      "passed": true
+    },
+    {
+      "fixture": "strict_exclusions",
+      "passed": true
+    },
+    {
+      "fixture": "missing_group",
+      "passed": true
+    },
+    {
+      "fixture": "freshness",
+      "passed": true
+    },
+    {
+      "fixture": "signed_digest",
+      "passed": true
+    },
+    {
+      "fixture": "external_report",
+      "passed": true
+    },
+    {
+      "fixture": "model_output",
+      "passed": true
+    },
+    {
+      "fixture": "baseline",
+      "passed": true
+    },
+    {
+      "fixture": "incompatible_subjects",
+      "passed": true
+    },
+    {
+      "fixture": "non_kujo_behavior",
+      "passed": true
+    },
+    {
+      "fixture": "independent_release",
+      "passed": true
+    },
+    {
+      "fixture": "interrupted_run",
+      "passed": true
+    },
+    {
+      "fixture": "symlink_and_binary",
+      "passed": true
+    },
+    {
+      "fixture": "missing_input",
+      "passed": true
+    },
+    {
+      "fixture": "lifecycle_prefetch",
+      "passed": true
+    },
+    {
+      "fixture": "minimum_trials",
+      "passed": true
+    },
+    {
+      "fixture": "strict_negative_absence",
+      "passed": true
+    },
+    {
+      "fixture": "concurrent_publication",
+      "passed": true
+    },
+    {
+      "fixture": "subjective_oracle",
+      "passed": true
+    }
+  ]
+}

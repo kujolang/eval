@@ -1,0 +1,30 @@
+{
+  "mode": "CONSOLIDATE",
+  "project": "Agent Notes",
+  "session": "01a2161f-27bc-7a33-9cf3-e8cec37d7b6b",
+  "saved": [
+    {
+      "id": "10f47611-5e8f-4d38-9c85-fb803f7a5fe1",
+      "title": "Eval assurance gate uses typed execution outcomes",
+      "exact": true,
+      "concept_query": "Eval assurance gate",
+      "concept": true
+    },
+    {
+      "id": "d29b1fa3-a5af-4608-b251-d47e98075d0a",
+      "title": "Eval publication lease and independently pinned receipts",
+      "exact": true,
+      "concept_query": "Eval publication lease",
+      "concept": true
+    },
+    {
+      "id": "3231c1a4-e791-4796-bfb9-dac777d14120",
+      "title": "Session Memory \u00b7 Kujo Eval \u00b7 Eval assurance implementation handoff \u00b7 2026-11-26",
+      "exact": true,
+      "concept_query": "Eval assurance implementation handoff",
+      "concept": true,
+      "type": "handoff and project timeline/state milestone"
+    }
+  ],
+  "deduplication": "Searched exact scope, close concepts and earlier retrospective lessons. New implementation facts supersede the corresponding current-state interpretation of c1b263a."
+}

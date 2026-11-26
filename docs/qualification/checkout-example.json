@@ -1,0 +1,36 @@
+{
+  "before_exit": 1,
+  "after_exit": 0,
+  "independent_release_verification": "pass",
+  "artifact_instances_validated": 6,
+  "comparison": {
+    "cases": [
+      {
+        "after": "passed",
+        "before": "failed",
+        "change": "outcome_changed",
+        "id": "shipping.free-threshold",
+        "trial": 1
+      }
+    ],
+    "differences": [
+      "subject_revision"
+    ],
+    "eligibility": "strictly_comparable",
+    "improvement": true,
+    "regression": false,
+    "run_a": {
+      "failed": 1,
+      "name": "Checkout contract",
+      "passed": 0,
+      "total": 1
+    },
+    "run_b": {
+      "failed": 0,
+      "name": "Checkout contract",
+      "passed": 1,
+      "total": 1
+    },
+    "summary": "IMPROVEMENT: case outcome changed from failed to passed"
+  }
+}

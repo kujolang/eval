@@ -1,0 +1,109 @@
+[
+  {
+    "suite": "stress_tests.kujo",
+    "exit": 1,
+    "counts": [
+      6,
+      4,
+      2
+    ],
+    "diagnostics": [
+      "\u2717 stress: 1000 file_exists checks under 15 seconds (26644ms)",
+      "Error: Assertion failed: expected true, got false",
+      "\u2717 stress: parallel file fastpath preserves results and improves timing (52633ms)",
+      "Error: Assertion failed: expected true, got false"
+    ],
+    "timing_observations": [
+      "Stress test: 1000 tests in 26572ms",
+      "Parallel fastpath timing: serial=22179ms parallel=27905ms"
+    ]
+  },
+  {
+    "suite": "benchmark_tests.kujo",
+    "exit": 0,
+    "counts": [
+      14,
+      14,
+      0
+    ],
+    "diagnostics": [],
+    "timing_observations": []
+  },
+  {
+    "suite": "cli_integration_tests.kujo",
+    "exit": 0,
+    "counts": [
+      41,
+      41,
+      0
+    ],
+    "diagnostics": [],
+    "timing_observations": []
+  },
+  {
+    "suite": "contract_tests.kujo",
+    "exit": 0,
+    "counts": [
+      149,
+      149,
+      0
+    ],
+    "diagnostics": [],
+    "timing_observations": []
+  },
+  {
+    "suite": "control_contract_tests.kujo",
+    "exit": 0,
+    "counts": [
+      3,
+      3,
+      0
+    ],
+    "diagnostics": [],
+    "timing_observations": []
+  },
+  {
+    "suite": "coverage_tests.kujo",
+    "exit": 0,
+    "counts": [
+      106,
+      106,
+      0
+    ],
+    "diagnostics": [],
+    "timing_observations": []
+  },
+  {
+    "suite": "quality_tests.kujo",
+    "exit": 0,
+    "counts": [
+      4,
+      4,
+      0
+    ],
+    "diagnostics": [],
+    "timing_observations": []
+  },
+  {
+    "suite": "security_tests.kujo",
+    "exit": 0,
+    "counts": [
+      75,
+      75,
+      0
+    ],
+    "diagnostics": [],
+    "timing_observations": []
+  },
+  {
+    "suite": "watchdog_telemetry_tests.kujo",
+    "exit": 0,
+    "counts": [
+      1,
+      1,
+      0
+    ],
+    "diagnostics": [],
+    "timing_observations": []
+  }
+]

@@ -1,0 +1,16 @@
+Stress test: 1000 tests in 22328ms
+Parallel fastpath timing: serial=18486ms parallel=20390ms
+
+============================================================
+Test Results
+============================================================
+  ✗ stress: 1000 file_exists checks under 15 seconds (22411ms)
+    Error: Assertion failed: expected true, got false
+  ✗ stress: parallel file fastpath preserves results and improves timing (41598ms)
+    Error: Assertion failed: expected true, got false
+
+Tests: 2 total, 0 passed, 2 failed
+Time:  64041ms
+============================================================
+
+2 test(s) failed

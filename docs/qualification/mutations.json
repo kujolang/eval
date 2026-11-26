@@ -1,0 +1,20 @@
+[
+  {
+    "mutation": "empty-is-success",
+    "fixture": "all_skip",
+    "detected": true,
+    "diagnostic": "AssertionError "
+  },
+  {
+    "mutation": "discard-late-failure",
+    "fixture": "repeats",
+    "detected": true,
+    "diagnostic": "AssertionError "
+  },
+  {
+    "mutation": "ignore-case-regression",
+    "fixture": "swapped",
+    "detected": true,
+    "diagnostic": "AssertionError "
+  }
+]

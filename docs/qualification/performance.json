@@ -1,0 +1,48 @@
+{
+  "runtime": "kujo 1.8.1",
+  "baseline_revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+  "candidate_revision": "c611acafbe953e4a13b575d5200b9b7a9637c923",
+  "observations": [
+    {
+      "checks": 100,
+      "workers": 1,
+      "wall_ms": {
+        "baseline": [
+          3218.5,
+          2853.9,
+          2983.2
+        ],
+        "candidate": [
+          4215.8,
+          4077.4,
+          4352.1
+        ]
+      },
+      "median_ms": {
+        "baseline": 2983.2,
+        "candidate": 4215.8
+      }
+    },
+    {
+      "checks": 100,
+      "workers": 4,
+      "wall_ms": {
+        "baseline": [
+          2918.9,
+          3010.7,
+          3177.8
+        ],
+        "candidate": [
+          4830.1,
+          4950.3,
+          5846.4
+        ]
+      },
+      "median_ms": {
+        "baseline": 3010.7,
+        "candidate": 4950.3
+      }
+    }
+  ],
+  "scope": "warm local filesystem; three interleaved timed runs per arm; wall includes process and publication"
+}

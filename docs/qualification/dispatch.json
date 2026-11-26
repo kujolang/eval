@@ -1,0 +1,33 @@
+{
+  "dispatch_revision": "18b5c737a73904ae942f0bd1c3baa1f77c2bfb40",
+  "results": [
+    {
+      "fixture": "assertion-pass",
+      "eval_exit": 0,
+      "dispatch_accepted": true,
+      "verdict": "pass",
+      "evaluation_status": "completed"
+    },
+    {
+      "fixture": "assertion-fail",
+      "eval_exit": 1,
+      "dispatch_accepted": true,
+      "verdict": "fail",
+      "evaluation_status": "completed"
+    },
+    {
+      "fixture": "selection-blocked",
+      "eval_exit": 2,
+      "dispatch_accepted": true,
+      "verdict": "indeterminate",
+      "evaluation_status": "blocked"
+    },
+    {
+      "fixture": "setup-error",
+      "eval_exit": 2,
+      "dispatch_accepted": true,
+      "verdict": "indeterminate",
+      "evaluation_status": "error"
+    }
+  ]
+}

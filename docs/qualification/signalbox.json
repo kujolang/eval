@@ -1,0 +1,28 @@
+{
+  "project": "eval",
+  "stored": [
+    {
+      "capture_id": "cap_98aefb30-e0ab-4eab-991d-0e777635893c",
+      "signal_id": "sig_7a722ca8-81c2-449a-bf49-1c7fd8e72e99",
+      "title": "Qualify Paperclip native Eval exit 2 before upgrading the engine pin",
+      "exact_capture": true,
+      "exact_signal": true,
+      "concept_capture": true,
+      "concept_signal": true
+    },
+    {
+      "capture_id": "cap_81b7a4f2-99bc-4e3a-8305-157aa9ee0dfa",
+      "signal_id": "sig_aca39463-69d6-4864-8a33-05f4f24c1a4a",
+      "title": "Eval repeated-file stress budget",
+      "exact_capture": true,
+      "exact_signal": true,
+      "concept_capture": true,
+      "concept_signal": true
+    }
+  ],
+  "duplicates_skipped": [],
+  "rejected": [
+    "Resolved Eval defects tracked in the retrospective",
+    "Routine verification and implementation summaries"
+  ]
+}
