@@ -29,13 +29,35 @@ def source_bytes(entry):
             return result.stdout
     raise FileNotFoundError(path)
 
+def matched_bytes(entry, content_cache):
+    expected = entry["sha256"]
+    try:
+        data = source_bytes(entry)
+        if sha256(data).hexdigest() == expected:
+            return data
+    except OSError:
+        pass
+    if content_cache is not None and len(expected) == 64 and all(ch in "0123456789abcdef" for ch in expected):
+        try:
+            data = (content_cache / f"{expected}.json").read_bytes()
+            if sha256(data).hexdigest() == expected:
+                return data
+        except OSError:
+            pass
+    return None
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("audit_root", type=Path)
     args.add_argument("--kujo", default="kujo")
     args.add_argument("--output", type=Path, required=True)
+    args.add_argument("--content-cache", type=Path, help="Optional directory of verified SHA-256.json backups")
+    args.add_argument("--retry-omissions", type=Path, help="Validate only unavailable suite IDs from this previous report")
     options = args.parse_args()
     suites = json.loads((options.audit_root / "data/evaluation-suites.json").read_text())
+    if options.retry_omissions:
+        retry_ids = set(json.loads(options.retry_omissions.read_text())["unavailable_or_changed"])
+        suites = [suite for suite in suites if suite["id"] in retry_ids]
     with (options.audit_root / "evidence-ledger.jsonl").open() as stream:
         entries = {item["id"]: item for item in map(json.loads, stream)}
     omitted = []
@@ -45,11 +67,8 @@ def main():
         for suite in suites:
             for evidence_id in suite["evidence_ids"]:
                 item = entries[evidence_id]
-                try:
-                    data = source_bytes(item)
-                except OSError:
-                    continue
-                if sha256(data).hexdigest() != item["sha256"]:
+                data = matched_bytes(item, options.content_cache)
+                if data is None:
                     continue
                 path = folder / (suite["id"] + ".json")
                 path.write_bytes(data)

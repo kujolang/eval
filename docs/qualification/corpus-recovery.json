@@ -1,0 +1,127 @@
+{
+  "recovered": [
+    {
+      "suite": "SUITE-899982440249d8f4c12a58",
+      "repo": "workcell",
+      "revision": "746b532a027b6ecf6b832e0acd8b927b49059ade",
+      "path": "tests/backend_matrix_productionization.json",
+      "sha256": "07c4d622267b99691176d47fb00e9ac6745e2f116e7042096bdd8a6a4711ebe5"
+    },
+    {
+      "suite": "SUITE-9f641fb6fa0ec49ffa1da8",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/agent_output.json",
+      "sha256": "8b1dda22a66f7b96aeb40d486e60f47086de2e7533aa2cd6a39817c5424c2ffd"
+    },
+    {
+      "suite": "SUITE-bc0ce97636578440e35210",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/api_health.json",
+      "sha256": "68d692eccf4859a62c0aec86e59b739a0e06be12ce3ae48608eaf7b64669ab95"
+    },
+    {
+      "suite": "SUITE-6e42c0688dd1efc5fdd489",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/basic_suite.json",
+      "sha256": "d1370510d9524b77b803d4b2bce9f2acd06ac9f2c6917f81c67520ce579d3e45"
+    },
+    {
+      "suite": "SUITE-53ebede411c095a01bc996",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/cli_quality.json",
+      "sha256": "291d2fdc2ed0a41e9478e4b2fbfa62a7c6b643b8c7440812f0d4ea97f0c8c779"
+    },
+    {
+      "suite": "SUITE-f19ecf16948a4d77f9bf29",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/enterprise_agent_output_gate.json",
+      "sha256": "fe69dc9c9d787cad8b66325dc3fc309da515268e0e10abdc90df05f7736eda82"
+    },
+    {
+      "suite": "SUITE-1c1f5d98b63738d350d56a",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/enterprise_api_contract_gate.json",
+      "sha256": "6945c271a688f4811832c53d28b11bf783a62b8617abe038db710d1bd7a8d24e"
+    },
+    {
+      "suite": "SUITE-cdff22e9db06408d82a4af",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/enterprise_cli_quality_gate.json",
+      "sha256": "0f1c391f28797f5d69b8f08ace1964461490169393b1fa4414162709679acd99"
+    },
+    {
+      "suite": "SUITE-c415f26c43fc22dbfa4980",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/io_heavy_regression_suite.json",
+      "sha256": "d6ef38f251056059d21bf9d18bf8027cc5af6eb141b275aacea500890d29deae"
+    },
+    {
+      "suite": "SUITE-a2e5f930a833275d67c225",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/self_check.json",
+      "sha256": "8dbac084f5b21e2def1a9ebb9196c5f7c84d481095bea6434286da875b840506"
+    },
+    {
+      "suite": "SUITE-e17cc856485457498e2586",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/large_suite_fixture.json",
+      "sha256": "17d33f70e13b471f70402fe6cfaa9a0e219ada5fbefcd399be880232f8fdeb22"
+    },
+    {
+      "suite": "SUITE-2c47571871f1d3b47b47c7",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/fixtures/contracts/policy-explain-input-suite.json",
+      "sha256": "6417b77c7e0f006f2104000ac80be8e0dcaef73c720346e90296fab34bc15562"
+    },
+    {
+      "suite": "SUITE-17b7fecfa5df24f67ea4d9",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/policy_profile_release_gate.json",
+      "sha256": "17bb3ecf7f90d0c8cf8c51ed10731f90bc1dd081dce2bf01599e34cd1594201f"
+    },
+    {
+      "suite": "SUITE-b89d3f0c842dbfd42783ee",
+      "repo": "eval",
+      "revision": "a930d35d90c17d95e67d18ee50870998fcd50452",
+      "path": "examples/release_gate_suite.json",
+      "sha256": "374d986840d4aef27b3ad0cedd3ca9cc684ae7194342551f5a756b70bf07c2bf"
+    },
+    {
+      "suite": "SUITE-eb5303fb290fc60333393b",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/sandbox_adjacent_policy_gate.json",
+      "sha256": "4ce9a7dfdf068a6849629f80d178204ce1d0d1208dc9e68675351ef5742feec2"
+    },
+    {
+      "suite": "SUITE-c5d8bff8e1b2e5226195cc",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/snapshot_suite.json",
+      "sha256": "967378e62c45b80e01ce26a1132563185903e33de18b947c154dde965b2a79ff"
+    },
+    {
+      "suite": "SUITE-a63f9fa5267038aa6923e4",
+      "repo": "eval",
+      "revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+      "path": "examples/strict_enterprise_policy_gate.json",
+      "sha256": "e5db2db716a5790b1a653ca3c4e32c615dc1370027399e45b770c47ef4ff9678"
+    }
+  ],
+  "still_unavailable": [
+    "SUITE-db6ecb46b0b6ddb3fe92aa",
+    "SUITE-dce682838cf919117e9cab"
+  ]
+}

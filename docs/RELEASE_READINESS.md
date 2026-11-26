@@ -37,7 +37,7 @@ The native test runner counts actual assertions separately from its file-discove
 
 - **35/35 controls passed on each of Kujo 1.8.1 and 1.9.0.** The original 12-control baseline passed one control. All 12 passed after the upgrade. The receipts identify the exact engine source digest. The dirty-tree indicator includes the documentation and benchmark changes being prepared during this run. [Kujo 1.8.1](qualification/after-1.8.1.json) · [Kujo 1.9.0](qualification/after-1.9.0.json)
 - Three deliberately mutated engine copies were rejected by the independent tests. [Mutation controls](qualification/mutations.json)
-- The pinned and candidate validators each accepted **920/920** content-matched historical suite definitions. Zero historical commands were executed. Admission does not establish historical runtime equivalence, strict-policy eligibility, execution success or release quality. [Corpus validation](qualification/corpus.json)
+- The pinned and candidate validators each accepted **918 of 920** historical suite definitions. The final direct pass recovered 901 checksum-matched definitions. A disjoint retry recovered 17 more from exact Git bytes. Two generated definitions from a transient Dispatch worktree were unavailable for final qualification. Zero historical commands were executed. Admission does not establish historical runtime equivalence, strict-policy eligibility, execution success or release quality. [Direct pass](qualification/corpus.json) · [Retry](qualification/corpus-retry.json) · [Git checksums and revisions](qualification/corpus-recovery.json)
 - The CLI smoke matrix passed for VM and interpreter modes. The README and command inventory checks passed for 29 assertion types and 16 commands. The artifact contract independently checked the manifest, checksum and portable-result fields. The fixture parity command passed 9/9 file checks. [Local verification summary](qualification/local-checks.json)
 
 ## Native execution and performance
@@ -70,7 +70,7 @@ python3 tests/qualification/performance.py --kujo "$KUJO_BIN" --cases 100 --outp
 "$KUJO_BIN" test-run tests/stress_tests.kujo -v
 ```
 
-The corpus command reads identical historic bytes from the audit sources and returns admission diagnostics only. Run timing checks separately on an idle host. The Dispatch probe operates against the supplied local checkout and records its revision.
+The corpus command reads identical historic bytes from the audit sources and returns admission diagnostics only. To rerun the recovery, use the Git revisions and paths in the recovery receipt to populate a directory with SHA-256-named JSON files. Pass it as `--content-cache` with `--retry-omissions docs/qualification/corpus.json`. The validator rehashes the original and cached bytes before use. Run timing checks separately on an idle host. The Dispatch probe operates against the supplied local checkout and records its revision.
 
 ## Scope of the release claim
 
