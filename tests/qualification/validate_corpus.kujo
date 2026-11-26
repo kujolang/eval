@@ -1,0 +1,11 @@
+# Validation only. Historical suite commands and hooks are never executed.
+from src.config import load_config
+
+paths := parse_json(read_file(args()[0]))
+results := []
+for entry in paths {
+    result := load_config(entry["path"])
+    row := {"id": entry["id"], "accepted": result["ok"], "message": result["error"]}
+    results = push(results, row)
+}
+print(to_json(results))

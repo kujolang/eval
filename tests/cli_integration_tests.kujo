@@ -179,13 +179,13 @@ test "compare_runs detects no change between identical runs" {
     assert_false(dict_get_or(cmp_data, "improvement", true))
 }
 
-test "compare_runs detects regression" {
+test "compare_runs reports historical eligibility" {
     run_a := {"suite_name": "A", "passed": 8, "failed": 2, "total": 10}
     run_b := {"suite_name": "B", "passed": 6, "failed": 4, "total": 10}
 
     result := compare_runs(run_a, run_b)
     cmp_data := dict_get_or(result, "data", {})
-    assert_true(dict_get_or(cmp_data, "regression", false))
+    assert_equal(cmp_data["eligibility"], "legacy_unverified")
 }
 
 # ===========================================================================
@@ -229,7 +229,7 @@ test "validate_config accepts config with all fields" {
 test "describe_module commands metadata matches CLI dispatch surface" {
     meta := describe_module()
     commands := dict_get_or(meta, "commands", [])
-    expected := ["init", "run", "report", "compare", "list-checks", "snapshots", "version", "watch", "lint", "policy-explain", "diff", "export", "verify-manifest", "completion"]
+    expected := ["init", "run", "report", "compare", "baseline", "verify-receipt", "list-checks", "snapshots", "version", "watch", "lint", "policy-explain", "diff", "export", "verify-manifest", "completion"]
     assert_equal(len(commands), len(expected))
 
     ei := 0
@@ -298,16 +298,16 @@ test "CLI exit code contract: assertion failures return 1" {
     try {remove_test_path(".eval_exit_contract_fail.json")} except err {}
 }
 
-test "CLI exit code contract: usage errors return 1" {
+test "CLI exit code contract: usage errors return 2" {
     result := run_shell(KUJO_BIN + " run main.kujo compare")
     assert_true(result["ok"])
-    assert_equal(result["exit_code"], 1)
+    assert_equal(result["exit_code"], 2)
 }
 
-test "CLI exit code contract: config errors return 1" {
+test "CLI exit code contract: config errors return 2" {
     result := run_shell(KUJO_BIN + " run main.kujo run ./.missing_exit_contract_config.json --json")
     assert_true(result["ok"])
-    assert_equal(result["exit_code"], 1)
+    assert_equal(result["exit_code"], 2)
 }
 
 test "CLI unknown subcommand exits non-zero" {

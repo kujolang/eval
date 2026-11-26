@@ -72,7 +72,7 @@ test "KNOWN_CHECKS returns all check types" {
 		"file_matches_glob", "output_matches_glob", "json_value_equals", "file_size_greater_than",
 		"file_size_less_than", "env_var_equals", "stdout_json_matches_shape", "http_status",
 		"http_body_contains", "command_stdout_json_path_equals", "file_matches_regex",
-		"command_timing_less_than", "file_line_count", "directory_contains", "two_files_equal"
+		"command_timing_less_than", "file_line_count", "directory_contains", "two_files_equal", "file_sha256", "external_result"
 	])
 }
 
@@ -771,29 +771,31 @@ test "generate_tap_report conforms to expected structure" {
 	assert_true(contains(tap, "ok 1 - tap pass one") == 1)
 	assert_true(contains(tap, "ok 2 - tap pass two") == 1)
 	assert_true(contains(tap, "not ok 3 - tap fail") == 1)
-	assert_true(contains(tap, "message: failed") == 1)
+	assert_true(contains(tap, "message: " + to_json("failed")) == 1)
 }
 
 # ===========================================================================
 # Compare runs
 # ===========================================================================
 
-test "compare_runs detects regression" {
+test "compare_runs leaves aggregate-only history unverified" {
 	run_a := {"suite_name": "Run A", "passed": 10, "failed": 2, "total": 12}
 	run_b := {"suite_name": "Run B", "passed": 9, "failed": 3, "total": 12}
 
 	result := compare_runs(run_a, run_b)
-	assert_true(result["data"]["regression"])
+	assert_equal(result["data"]["eligibility"], "legacy_unverified")
+	assert_false(result["data"]["regression"])
 	assert_false(result["data"]["improvement"])
 }
 
-test "compare_runs detects improvement" {
+test "compare_runs requires matching case identities for improvement" {
 	run_a := {"suite_name": "Run A", "passed": 5, "failed": 5, "total": 10}
 	run_b := {"suite_name": "Run B", "passed": 8, "failed": 2, "total": 10}
 
 	result := compare_runs(run_a, run_b)
 	assert_false(result["data"]["regression"])
-	assert_true(result["data"]["improvement"])
+	assert_false(result["data"]["improvement"])
+	assert_equal(len(result["data"]["cases"]), 0)
 }
 
 test "compare_runs detects no change" {
@@ -990,7 +992,8 @@ test "run_suite with stop_on_failure halts after first failure" {
 	} except err {}
 
 	results := run_suite(".eval_test_stop.json", {})
-	assert_equal(results["data"]["total"], 1)
+	assert_equal(results["data"]["total"], 2)
+	assert_equal(results["data"]["outcomes"]["not_executed"], 1)
 	assert_equal(results["data"]["failed"], 1)
 
 	try { remove_test_path(".eval_test_stop.json") } except err {}
@@ -1082,7 +1085,7 @@ test "run_suite honors explicit skip directives" {
 	try { remove_test_path(".eval_test_skip.json") } except err {}
 }
 
-test "run_suite skips tests whose dependency failed" {
+test "run_suite blocks tests whose dependency failed" {
 	try {
 		write_file(".eval_test_deps.json", "{\"name\":\"dep-suite\",\"tests\":[{\"name\":\"prerequisite\",\"check\":\"file_exists\",\"params\":{\"path\":\".missing_dependency_fixture\"}},{\"name\":\"dependent\",\"check\":\"file_exists\",\"params\":{\"path\":\"kennel.toml\"},\"depends_on\":[\"prerequisite\"]}]}")
 	} except err {}
@@ -1090,8 +1093,8 @@ test "run_suite skips tests whose dependency failed" {
 	results := run_suite(".eval_test_deps.json", {"quiet": true})
 	assert_equal(results["data"]["failed"], 1)
 	assert_equal(results["data"]["passed"], 0)
-	assert_equal(results["data"]["skipped"], 1)
-	assert_equal(results["data"]["test_results"][1]["message"], "Skipped: dependency failed")
+	assert_equal(results["data"]["outcomes"]["blocked"], 1)
+	assert_equal(results["data"]["test_results"][1]["message"], "Blocked: dependency did not pass")
 	try { remove_test_path(".eval_test_deps.json") } except err {}
 }
 

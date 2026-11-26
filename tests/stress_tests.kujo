@@ -160,10 +160,11 @@ test "stress: large mixed fixture has stable accounting" {
 	assert_equal(dict_get_or(data, "total", 0), 8)
 	assert_equal(dict_get_or(data, "passed", 0), 5)
 	assert_equal(dict_get_or(data, "failed", 0), 1)
-	assert_equal(dict_get_or(data, "skipped", 0), 2)
+	assert_equal(dict_get_or(data, "skipped", 0), 1)
+	assert_equal(data["outcomes"]["blocked"], 1)
 }
 
-test "stress: mixed fixture parallel heuristic keeps outcomes stable" {
+test "stress: mixed fixture keeps effects in author order" {
 	serial_results := run_suite("examples/large_suite_fixture.json", {"quiet": true, "parallel_workers": 1})
 	parallel_results := run_suite("examples/large_suite_fixture.json", {"quiet": true, "parallel_workers": 8})
 
@@ -177,10 +178,10 @@ test "stress: mixed fixture parallel heuristic keeps outcomes stable" {
 	assert_equal(dict_get_or(serial_data, "failed", 0), dict_get_or(parallel_data, "failed", 0))
 	assert_equal(dict_get_or(serial_data, "skipped", 0), dict_get_or(parallel_data, "skipped", 0))
 	assert_true(dict_get_or(parallel_data, "parallel_requested", false))
-	assert_true(dict_get_or(parallel_data, "parallel_used", false))
+	assert_false(dict_get_or(parallel_data, "parallel_used", false))
 
 	parallel_mode := dict_get_or(parallel_data, "parallel_mode", "")
-	assert_true(parallel_mode == "mixed-heuristic" || parallel_mode == "mixed-priority-heuristic")
+	assert_equal(parallel_mode, "serial")
 }
 
 test "stress: enterprise quickstart bundles execute successfully" {

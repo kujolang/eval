@@ -151,9 +151,9 @@ def duplicate(d):
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
-def identity(d, evidence=(), subject_id="candidate"):
+def identity(d, evidence=(), subject_id="candidate", subject_path="present"):
     (d.cwd / "identity.json").write_text(json.dumps({
-        "subject": {"id": subject_id, "path": "present", "sha256": digest((d.cwd / "present").read_bytes())},
+        "subject": {"id": subject_id, "path": subject_path, "sha256": digest((d.cwd / subject_path).read_bytes())},
         "environment_sha256": digest(b"qualification environment descriptor"),
         "runtime_sha256": digest(Path(d.runtime).read_bytes()),
         "oracle_sha256": digest(b"independent qualification oracle"),
@@ -261,17 +261,37 @@ def incompatible_subjects(d):
     assert comparison["eligibility"] == "incompatible"
 
 def non_kujo_behavior(d):
-    script = d.cwd / "shipping.py"
-    script.write_text("print(499)\n")
-    checks = [{"name": "discounted cart qualifies for free shipping", "check": "output_contains",
-               "params": {"command": "python3 shipping.py", "expected": "0\n"}}]
-    bad, _ = d.run(checks, "--output-dir", "before", allowed_commands=["python3"])
-    assert bad.returncode == 1
-    script.write_text("print(0)\n")
-    good, _ = d.run(checks, "--output-dir", "after", allowed_commands=["python3"])
-    assert good.returncode == 0
+    application = ROOT / "examples/assurance/checkout.py"
+    program = d.cwd / application.name
+    source = application.read_text()
+    expression = "shipping = 0 if subtotal >= 5000 else 499"
+    assert source.count(expression) == 1
+    before_source = source.replace(expression, "shipping = 0 if net >= 5000 else 499")
+    program.write_text(before_source)
+    carts = [
+        ("qualifying.json", {"items": [{"unit_cents": 2500, "quantity": 2}], "discount_cents": 500}, 0),
+        ("unchanged.json", {"items": [{"unit_cents": 2000, "quantity": 2}]}, 499),
+    ]
+    checks = []
+    evidence = []
+    for name, payload, shipping in carts:
+        (d.cwd / name).write_text(json.dumps(payload))
+        evidence.append({"path": name, "kind": "immutable", "sha256": digest((d.cwd / name).read_bytes())})
+        checks.append({"name": name, "check": "command_stdout_json_path_equals", "params": {
+            "command": "python3 checkout.py " + name, "json_path": "shipping_cents",
+            "expected": shipping, "expected_type": "int"}})
+    policy = {"mode": "strict"}
+    bad, result = d.run(checks, "--output-dir", "before", *identity(d, evidence, subject_path=program.name),
+                        allowed_commands=["python3"], acceptance=policy)
+    assert bad.returncode == 1 and result["failed"] == result["passed"] == 1
+    program.write_text(source)
+    good, result = d.run(checks, "--output-dir", "after", *identity(d, evidence, subject_path=program.name),
+                         allowed_commands=["python3"], acceptance=policy)
+    assert good.returncode == 0 and result["passed"] == 2
     result = json.loads(d.cli("compare", "before/last_run.json", "after/last_run.json").stdout)["data"]
-    assert result["improvement"] and not result["regression"]
+    assert result["eligibility"] == "strictly_comparable"
+    assert result["improvement"] and not result["regression"] and "subject_revision" in result["differences"]
+
 
 def independent_release(d):
     run, _ = d.run([file_case("release")], "--output-dir", "out", *identity(d),
@@ -342,11 +362,36 @@ def minimum_trials(d):
     run, data = d.run(checks, "--output-dir", "out", "--repeat", "2", acceptance=policy)
     assert run.returncode == 0 and data["trial_summary"]["passed"] == 2
 
+def strict_negative_absence(d):
+    check = {"name": "no marker in required log", "check": "file_does_not_contain",
+             "params": {"path": "missing-log", "expected": "ERROR"}}
+    run, data = d.run([check], "--output-dir", "out", *identity(d),
+                      acceptance={"mode": "strict"})
+    assert run.returncode == 2 and data["outcomes"]["evaluator_error"] == 1
+
+def concurrent_publication(d):
+    d.path.write_text(json.dumps({"name": "publication", "setup": "touch started",
+        "tests": [{"name": "hold", "check": "command_succeeds", "params": {"command": "sleep 2"}}]}))
+    args = [d.runtime, "run", str(d.source / "main.kujo"), "run", str(d.path),
+            "--json", "--output-dir", "out"]
+    with subprocess.Popen(args, cwd=d.cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+        try:
+            until = time.monotonic() + 4
+            while not (d.cwd / "started").exists() and time.monotonic() < until:
+                time.sleep(0.025)
+            assert (d.cwd / "started").exists()
+            second = subprocess.run(args, cwd=d.cwd, capture_output=True, text=True, timeout=5)
+            assert second.returncode == 2 and "publication lease" in second.stdout
+        finally:
+            stdout, stderr = process.communicate(timeout=5)
+    assert process.returncode == 0, stdout + stderr
+    assert d.cli("verify-receipt", "out/eval-receipt.json").returncode == 0
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
           signed_digest, external_report, model_output, baseline, incompatible_subjects, non_kujo_behavior,
-          independent_release, interrupted_run, symlink_and_binary, missing_input, lifecycle_prefetch, minimum_trials]
+          independent_release, interrupted_run, symlink_and_binary, missing_input, lifecycle_prefetch, minimum_trials, strict_negative_absence, concurrent_publication]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

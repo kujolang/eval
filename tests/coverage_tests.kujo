@@ -330,14 +330,14 @@ test "exclude pattern skips matching tests" {
 # Section 6: Compare Edge Cases
 # ===========================================================================
 
-test "compare_runs detects mixed improvement and regression" {
+test "compare_runs does not infer case changes from aggregate counts" {
 	run_a := make_success_result({"suite_name": "A", "passed": 8, "failed": 2, "total": 10})
 	run_b := make_success_result({"suite_name": "B", "passed": 9, "failed": 3, "total": 12})
 	result := compare_runs(run_a, run_b)
 	data := dict_get_or(result, "data", {})
-	assert_true(dict_get_or(data, "regression", false))
-	assert_true(dict_get_or(data, "improvement", false))
-	assert_true(contains_text(dict_get_or(data, "summary", ""), "Mixed") == true)
+	assert_false(dict_get_or(data, "regression", false))
+	assert_false(dict_get_or(data, "improvement", false))
+	assert_equal(data["eligibility"], "legacy_unverified")
 }
 
 test "compare_runs handles completely different suites" {
@@ -345,7 +345,8 @@ test "compare_runs handles completely different suites" {
 	run_b := make_success_result({"suite_name": "B", "passed": 0, "failed": 10, "total": 10})
 	result := compare_runs(run_a, run_b)
 	data := dict_get_or(result, "data", {})
-	assert_true(dict_get_or(data, "regression", false))
+	assert_false(dict_get_or(data, "regression", false))
+	assert_equal(data["eligibility"], "legacy_unverified")
 	assert_false(dict_get_or(data, "improvement", false))
 }
 
@@ -543,7 +544,8 @@ test "run_suite with stop_on_failure halts after first failure" {
 	results := run_suite(".eval_stop_test.json", {"quiet": true})
 	data := dict_get_or(results, "data", {})
 	assert_equal(dict_get_or(data, "failed", 0), 1)
-	assert_equal(dict_get_or(data, "total", 0), 1)
+	assert_equal(dict_get_or(data, "total", 0), 2)
+	assert_equal(data["outcomes"]["not_executed"], 1)
 	try { remove_test_path(".eval_stop_test.json") } except err {}
 }
 
@@ -554,7 +556,7 @@ test "run_suite applies per-test timeout_seconds override" {
 	results := run_suite(".eval_test_timeout_override.json", {"quiet": true})
 	assert_true(results["ok"])
 	data := dict_get_or(results, "data", {})
-	assert_equal(dict_get_or(data, "failed", 0), 1)
+	assert_equal(data["outcomes"]["timed_out"], 1)
 	trs := dict_get_or(data, "test_results", [])
 	if len(trs) > 0 {
 		first := trs[0]
@@ -577,18 +579,18 @@ test "describe_common_module lists correct exports" {
 	assert_true(len(exports) >= 6)
 }
 
-test "core describe_module lists all 14 commands" {
+test "core describe_module lists all 16 commands" {
 	from src.eval_core import describe_module
 	desc := describe_module()
 	cmds := desc["commands"]
-	assert_equal(len(cmds), 14)
+	assert_equal(len(cmds), 16)
 	assert_true(contains_text(cmds[0], "init") == true || contains_text(cmds[1], "init") == true || contains_text(cmds[2], "init") == true)
 }
 
 test "core describe_module reports correct check count" {
 	from src.eval_core import describe_module
 	desc := describe_module()
-	assert_true(dict_get_or(desc, "check_count", 0) >= 27)
+	assert_true(dict_get_or(desc, "check_count", 0) >= 29)
 }
 
 test "core describe_module lists all 5 report formats" {
@@ -863,7 +865,7 @@ test "run_suite applies release-deny-default path policy profile" {
 	result := run_suite(".eval_path_profile_release.json", {"quiet": true, "policy_stage": "release"})
 	data := dict_get_or(result, "data", {})
 	assert_true(result["ok"])
-	assert_equal(dict_get_or(data, "failed", 0), 1)
+	assert_equal(data["outcomes"]["invalid_input"], 1)
 
 	try { remove_test_path(".eval_path_profile_release.json") } except err {}
 }

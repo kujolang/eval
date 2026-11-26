@@ -19,6 +19,9 @@ echo "=== Eval Release Quality Gates ==="
 echo ""
 
 mkdir -p eval_results
+
+echo "[GATE 0] Independent evaluation qualification..."
+python3 tests/qualification/qualify.py --kujo "$KUJO_BIN" --receipt eval_results/qualification.json
 export KUJO_EVAL_BENCHMARK_ARTIFACT_PATH="$PROJECT_ROOT/eval_results/benchmarks.json"
 
 # Gate 1: Fixture output parity (assertions use kujo test-run in CI)

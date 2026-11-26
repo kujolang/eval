@@ -260,7 +260,7 @@ test "bench: io-heavy fixture suite runtime under budget" {
 	cleanup_output_dir(output_dir)
 }
 
-test "bench: mixed fixture parallel heuristic runtime under budget" {
+test "bench: mixed fixture ordered execution runtime under budget" {
 	start := time()
 	results := run_suite("examples/large_suite_fixture.json", {"quiet": true, "parallel_workers": 8})
 	duration := time() - start
@@ -268,10 +268,10 @@ test "bench: mixed fixture parallel heuristic runtime under budget" {
 	assert_true(results["ok"])
 	data := dict_get_or(results, "data", {})
 	assert_true(dict_get_or(data, "parallel_requested", false))
-	assert_true(dict_get_or(data, "parallel_used", false))
+	assert_false(dict_get_or(data, "parallel_used", false))
 
 	parallel_mode := dict_get_or(data, "parallel_mode", "")
-	assert_true(parallel_mode == "mixed-heuristic" || parallel_mode == "mixed-priority-heuristic")
+	assert_equal(parallel_mode, "serial")
 
 	record_benchmark("mixed_fixture_parallel_suite_x1", duration, 1, 6000)
 	assert_true(duration < 6000)

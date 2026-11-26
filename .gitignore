@@ -151,3 +151,5 @@ tests/*.out
 # /fence.toml
 # /.lens.toml
 # /packwrite.toml
+
+__pycache__/

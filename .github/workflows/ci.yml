@@ -102,6 +102,9 @@ jobs:
             exit 1
           fi
 
+      - name: Run independent Eval qualification
+        run: python3 tests/qualification/qualify.py
+
       - name: Run contract tests
         run: kujo test-run tests/contract_tests.kujo -v
 
