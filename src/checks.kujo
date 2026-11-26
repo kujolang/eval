@@ -192,6 +192,7 @@ func command_policy_from_params(params) {
 		"allowed_command_patterns": normalize_string_list(dict_get_or(params, "allowed_command_patterns", [])),
 		"blocked_arg_patterns": normalize_string_list(dict_get_or(params, "blocked_arg_patterns", [])),
 		"command_pattern_match_mode": match_mode,
+		"timeout_ms": normalize_int(dict_get_or(params, "timeout_ms", 0), 0),
 		"redaction_audit_mode": bool_flag(dict_get_or(params, "redaction_audit_mode", false), false),
 		"redact_output_patterns": normalize_string_list(dict_get_or(params, "redact_output_patterns", []))
 	}

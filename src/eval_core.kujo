@@ -573,6 +573,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 	verbose_mode := dict_get_or(runtime_opts, "verbose_mode", false) == true
 	no_color := dict_get_or(runtime_opts, "no_color", false) == true
 	parallel_workers := normalize_int(dict_get_or(runtime_opts, "parallel_workers", 1), 1)
+	parallel := parallel_workers > 1
 
 	test_results := []
 	runnable := []
@@ -610,19 +611,9 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		}
 
 		reason := skip_reason(test_def, runtime_opts)
-		if reason != "" {
-			skipped = skipped + 1
-			skipped_entry := case_row(test_def, "skipped", reason)
-			test_results = push(test_results, attach_case_identity(skipped_entry, test_def))
-		} else {
-			runnable = push(runnable, {
-				"name": test_name,
-				"description": test_desc,
-				"check": check_type,
-				"definition": test_def,
-				"params": params
-			})
-		}
+		entry := {"name": test_name, "description": test_desc, "check": check_type,
+			"definition": test_def, "params": params, "skip_reason": reason}
+		runnable = push(runnable, entry)
 
 		i := i + 1
 	}
@@ -630,7 +621,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 	cache_paths := []
 	seen_paths := {}
 	for entry in runnable {
-		if check_uses_cached_file_content(entry["check"]) {
+		if parallel && entry["skip_reason"] == "" && check_uses_cached_file_content(entry["check"]) {
 			path := dict_get_or(entry["params"], "path", "")
 			if type(path) == "string" && path != "" && has_key(seen_paths, path) == 0 {
 				seen_paths[path] := true
@@ -680,26 +671,37 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		check_type := normalize_string(dict_get_or(entry, "check", ""), "")
 		params := dict_get_or(entry, "params", {})
 
+		if entry["skip_reason"] != "" {
+			skipped = skipped + 1
+			row := case_row(entry["definition"], "skipped", entry["skip_reason"])
+			test_results = push(test_results, attach_case_identity(row, entry["definition"]))
+			ri = ri + 1
+			continue
+		}
 		path := normalize_string(dict_get_or(params, "path", ""), "")
-		key := to_json([check_type, params])
+		cached := parallel && has_key(file_cache, path) == 1
 		if check_uses_cached_file_content(check_type) && path != "" {
 			cache_metric_candidates = cache_metric_candidates + 1
-			if has_key(file_cache, path) == 1 {
-				content := file_cache[path]
-				params["cached_file_content"] := content
+			if cached {
 				cache_metric_hits = cache_metric_hits + 1
 				cache_metric_bytes_reused = cache_metric_bytes_reused + file_sizes[path]
-			} else {
-				cache_metric_misses = cache_metric_misses + 1
-			}
+			} else { cache_metric_misses = cache_metric_misses + 1 }
 		}
+		started := time()
 		result := {}
-		if has_key(assertion_cache, key) == 1 {
-			result = assertion_cache[key]
+		if cached {
+			key := to_json([check_type, params])
+			if has_key(assertion_cache, key) == 1 {
+				result = assertion_cache[key]
+			} else {
+				params["cached_file_content"] := file_cache[path]
+				result = safe_assertion(check_type, params)
+				assertion_cache[key] := result
+			}
 		} else {
 			result = safe_assertion(check_type, params)
-			assertion_cache[key] := result
 		}
+
 		state := assertion_outcome(result)
 		check_data := dict_get_or(result, "data", {})
 		check_msg := dict_get_or(check_data, "message", "")
@@ -712,7 +714,10 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 			failed = failed + 1
 		}
 
+		attempt := {"attempt": 1, "outcome": state, "duration_ms": time() - started,
+			"message": check_msg, "details": check_details, "retry_reason": ""}
 		row := {
+			"attempts": [attempt],
 			"name": test_name,
 			"description": test_desc,
 			"check": check_type,
@@ -734,6 +739,9 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		ri := ri + 1
 	}
 
+	mode := "serial"
+	if parallel { mode = "file-fastpath" }
+
 	return {
 		"used": true,
 		"ok": true,
@@ -749,9 +757,9 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 			"duration_ms": 0,
 			"test_results": test_results,
 			"timestamp": "",
-			"parallel_requested": true,
-			"parallel_used": true,
-			"parallel_mode": "file-fastpath",
+			"parallel_requested": parallel,
+			"parallel_used": parallel,
+			"parallel_mode": mode,
 			"parallel_workers": parallel_workers,
 			"parallel_fallback_reason": "",
 			"parallel_prefetched_files": len(cache_paths),
@@ -1064,7 +1072,7 @@ export func run_suite(config_path, options) {
 		}
 	}
 
-	if parallel_requested && setup_passed && len(keys(identity)) == 0 {
+	if setup_passed && len(keys(identity)) == 0 && config["acceptance"]["mode"] != "strict" {
 		parallel_attempt := try_run_parallel_file_fastpath(execution_tests, config, {
 			"stop_on_failure": stop_on_failure,
 			"filter_pattern": filter_pattern,
@@ -1350,6 +1358,7 @@ export func run_suite(config_path, options) {
 						operation := run_hook("before_each", before_each_cmd, suite_command_policy, test_name, retry_attempt)
 						lifecycle = push(lifecycle, operation)
 						ready = operation["outcome"] == "passed"
+						if operation["outcome"] == "cancelled" { cancelled = true }
 					}
 
 					state = "blocked"
@@ -1368,6 +1377,7 @@ export func run_suite(config_path, options) {
 						operation := run_hook("after_each", after_each_cmd, suite_command_policy, test_name, retry_attempt)
 						lifecycle = push(lifecycle, operation)
 						cleanup_passed = operation["outcome"] == "passed"
+						if operation["outcome"] == "cancelled" { cancelled = true }
 					}
 
 					attempt := {"attempt": retry_attempt, "outcome": state, "duration_ms": time() - started,

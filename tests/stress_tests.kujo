@@ -27,9 +27,8 @@ test "stress: 1000 file_exists checks under 15 seconds" {
 	assert_true(results["ok"])
 	assert_equal(dict_get_or(data, "total", 0), 1000)
 	assert_equal(dict_get_or(data, "passed", 0), 1000)
-	assert_true(elapsed < 15000)
-
 	print("Stress test: 1000 tests in " + to_string(elapsed) + "ms")
+	assert_true(elapsed < 15000)
 
 	try { remove_test_path(".eval_stress_test.json") } except err {}
 }
@@ -89,8 +88,8 @@ test "stress: parallel file fastpath preserves results and improves timing" {
 		ei := ei + 1
 	}
 
-	assert_true(parallel_elapsed < serial_elapsed)
 	print("Parallel fastpath timing: serial=" + to_string(serial_elapsed) + "ms parallel=" + to_string(parallel_elapsed) + "ms")
+	assert_true(parallel_elapsed < serial_elapsed)
 
 	try { remove_test_path(".eval_parallel_stress_test.json") } except err {}
 	try { remove_test_path(".eval_parallel_payload.txt") } except err {}

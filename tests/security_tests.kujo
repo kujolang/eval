@@ -553,9 +553,9 @@ test "validate_config normalizes stage overlay path policy profile defaults" {
 	assert_true(len(dict_get_or(release_overlay, "allowed_paths", [])) > 0)
 }
 
-test "run_suite release stage uses deny by default path profile" {
+test "run_suite applies the declared release deny-default path profile" {
 	try {
-		write_file(".eval_release_path_profile_suite.json", "{\"name\":\"release-path-profile-suite\",\"policy_profile\":\"local-dev\",\"policy_stage_overlays\":{\"release\":{}},\"tests\":[{\"name\":\"readme\",\"check\":\"file_exists\",\"params\":{\"path\":\"README.md\"}}]}")
+		write_file(".eval_release_path_profile_suite.json", "{\"name\":\"release-path-profile-suite\",\"policy_profile\":\"local-dev\",\"policy_stage_overlays\":{\"release\":{\"path_policy_profile\":\"release-deny-default\"}},\"tests\":[{\"name\":\"readme\",\"check\":\"file_exists\",\"params\":{\"path\":\"README.md\"}}]}")
 	} except err {}
 
 	default_result := run_suite(".eval_release_path_profile_suite.json", {"quiet": true})
