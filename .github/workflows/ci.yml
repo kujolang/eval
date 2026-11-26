@@ -127,6 +127,13 @@ jobs:
       - name: Run Watchdog telemetry contract tests
         run: kujo test-run tests/watchdog_telemetry_tests.kujo -v
 
+      - name: Run snapshot storage assertions
+        run: kujo test-run tests/snapshot_storage_tests.kujo -v
+
+      - name: Run scale and parallel performance assertions
+        if: matrix.os == 'ubuntu-latest'
+        run: kujo test-run tests/stress_tests.kujo -v
+
       - name: Verify artifact contract
         shell: bash
         run: |

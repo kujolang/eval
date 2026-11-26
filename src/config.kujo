@@ -779,26 +779,27 @@ export func validate_config(cfg) {
 	for group in required_groups {
 		if type(group) != "string" || trim(group) == "" { return make_result(false, "Invalid required group", {}) }
 	}
-	validated_tests := []
+	validated_tests := range(0, len(tests))
 	ids := {}
 	names := {}
 	known := {}
 	for kind in KNOWN_CHECKS() { known[kind] := true }
 	i := 0
-	while i < len(tests) {
-		tdef := normalize_dict(tests[i])
-		test_name := normalize_string(dict_get_or(tdef, "name", ""), "test_" + to_string(i))
+	for definition in tests {
+		tdef := normalize_dict(definition)
+		test_name := normalize_string(get(tdef, "name", ""), "")
+		if test_name == "" { test_name = "test_" + to_string(i) }
 
 		if len(test_name) > MAX_STRING_LENGTH { return make_result(false, "Test name exceeds maximum length of " + to_string(MAX_STRING_LENGTH), {}) }
 
-		check_type := normalize_string(dict_get_or(tdef, "check", ""), "")
+		check_type := normalize_string(get(tdef, "check", ""), "")
 		if check_type == "" { return make_result(false, "Test '" + test_name + "' missing required 'check' field", {}) }
 
 		if has_key(known, check_type) == 0 {
 			return make_result(false, "Test '" + test_name + "' has unknown check type: " + check_type, {})
 		}
 
-		id := dict_get_or(tdef, "id", test_name)
+		id := get(tdef, "id", test_name)
 		if type(id) != "string" || trim(id) == "" || len(id) > MAX_STRING_LENGTH {
 			return make_result(false, "Invalid case id for " + test_name, {})
 		}
@@ -807,20 +808,20 @@ export func validate_config(cfg) {
 		}
 		ids[id] := true
 		names[test_name] := true
-		requirement := dict_get_or(tdef, "requirement", "mandatory")
+		requirement := get(tdef, "requirement", "mandatory")
 		if requirement != "mandatory" && requirement != "optional" && requirement != "informational" {
 			return make_result(false, "Invalid requirement level for " + test_name, {})
 		}
-		requirements := dict_get_or(tdef, "requirements", [])
+		requirements := get(tdef, "requirements", [])
 		if type(requirements) != "array" { return make_result(false, "requirements must be an array", {}) }
 		for reference in requirements {
 			if type(reference) != "string" || trim(reference) == "" {
 				return make_result(false, "requirements must contain non-empty references", {})
 			}
 		}
-		retries := normalize_int(dict_get_or(tdef, "retry", 0), 0)
+		retries := normalize_int(get(tdef, "retry", null), 0)
 		if retries < 0 || retries > 10 { return make_result(false, "retry must be between 0 and 10", {}) }
-		groups := dict_get_or(tdef, "groups", [])
+		groups := get(tdef, "groups", [])
 		if type(groups) != "array" { return make_result(false, "groups must be an array", {}) }
 		for group in groups {
 			if type(group) != "string" || trim(group) == "" { return make_result(false, "Invalid case group", {}) }
@@ -828,20 +829,20 @@ export func validate_config(cfg) {
 		vt_entry := {
 			"id": id,
 			"groups": groups,
-			"skip_reason": normalize_string(dict_get_or(tdef, "skip_reason", ""), "Case explicitly skipped"),
+			"skip_reason": normalize_string(get(tdef, "skip_reason", null), "Case explicitly skipped"),
 			"requirement": requirement,
 			"requirements": requirements,
 			"name": test_name,
-			"description": normalize_string(dict_get_or(tdef, "description", ""), ""),
+			"description": normalize_string(get(tdef, "description", null), ""),
 			"check": check_type,
-			"params": normalize_dict(dict_get_or(tdef, "params", {})),
-			"skip": normalize_bool(dict_get_or(tdef, "skip", false), false),
-			"tags": normalize_array(dict_get_or(tdef, "tags", [])),
-			"depends_on": normalize_array(dict_get_or(tdef, "depends_on", [])),
-			"timeout_seconds": normalize_int(dict_get_or(tdef, "timeout_seconds", 0), 0),
+			"params": normalize_dict(get(tdef, "params", null)),
+			"skip": normalize_bool(get(tdef, "skip", null), false),
+			"tags": normalize_array(get(tdef, "tags", null)),
+			"depends_on": normalize_array(get(tdef, "depends_on", null)),
+			"timeout_seconds": normalize_int(get(tdef, "timeout_seconds", null), 0),
 			"retry": retries
 		}
-		validated_tests := push(validated_tests, vt_entry)
+		validated_tests[i] = vt_entry
 
 		i := i + 1
 	}

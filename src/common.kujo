@@ -7,11 +7,7 @@ export func dict_get_or(obj, key, default_value) {
 	if type(obj) != "dict" {
 		return default_value
 	}
-	has_entry := has_key(obj, key)
-	if has_entry == true || has_entry == 1 {
-		return obj[key]
-	}
-	return default_value
+	return get(obj, key, default_value)
 }
 
 export func normalize_string(value, fallback) {

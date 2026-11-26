@@ -574,56 +574,36 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 	no_color := dict_get_or(runtime_opts, "no_color", false) == true
 	parallel_workers := normalize_int(dict_get_or(runtime_opts, "parallel_workers", 1), 1)
 	parallel := parallel_workers > 1
-
-	test_results := []
-	runnable := []
-	skipped := 0
-
-	i := 0
-	while i < len(tests) {
-		test_def := tests[i]
-		if type(test_def) != "dict" {
-			return {"used": false, "reason": "non-dict test definition at index " + to_string(i)}
-		}
-
-		test_name := normalize_string(dict_get_or(test_def, "name", ""), "test_" + to_string(i))
-		test_desc := normalize_string(dict_get_or(test_def, "description", ""), "")
-		check_type := normalize_string(dict_get_or(test_def, "check", ""), "")
-		params := copy_params_dict(dict_get_or(test_def, "params", {}))
-
-		deps := test_def["depends_on"]
-		if type(deps) == "array" && len(deps) > 0 {
-			return {"used": false, "reason": "dependency constraints present"}
-		}
-
-		retry_count := normalize_int(dict_get_or(test_def, "retry", 0), 0)
-		if retry_count > 0 {
-			return {"used": false, "reason": "retry directives present"}
-		}
-
-		if is_parallel_file_check_supported(check_type) == false {
-			return {"used": false, "reason": "unsupported check type in parallel fast path: " + check_type}
-		}
-
-		test_allowed_paths := dict_get_or(params, "allowed_paths", [])
-		if type(test_allowed_paths) == "array" && len(test_allowed_paths) > 0 {
-			return {"used": false, "reason": "test-level allowed_paths policy present"}
-		}
-
-		reason := skip_reason(test_def, runtime_opts)
-		entry := {"name": test_name, "description": test_desc, "check": check_type,
-			"definition": test_def, "params": params, "skip_reason": reason}
-		runnable = push(runnable, entry)
-
-		i := i + 1
-	}
+	filtered := runtime_opts["filter_pattern"] != "" || runtime_opts["exclude_pattern"] != "" ||
+		len(runtime_opts["tags_list"]) > 0 || len(runtime_opts["skip_tags_list"]) > 0 ||
+		len(runtime_opts["only_failed_list"]) > 0 || runtime_opts["only_failed_requested"]
 
 	cache_paths := []
 	seen_paths := {}
-	for entry in runnable {
-		if parallel && entry["skip_reason"] == "" && check_uses_cached_file_content(entry["check"]) {
-			path := dict_get_or(entry["params"], "path", "")
-			if type(path) == "string" && path != "" && has_key(seen_paths, path) == 0 {
+	for test_def in tests {
+		if len(test_def["depends_on"]) > 0 {
+			return {"used": false, "reason": "dependency constraints present"}
+		}
+		if test_def["retry"] > 0 {
+			return {"used": false, "reason": "retry directives present"}
+		}
+		check_type := test_def["check"]
+		if is_parallel_file_check_supported(check_type) == false {
+			return {"used": false, "reason": "unsupported check type in parallel fast path: " + check_type}
+		}
+		params := test_def["params"]
+		test_allowed_paths := get(params, "allowed_paths", [])
+		if type(test_allowed_paths) == "array" && len(test_allowed_paths) > 0 {
+			return {"used": false, "reason": "test-level allowed_paths policy present"}
+		}
+		// The general path ignores internal cache data supplied in suite parameters.
+		if has_key(params, "cached_file_content") == 1 {
+			return {"used": false, "reason": "reserved file cache parameter present"}
+		}
+		if parallel && check_uses_cached_file_content(check_type) && !test_def["skip"] &&
+			(!filtered || skip_reason(test_def, runtime_opts) == "") {
+			path := normalize_string(get(params, "path", ""), "")
+			if path != "" && has_key(seen_paths, path) == 0 {
 				seen_paths[path] := true
 				if evidence_file_allowed(path) && path_is_file(path) && file_size(path) <= 8388608 {
 					cache_paths = push(cache_paths, path)
@@ -656,31 +636,30 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		prefetch_duration_ms = time() - prefetch_start
 	}
 
-	passed := 0
-	failed := 0
+	test_results := range(0, len(tests))
 	cache_metric_candidates := 0
 	cache_metric_hits := 0
 	cache_metric_misses := 0
 	cache_metric_bytes_reused := 0
 	assertion_cache := {}
 	ri := 0
-	while ri < len(runnable) {
-		entry := runnable[ri]
-		test_name := normalize_string(dict_get_or(entry, "name", ""), "")
-		test_desc := normalize_string(dict_get_or(entry, "description", ""), "")
-		check_type := normalize_string(dict_get_or(entry, "check", ""), "")
-		params := dict_get_or(entry, "params", {})
-
-		if entry["skip_reason"] != "" {
-			skipped = skipped + 1
-			row := case_row(entry["definition"], "skipped", entry["skip_reason"])
-			test_results = push(test_results, attach_case_identity(row, entry["definition"]))
+	for definition in tests {
+		test_name := definition["name"]
+		check_type := definition["check"]
+		params := definition["params"]
+		reason := ""
+		if definition["skip"] { reason = definition["skip_reason"] }
+		else if filtered { reason = skip_reason(definition, runtime_opts) }
+		if reason != "" {
+			row := case_row(definition, "skipped", reason)
+			test_results[ri] = attach_case_identity(row, definition)
 			ri = ri + 1
 			continue
 		}
-		path := normalize_string(dict_get_or(params, "path", ""), "")
-		cached := parallel && has_key(file_cache, path) == 1
-		if check_uses_cached_file_content(check_type) && path != "" {
+		path := normalize_string(get(params, "path", ""), "")
+		content_check := check_uses_cached_file_content(check_type)
+		cached := content_check && has_key(file_cache, path) == 1
+		if content_check && path != "" {
 			cache_metric_candidates = cache_metric_candidates + 1
 			if cached {
 				cache_metric_hits = cache_metric_hits + 1
@@ -702,24 +681,21 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 			result = safe_assertion(check_type, params)
 		}
 
-		state := assertion_outcome(result)
-		check_data := dict_get_or(result, "data", {})
-		check_msg := dict_get_or(check_data, "message", "")
-		check_details := dict_get_or(check_data, "details", {})
+		check_data := result["data"]
+		check_msg := check_data["message"]
+		check_details := check_data["details"]
+		// These are read-only file assertions. Their successful messages can
+		// include arbitrary filenames and must not be parsed as command errors.
+		state := "passed"
+		if result["ok"] == false { state = assertion_outcome(result) }
 		test_passed := state == "passed"
-
-		if test_passed {
-			passed = passed + 1
-		} else {
-			failed = failed + 1
-		}
 
 		attempt := {"attempt": 1, "outcome": state, "duration_ms": time() - started,
 			"message": check_msg, "details": check_details, "retry_reason": ""}
 		row := {
 			"attempts": [attempt],
 			"name": test_name,
-			"description": test_desc,
+			"description": definition["description"],
 			"check": check_type,
 			"passed": test_passed,
 			"outcome": state,
@@ -727,7 +703,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 			"message": check_msg,
 			"details": check_details
 		}
-		test_results = push(test_results, attach_case_identity(row, entry["definition"]))
+		test_results[ri] = attach_case_identity(row, definition)
 
 		if quiet_mode == false {
 			print_test_status(test_passed, test_name, check_msg, no_color)
@@ -750,10 +726,6 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 			"suite_version": normalize_string(dict_get_or(config, "version", ""), ""),
 			"suite_description": normalize_string(dict_get_or(config, "description", ""), ""),
 			"active_policy_stage": normalize_string(dict_get_or(config, "active_policy_stage", ""), ""),
-			"passed": passed,
-			"failed": failed,
-			"skipped": skipped,
-			"total": passed + failed + skipped,
 			"duration_ms": 0,
 			"test_results": test_results,
 			"timestamp": "",
@@ -1059,18 +1031,6 @@ export func run_suite(config_path, options) {
 	parallel_fallback_reason := ""
 	execution_tests := tests
 	mixed_priority_reordered := false
-	prefetch_safe := parallel_requested && setup_cmd == "" && teardown_cmd == "" && before_each_cmd == "" && after_each_cmd == "" &&
-		suite_has_command_backed_checks(tests) == false && len(keys(identity)) == 0
-	if parallel_requested && stop_on_failure == false {
-		if prefetch_safe {
-			schedule := build_mixed_parallel_schedule(tests)
-			if dict_get_or(schedule, "reordered", false) == true {
-				execution_tests = dict_get_or(schedule, "tests", tests)
-				mixed_priority_reordered = true
-				parallel_fallback_reason = normalize_string(dict_get_or(schedule, "reason", ""), "mixed priority scheduling applied")
-			}
-		}
-	}
 
 	if setup_passed && len(keys(identity)) == 0 && config["acceptance"]["mode"] != "strict" {
 		parallel_attempt := try_run_parallel_file_fastpath(execution_tests, config, {
@@ -1094,6 +1054,17 @@ export func run_suite(config_path, options) {
 			return make_result(true, "", finalize_trial(parallel_data, config, result["data"]["sha256"]))
 		}
 		parallel_fallback_reason = normalize_string(dict_get_or(parallel_attempt, "reason", ""), "")
+	}
+
+	prefetch_safe := parallel_requested && setup_cmd == "" && teardown_cmd == "" && before_each_cmd == "" && after_each_cmd == "" &&
+		suite_has_command_backed_checks(tests) == false && len(keys(identity)) == 0
+	if prefetch_safe && stop_on_failure == false {
+		schedule := build_mixed_parallel_schedule(tests)
+		if dict_get_or(schedule, "reordered", false) == true {
+			execution_tests = dict_get_or(schedule, "tests", tests)
+			mixed_priority_reordered = true
+			parallel_fallback_reason = normalize_string(dict_get_or(schedule, "reason", ""), "mixed priority scheduling applied")
+		}
 	}
 
 	mixed_file_cache := {}

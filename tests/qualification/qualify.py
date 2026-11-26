@@ -354,6 +354,26 @@ def lifecycle_prefetch(d):
                       before_each="printf fresh > value")
     assert run.returncode == 0 and data["parallel_used"] is False
 
+def file_path_parity(d):
+    filename = "Command timed out.txt"
+    (d.cwd / filename).write_text("observed bytes\n")
+    checks = [
+        {"id": "exists", "name": "literal filename", "check": "file_exists", "params": {"path": filename}},
+        {"id": "contents", "name": "real contents", "check": "file_contains",
+         "params": {"path": filename, "expected": "observed bytes"}},
+    ]
+    expected = [("exists", "passed"), ("contents", "passed")]
+    for workers, extra in [(1, {}), (8, {}), (8, {"before_each": "true"})]:
+        run, data = d.run(checks, "--output-dir", "out", "--parallel-workers", str(workers), **extra)
+        assert run.returncode == 0
+        assert [(row["id"], row["outcome"]) for row in data["test_results"]] == expected
+        assert all(len(row["definition_sha256"]) == 64 and row["attempts"][0]["outcome"] == "passed"
+                   for row in data["test_results"])
+    checks[1]["params"].update(expected="candidate-only text", cached_file_content="candidate-only text")
+    for workers in (1, 8):
+        run, data = d.run(checks, "--output-dir", "out", "--parallel-workers", str(workers))
+        assert run.returncode == 1 and data["test_results"][1]["outcome"] == "failed"
+
 def minimum_trials(d):
     checks = [file_case("control")]
     policy = {"minimum_trials": 2}
@@ -412,7 +432,8 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
           signed_digest, external_report, model_output, baseline, incompatible_subjects, non_kujo_behavior,
-          independent_release, interrupted_run, symlink_and_binary, missing_input, lifecycle_prefetch, minimum_trials, strict_negative_absence, concurrent_publication, subjective_oracle]
+          independent_release, interrupted_run, symlink_and_binary, missing_input, lifecycle_prefetch,
+          file_path_parity, minimum_trials, strict_negative_absence, concurrent_publication, subjective_oracle]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

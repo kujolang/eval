@@ -7,6 +7,7 @@
 - Add digest-bound receipts, case-aware comparisons and auditable baselines.
 - Add external evaluator artifacts, file digests and numeric tolerances.
 - Qualify behavior with independent known outcomes, deliberate mutations and offline historical corpus validation.
+- Keep guarded file evaluation within the existing scale budget by reusing normalized definitions and avoiding duplicate scheduling and success-message classification. Preserve result order, case digests and attempts.
 
 [Upgrade notes](docs/RELEASE_NOTES.md) and [migration](docs/MIGRATION.md).
 

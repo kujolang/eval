@@ -6,18 +6,23 @@ export func case_outcome(row) {
     if explicit != "" { return explicit }
     if dict_get_or(row, "skipped", false) == true { return "skipped" }
     details := dict_get_or(row, "details", {})
+    exit_code := dict_get_or(details, "exit_code", 0)
+    if dict_get_or(row, "passed", false) == true {
+        if exit_code == 127 { return "evaluator_error" }
+        if exit_code < 0 { return "cancelled" }
+        return "passed"
+    }
     message := normalize_string(dict_get_or(row, "message", ""), "")
     if contains_text(message, "Command timed out") { return "timed_out" }
     if contains_text(message, " rejected") || contains_text(message, "No command specified") {
         return "invalid_input"
     }
-    if dict_get_or(details, "exit_code", 0) == 127 || contains_text(message, "Command execution failed") {
+    if exit_code == 127 || contains_text(message, "Command execution failed") {
         return "evaluator_error"
     }
     if dict_get_or(details, "error", "") == "read_failed" || contains_text(message, "Failed to read file") ||
         contains_text(message, "File not found:") { return "evaluator_error" }
-    if dict_get_or(details, "exit_code", 0) < 0 { return "cancelled" }
-    if dict_get_or(row, "passed", false) == true { return "passed" }
+    if exit_code < 0 { return "cancelled" }
     return "failed"
 }
 
@@ -144,20 +149,15 @@ export func case_counts(rows, lifecycle, policy) {
 }
 
 export func attach_case_identity(row, definition) {
-    state := case_outcome(row)
-    row["outcome"] := state
-    row["passed"] := state == "passed"
-    row["skipped"] := state == "skipped"
-    row["id"] := definition["id"]
-    row["definition_sha256"] := sha256(to_json(definition))
-    row["requirement"] := definition["requirement"]
-    row["requirements"] := definition["requirements"]
-    row["groups"] := definition["groups"]
+    state := get(row, "outcome", "")
+    if state == "" { state = case_outcome(row) }
+    attempts := get(row, "attempts", null)
     if has_key(row, "attempts") == 0 {
-        attempt := {"attempt": 1, "outcome": state, "duration_ms": null, "message": row["message"], "details": row["details"]}
-        row["attempts"] := [attempt]
+        attempts = [{"attempt": 1, "outcome": state, "duration_ms": null, "message": row["message"], "details": row["details"]}]
     }
-    return row
+    return {...row, "outcome": state, "passed": state == "passed", "skipped": state == "skipped",
+        "id": definition["id"], "definition_sha256": sha256(to_json(definition)), "requirement": definition["requirement"],
+        "requirements": definition["requirements"], "groups": definition["groups"], "attempts": attempts}
 }
 
 export func finalize_trial(data, config, digest) {
