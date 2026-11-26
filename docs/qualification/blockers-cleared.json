@@ -1,0 +1,348 @@
+{
+  "engine_revision": "3b76071013a8289ef1b2fa2eaae031327b81d50c",
+  "native_runtime": "kujo 1.8.1",
+  "native_passed": 399,
+  "native_suites": [
+    {
+      "suite": "benchmark_tests.kujo",
+      "exit": 0,
+      "counts": [
+        14,
+        14,
+        0
+      ]
+    },
+    {
+      "suite": "cli_integration_tests.kujo",
+      "exit": 0,
+      "counts": [
+        41,
+        41,
+        0
+      ]
+    },
+    {
+      "suite": "contract_tests.kujo",
+      "exit": 0,
+      "counts": [
+        149,
+        149,
+        0
+      ]
+    },
+    {
+      "suite": "control_contract_tests.kujo",
+      "exit": 0,
+      "counts": [
+        3,
+        3,
+        0
+      ]
+    },
+    {
+      "suite": "coverage_tests.kujo",
+      "exit": 0,
+      "counts": [
+        106,
+        106,
+        0
+      ]
+    },
+    {
+      "suite": "quality_tests.kujo",
+      "exit": 0,
+      "counts": [
+        4,
+        4,
+        0
+      ]
+    },
+    {
+      "suite": "security_tests.kujo",
+      "exit": 0,
+      "counts": [
+        75,
+        75,
+        0
+      ]
+    },
+    {
+      "suite": "watchdog_telemetry_tests.kujo",
+      "exit": 0,
+      "counts": [
+        1,
+        1,
+        0
+      ]
+    }
+  ],
+  "stress": {
+    "1.8.1": {
+      "assertions": [
+        6,
+        6,
+        0
+      ],
+      "file_exists_ms": 10371,
+      "budget_ms": 15000,
+      "read_serial_ms": 11885,
+      "read_eight_workers_ms": 6225
+    },
+    "1.9.0": {
+      "assertions": [
+        6,
+        6,
+        0
+      ],
+      "file_exists_ms": 10608,
+      "budget_ms": 15000,
+      "read_serial_ms": 11346,
+      "read_eight_workers_ms": 6512
+    }
+  },
+  "snapshots": {
+    "modes": [
+      "vm",
+      "interpreter"
+    ],
+    "status": "passed"
+  },
+  "independent": {
+    "1.8.1": {
+      "passed": 36,
+      "total": 36,
+      "source_digest": "462f0b1dbbb1c5f51c50a63826d6f947b61c550ce572b5bbdf787b465a97a906"
+    },
+    "1.9.0": {
+      "passed": 36,
+      "total": 36,
+      "source_digest": "462f0b1dbbb1c5f51c50a63826d6f947b61c550ce572b5bbdf787b465a97a906"
+    }
+  },
+  "matched_benchmark": {
+    "runtime": "kujo 1.8.1",
+    "baseline_revision": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+    "candidate_revision": "3b76071013a8289ef1b2fa2eaae031327b81d50c",
+    "observations": [
+      {
+        "checks": 100,
+        "workers": 1,
+        "wall_ms": {
+          "baseline": [
+            2607.6,
+            2687.9,
+            2704.1
+          ],
+          "candidate": [
+            1975.3,
+            1961.5,
+            2070.9
+          ]
+        },
+        "median_ms": {
+          "baseline": 2687.9,
+          "candidate": 1975.3
+        }
+      },
+      {
+        "checks": 100,
+        "workers": 4,
+        "wall_ms": {
+          "baseline": [
+            3139.4,
+            3467.3,
+            3681.0
+          ],
+          "candidate": [
+            2566.8,
+            2735.6,
+            2781.9
+          ]
+        },
+        "median_ms": {
+          "baseline": 3467.3,
+          "candidate": 2735.6
+        }
+      }
+    ],
+    "scope": "warm local filesystem; three interleaved timed runs per arm; wall includes process and publication"
+  },
+  "local_release_wrapper": {
+    "exit": 0,
+    "checks": [
+      "[GATE 0] Independent evaluation qualification...",
+      "[GATE 1] Checking fixture output parity...",
+      "PASS: Fixture output parity passes",
+      "[GATE 1B] Benchmark fixture startup timing budget...",
+      "PASS: Benchmark suite duration 26.03ms within 600ms budget",
+      "[GATE 1C] Medium/large/io-heavy suite timing budgets...",
+      "PASS: Medium suite 189ms (budget 3000ms), large suite 528ms (budget 8000ms), I/O-heavy suite 1137ms (budget 12000ms)",
+      "[GATE 1D] Benchmark trend slope regression gate...",
+      "PASS: Benchmark trend gate has insufficient history (1/6); slope checks deferred",
+      "PASS: Benchmark artifact generated",
+      "[GATE 2] CLI help output...",
+      "PASS: All subcommands in help output",
+      "[GATE 3] Version command...",
+      "PASS: Version command works",
+      "[GATE 4] Release gate suite execution...",
+      "PASS: Release gate suite executes successfully",
+      "[GATE 5] Check type count...",
+      "PASS: 29 check types listed",
+      "[GATE 6] Documentation freshness...",
+      "PASS: All documentation files present",
+      "[GATE 7] Root file hygiene...",
+      "PASS: No root scratch files",
+      "[GATE 8] Kennel exports consistency...",
+      "PASS: All exported modules have source files",
+      "[GATE 9] Import boundary audit...",
+      "PASS: import boundary checks passed",
+      "PASS: Import boundaries are consistent",
+      "[GATE 10] Test runtime parity...",
+      "PASS: test runtime parity verified (default and vm both pass 10/10)",
+      "PASS: Runtime parity is consistent",
+      "[GATE 11] Canonical CLI smoke matrix...",
+      "PASS: CLI smoke matrix succeeded",
+      "PASS: CLI smoke matrix verified",
+      "[GATE 12] README command parity...",
+      "PASS: docs/COMMAND_INVENTORY.md is up to date",
+      "PASS: docs command parity checks succeeded",
+      "PASS: README counts are in sync",
+      "PASS: README command parity verified",
+      "[GATE 13] Changelog coverage for behavior deltas...",
+      "PASS: Behavior changes include CHANGELOG coverage",
+      "[GATE 14] Legal metadata parity...",
+      "PASS: LICENSE and kennel.toml license metadata are in sync",
+      "[GATE 15] Supply-chain policy...",
+      "PASS: Supply-chain policy check passed",
+      "[GATE 16] Human release signoff...",
+      "PASS: Human signoff gate skipped (set KUJO_EVAL_REQUIRE_RELEASE_SIGNOFF=1 to enforce)",
+      "=== ALL GATES PASSED ==="
+    ],
+    "negative_controls": {
+      "producer_exits_2_after_writing_pass": {
+        "rejected": true,
+        "diagnostic": "FAIL: Release gate suite process exited 2"
+      },
+      "published_summary_bytes_changed": {
+        "rejected": true,
+        "diagnostic": "FAIL: Release gate artifact checksum verification failed"
+      }
+    }
+  },
+  "mutation_controls": [
+    {
+      "mutation": "empty-is-success",
+      "fixture": "all_skip",
+      "detected": true,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "mutation": "discard-late-failure",
+      "fixture": "repeats",
+      "detected": true,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "mutation": "ignore-case-regression",
+      "fixture": "swapped",
+      "detected": true,
+      "diagnostic": "AssertionError "
+    }
+  ],
+  "dispatch": {
+    "dispatch_revision": "18b5c737a73904ae942f0bd1c3baa1f77c2bfb40",
+    "results": [
+      {
+        "fixture": "assertion-pass",
+        "eval_exit": 0,
+        "dispatch_accepted": true,
+        "verdict": "pass",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "assertion-fail",
+        "eval_exit": 1,
+        "dispatch_accepted": true,
+        "verdict": "fail",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "selection-blocked",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "blocked"
+      },
+      {
+        "fixture": "setup-error",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "error"
+      }
+    ]
+  },
+  "historical_admission": {
+    "baseline": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+    "corpus_rows": 920,
+    "checked": 918,
+    "available_projects": 101,
+    "before": {
+      "accepted": 918
+    },
+    "after": {
+      "accepted": 918
+    },
+    "changes": [],
+    "unavailable_or_changed": [
+      "SUITE-dce682838cf919117e9cab",
+      "SUITE-db6ecb46b0b6ddb3fe92aa"
+    ],
+    "historical_checks_executed": 0
+  },
+  "paperclip": {
+    "revision": "8c2e1664b36cc5dde0171405c5277f2b69a663db",
+    "verify_exit": 0,
+    "files": "49 passed (49)",
+    "tests": "353 passed | 2 skipped (355)",
+    "targeted_tests": "18 passed (18)",
+    "real_candidate_scenarios": [
+      "pass",
+      "product_fail",
+      "all_skipped_blocked",
+      "setup_error",
+      "product_fail_with_evaluator_error"
+    ],
+    "candidate_bundle_verified": true,
+    "candidate_bundle_component_count": 19,
+    "shipping_pin_advanced": false,
+    "pack_verification": {
+      "files": 503,
+      "bytes": 1942655
+    }
+  },
+  "strata": {
+    "mode": "CONSOLIDATE",
+    "session": "01a2161f-27bc-7a33-9cf3-e8cec37d7b6b",
+    "saved": [
+      {
+        "id": "6d8852d2-2c9f-4a59-a34e-8789b788d35b",
+        "title": "Eval guarded file fast path performance",
+        "type": "atomic",
+        "exact": true,
+        "concept": true,
+        "concept_query": "Eval guarded file fast path performance"
+      },
+      {
+        "id": "390743dc-512f-4b10-b1b1-c1a0c01af394",
+        "title": "Session Memory \u00b7 Kujo Eval \u00b7 Eval release blockers cleared locally \u00b7 2026-11-26",
+        "type": "handoff",
+        "exact": true,
+        "concept": true,
+        "concept_query": "Eval release blockers cleared locally"
+      }
+    ],
+    "supersedes_local_hold_in": "3231c1a4-e791-4796-bfb9-dac777d14120"
+  },
+  "signalbox": "No new captures warranted. Both prior findings were resolved in the local candidate."
+}

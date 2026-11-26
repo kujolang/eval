@@ -1,6 +1,8 @@
 # Eval assurance upgrade qualification
 
-**Release decision: hold.** The correctness and evidence upgrade is implemented. On Kujo 1.8.1, two native stress requirements remain unmet, and the Paperclip adapter requires qualification before its engine pin can move.
+**Local release qualification:** The two reported Eval performance failures and the Paperclip outcome-handling defect are resolved in the follow-up. See the [blocker resolution and verification](RELEASE_BLOCKERS.md) for the current results and remaining release workflow steps.
+
+The sections below retain the original qualification and release hold evidence for comparison.
 
 ## What changed
 
@@ -82,6 +84,6 @@ The paired strict example exited 1 then 0 and recorded a failed-to-passed case t
 
 The portable Dispatch validator was executed against real pass, fail, blocked and error projections. Factories, Spec, Workcell, RunLedger, Lens and ShipCheck retain their existing roles. The new receipt is consumable by the tested Python release adapter. This work did not deploy the upgrade in every ecosystem integration.
 
-Paperclip's pinned adapter still expects exits 0 and 1. Keep that engine pin until Paperclip accepts exit 2 as incomplete and validates the accompanying status. The evaluator extension ingests a bounded report from a separately invoked oracle. The external runner owns that process, timeout, resource observations, setup, permissions and isolation. Eval supplies experiment and execution identifiers and exports observations for external analysis. Multi-dataset scheduling, model inference, judge calibration, holdout custody, human adjudication workflows and statistical experiment analysis remain external. Repeat cohorts share their caller's working directory. Use separate runner-owned workspaces when trials need distinct fresh outputs or subject state. No whole-suite storage transaction or forced-termination recovery guarantee was established.
+At the original qualification, Paperclip's pinned adapter expected exits 0 and 1. The follow-up adapter has been tested against the existing pin and the qualified candidate. See the [integration evidence](RELEASE_BLOCKERS.md#paperclip-compatibility). The evaluator extension ingests a bounded report from a separately invoked oracle. The external runner owns that process, timeout, resource observations, setup, permissions and isolation. Eval supplies experiment and execution identifiers and exports observations for external analysis. Multi-dataset scheduling, model inference, judge calibration, holdout custody, human adjudication workflows and statistical experiment analysis remain external. Repeat cohorts share their caller's working directory. Use separate runner-owned workspaces when trials need distinct fresh outputs or subject state. No whole-suite storage transaction or forced-termination recovery guarantee was established.
 
 The local verification covered the two released runtimes, standalone VM/interpreter execution, and the consumer tests above. Hosted installation, release packaging, and platform-specific performance remain unqualified. See [verification data](qualification/) for the exact results from this workstation.
