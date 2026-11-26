@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.ai/schemas/eval/run/v1.json",
+  "title": "Eval canonical saved run",
+  "type": "object",
+  "required": [
+    "ok",
+    "data"
+  ],
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "run_id",
+        "suite_id",
+        "definition_sha256",
+        "test_results",
+        "coverage",
+        "outcomes",
+        "gate",
+        "lifecycle"
+      ],
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "suite_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "definition_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "test_results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "outcome",
+              "passed",
+              "skipped",
+              "attempts",
+              "definition_sha256"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "outcome": {
+                "enum": [
+                  "passed",
+                  "failed",
+                  "skipped",
+                  "not_executed",
+                  "blocked",
+                  "invalid_input",
+                  "evaluator_error",
+                  "timed_out",
+                  "cancelled",
+                  "inconclusive"
+                ]
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "skipped": {
+                "type": "boolean"
+              },
+              "definition_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "attempts": {
+                "type": "array",
+                "maxItems": 11,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "attempt",
+                    "outcome",
+                    "duration_ms"
+                  ]
+                }
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "outcome": {
+                      "const": "passed"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "passed": {
+                      "const": true
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "passed": {
+                      "const": false
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "outcome": {
+                      "const": "skipped"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "skipped": {
+                      "const": true
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "skipped": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "coverage": {
+          "type": "object"
+        },
+        "outcomes": {
+          "type": "object"
+        },
+        "gate": {
+          "type": "object",
+          "required": [
+            "mode",
+            "verdict",
+            "reason"
+          ]
+        },
+        "lifecycle": {
+          "type": "array"
+        }
+      }
+    }
+  }
+}

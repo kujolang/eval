@@ -34,7 +34,7 @@
       "tags": ["dependent"],
       "params": {
         "path": "kennel.toml",
-        "expected": "[project]"
+        "expected": "[package]"
       }
     },
     {

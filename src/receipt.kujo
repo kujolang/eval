@@ -1,0 +1,183 @@
+# Portable assurance identity and verification. All named user evidence paths
+# are regular workspace-relative files and must pass the policy guard.
+from src.common import dict_get_or, make_result
+from src.checks import evidence_file_allowed
+from src.outcome import verdict_for, case_counts, exit_for
+
+export func valid_digest(value) {
+    if type(value) != "string" || len(value) != 64 { return false }
+    return regex_match(value, "^[a-f0-9]{64}$") == true
+}
+
+func valid_label(value) {
+    return type(value) == "string" && len(value) > 0 && len(value) <= 128 &&
+        regex_match(value, "^[A-Za-z0-9._:/+@-]+$") == true
+}
+
+func matching_file(path, expected) {
+    if evidence_file_allowed(path) == false { return false }
+    try { return sha256_file_beneath(".", path, 16777216)["sha256"] == expected } except err { return false }
+}
+
+export func validate_identity(value) {
+    if type(value) != "dict" { return make_result(false, "Identity must be an object", {}) }
+    if len(keys(value)) == 0 { return make_result(true, "", {}) }
+    subject := dict_get_or(value, "subject", {})
+    if type(subject) != "dict" || valid_label(dict_get_or(subject, "id", "")) == false ||
+        valid_digest(dict_get_or(subject, "sha256", "")) == false || type(dict_get_or(subject, "path", null)) != "string" {
+        return make_result(false, "Identity requires subject id, path and sha256", {})
+    }
+    clean_subject := {"id": subject["id"], "path": subject["path"], "sha256": subject["sha256"]}
+    identity := {}
+    for key in ["git_commit", "repository"] {
+        if has_key(subject, key) == 1 {
+            if valid_label(subject[key]) == false { return make_result(false, "Invalid subject." + key, {}) }
+            clean_subject[key] := subject[key]
+        }
+    }
+    if has_key(subject, "dirty") == 1 {
+        if type(subject["dirty"]) != "bool" { return make_result(false, "subject.dirty must be boolean", {}) }
+        clean_subject["dirty"] := subject["dirty"]
+    }
+    identity["subject"] := clean_subject
+    context := {}
+    for key in ["environment_sha256", "runtime_sha256", "dataset_sha256", "oracle_sha256"] {
+        observed := dict_get_or(value, key, "")
+        if observed != "" {
+            if valid_digest(observed) == false { return make_result(false, "Invalid identity " + key, {}) }
+            context[key] := observed
+        }
+    }
+    identity["context"] := context
+    links := {}
+    for key in ["experiment_id", "treatment", "seed", "runledger_id", "watchdog_trace_id", "workcell_run_id", "workflow_run_id", "provider", "model", "execution_mode"] {
+        if has_key(value, key) == 1 {
+            if valid_label(value[key]) == false { return make_result(false, "Invalid identity " + key, {}) }
+            links[key] := value[key]
+        }
+    }
+    identity["links"] := links
+    entries := dict_get_or(value, "evidence", [])
+    if type(entries) != "array" || len(entries) > 64 { return make_result(false, "evidence must be an array of at most 64 entries", {}) }
+    clean := []
+    seen := {}
+    seen[subject["path"]] := true
+    for entry in entries {
+        path := dict_get_or(entry, "path", "")
+        digest := dict_get_or(entry, "sha256", "")
+        kind := dict_get_or(entry, "kind", "")
+        if type(path) != "string" || path == "" || valid_digest(digest) == false ||
+            (kind != "immutable" && kind != "fresh") {
+            return make_result(false, "Evidence needs path, sha256 and kind immutable or fresh", {})
+        }
+        if has_key(seen, path) == 1 { return make_result(false, "Duplicate evidence path", {}) }
+        seen[path] := true
+        item := {"path": path, "sha256": digest, "kind": kind}
+        clean = push(clean, item)
+    }
+    identity["evidence"] := clean
+    return make_result(true, "", identity)
+}
+
+export func strict_identity_ready(identity) {
+    context := dict_get_or(identity, "context", {})
+    return len(keys(dict_get_or(identity, "subject", {}))) > 0 &&
+        has_key(context, "environment_sha256") == 1 && has_key(context, "runtime_sha256") == 1 &&
+        has_key(context, "oracle_sha256") == 1
+}
+
+export func identity_evidence_matches(identity, before) {
+    if len(keys(identity)) == 0 { return true }
+    subject := dict_get_or(identity, "subject", {})
+    if matching_file(subject["path"], subject["sha256"]) == false { return false }
+    for entry in identity["evidence"] {
+        path := entry["path"]
+        if before && entry["kind"] == "fresh" {
+            if evidence_file_allowed(path) == false || path_exists(path) == true { return false }
+        } else if matching_file(path, entry["sha256"]) == false {
+            return false
+        }
+    }
+    return true
+}
+
+export func make_receipt(data, run_id, run_json) {
+    return {"schema": "kujo.eval-receipt/v1", "run_id": run_id,
+        "suite_id": dict_get_or(data, "suite_id", ""),
+        "definition_sha256": dict_get_or(data, "definition_sha256", ""),
+        "result_sha256": sha256(run_json), "gate": data["gate"], "coverage": data["coverage"],
+        "identity": dict_get_or(data, "identity", {}), "evidence_verified": dict_get_or(data, "evidence_verified", false),
+        "resources": {"wall_ms": data["duration_ms"], "input_tokens": null, "output_tokens": null, "cost": null}}
+}
+
+export func verify_receipt(receipt_path, expected_digest) {
+    receipt := {}
+    result := {}
+    try {
+        receipt_dir := dirname(receipt_path)
+        if receipt_dir == "" { receipt_dir = "." }
+        text := read_file_beneath(receipt_dir, basename(receipt_path), 1048576)
+        if expected_digest != "" && (valid_digest(expected_digest) == false || sha256(text) != expected_digest) {
+            return make_result(false, "Receipt digest mismatch", {})
+        }
+        receipt = parse_json(text)
+        if dict_get_or(receipt, "schema", "") != "kujo.eval-receipt/v1" {
+            return make_result(false, "Unsupported receipt schema", {})
+        }
+        run_json := read_file_beneath(receipt_dir, "last_run.json", 8388608)
+        if sha256(run_json) != dict_get_or(receipt, "result_sha256", "") {
+            return make_result(false, "Result digest mismatch", {})
+        }
+        result = parse_json(run_json)
+    } except err { return make_result(false, "Receipt or result is missing or malformed", {}) }
+
+    data := dict_get_or(result, "data", {})
+    identity := dict_get_or(receipt, "identity", {})
+    if type(identity) != "dict" || valid_digest(dict_get_or(receipt, "definition_sha256", "")) == false ||
+        dict_get_or(receipt, "run_id", "") == "" || receipt["run_id"] != dict_get_or(data, "run_id", "") ||
+        receipt["suite_id"] != dict_get_or(data, "suite_id", "") ||
+        receipt["definition_sha256"] != dict_get_or(data, "definition_sha256", "") ||
+        to_json(receipt["gate"]) != to_json(dict_get_or(data, "gate", {})) ||
+        to_json(receipt["coverage"]) != to_json(dict_get_or(data, "coverage", {})) ||
+        to_json(identity) != to_json(dict_get_or(data, "identity", {})) {
+        return make_result(false, "Receipt and result identities or verdict disagree", {})
+    }
+    rows := dict_get_or(data, "test_results", [])
+    for row in rows {
+        state := dict_get_or(row, "outcome", "")
+        if state == "" || row["passed"] != (state == "passed") || row["skipped"] != (state == "skipped") {
+            return make_result(false, "Contradictory case result", {})
+        }
+    }
+    coverage_check := case_counts(rows, dict_get_or(data, "lifecycle", []), dict_get_or(data, "policy", {}))
+    if to_json(coverage_check["coverage"]) != to_json(receipt["coverage"]) {
+        return make_result(false, "Case results do not support receipt coverage", {})
+    }
+    if verdict_for(data) == "pass" {
+        policy := dict_get_or(data, "policy", {})
+        trials := dict_get_or(data, "trials", [])
+        completed := 1
+        if len(trials) > 0 {
+            completed = 0
+            for trial in trials {
+                if exit_for(trial) != 0 { return make_result(false, "Passing cohort has a non-passing trial", {}) }
+                completed = completed + 1
+            }
+        }
+        if verdict_for(coverage_check) != "pass" || completed < dict_get_or(policy, "minimum_trials", 1) {
+            return make_result(false, "Case or trial results do not support a passing gate", {})
+        }
+    }
+    if receipt["evidence_verified"] != dict_get_or(data, "evidence_verified", false) {
+        return make_result(false, "Receipt evidence status disagrees with result", {})
+    }
+    if len(keys(identity)) > 0 && identity_evidence_matches(identity, false) == false {
+        return make_result(false, "Subject or required evidence is missing or has changed", {})
+    }
+    if verdict_for(data) == "pass" && receipt["gate"]["mode"] == "strict" &&
+        (strict_identity_ready(identity) == false || dict_get_or(data, "evidence_verified", false) == false) {
+        return make_result(false, "Strict pass lacks required evidence", {})
+    }
+    return make_result(true, "", {"run_id": receipt["run_id"], "verdict": verdict_for(data), "integrity": "sha256",
+        "receipt_digest_verified": (expected_digest != "")})
+}

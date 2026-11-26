@@ -1,4 +1,5 @@
 from src.common import dict_get_or, normalize_string
+from src.outcome import case_outcome, verdict_for
 
 func safe_id(value, fallback) {
 	text := trim(to_string(value))
@@ -36,12 +37,14 @@ export watchdog_evaluation_events := func(results, correlation) {
 	passed := dict_get_or(results, "passed", 0)
 	failed := dict_get_or(results, "failed", 0)
 	total := dict_get_or(results, "total", passed + failed)
+	verdict := verdict_for(results)
 	status := "ok"
-	if failed > 0 { status = "error" }
+	if verdict == "fail" { status = "error" }
+	if verdict == "inconclusive" { status = "unset" }
 	events := [evaluation_event(
 		"eval:" + substring(sha256(run_id + ":summary"), 0, 24), trace_id,
 		substring(sha256(run_id + ":summary"), 0, 16), parent, "eval.suite", status, refs,
-		{"evaluation.name": suite, "evaluation.score": passed, "evaluation.score_max": total, "evaluation.passed": failed == 0, "evaluation.failed_count": failed, "evaluation.skipped_count": dict_get_or(results, "skipped", 0)}
+		{"evaluation.name": suite, "evaluation.score": passed, "evaluation.score_max": total, "evaluation.passed": (verdict == "pass"), "evaluation.verdict": verdict, "evaluation.failed_count": failed, "evaluation.skipped_count": dict_get_or(results, "skipped", 0)}
 	)]
 	tests := dict_get_or(results, "test_results", [])
 	limit := len(tests)
@@ -50,15 +53,17 @@ export watchdog_evaluation_events := func(results, correlation) {
 	while i < limit {
 		item := tests[i]
 		name := normalize_string(dict_get_or(item, "name", "check-" + to_string(i + 1)), "check")
-		item_passed := dict_get_or(item, "passed", dict_get_or(item, "ok", false)) == true
-		item_skipped := dict_get_or(item, "skipped", false) == true
-		item_status := "ok"
-		if item_skipped { item_status = "unset" } else if item_passed == false { item_status = "error" }
+		outcome := case_outcome(item)
+		item_passed := outcome == "passed"
+		item_skipped := outcome == "skipped"
+		item_status := "unset"
+		if item_passed { item_status = "ok" }
+		else if outcome == "failed" || outcome == "evaluator_error" || outcome == "timed_out" { item_status = "error" }
 		events = push(events, evaluation_event(
 			"eval:" + substring(sha256(run_id + ":" + to_string(i) + ":" + name), 0, 24), trace_id,
 			substring(sha256(run_id + ":" + to_string(i) + ":" + name), 0, 16), parent,
 			"eval.check", item_status, refs,
-			{"evaluation.name": name, "evaluation.check_type": normalize_string(dict_get_or(item, "check", "unknown"), "unknown"), "evaluation.score": item_passed, "evaluation.skipped": item_skipped}
+			{"evaluation.name": name, "evaluation.check_type": normalize_string(dict_get_or(item, "check", "unknown"), "unknown"), "evaluation.score": item_passed, "evaluation.skipped": item_skipped, "evaluation.outcome": outcome}
 		))
 		i = i + 1
 	}

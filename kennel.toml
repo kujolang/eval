@@ -1,7 +1,7 @@
 [package]
 name = "eval"
 version = "1.1.0"
-description = "Evaluation framework for AI-native software — 27 deterministic checks, 5 report formats, snapshot testing, retry support, security hardened. Contract v2.0.0."
+description = "Standalone evaluation engine for observable behavior and verifiable evidence. Contract v2.0.0."
 license = "MIT"
 authors = ["Kujolang <contact@kujolang.ai"]
 homepage = ""
@@ -15,7 +15,7 @@ readme = "README.md"
 stage = "production"
 stability = "stable"
 public_api = true
-notes = "27 checks, 5 report formats, 14 CLI commands, 7 test suites, and a 5-layer security model. Release gates are mandatory and currently green, and the repository includes a pinned-runtime Docker workflow."
+notes = "29 checks, 5 report formats, 16 CLI commands, and independent qualification fixtures. The repository includes a pinned-runtime Docker workflow."
 
 [kujo]
 minimum_version = "1.8.1"

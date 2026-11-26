@@ -22,6 +22,8 @@ export func print_help() {
     "  kujo run main.kujo run [<config-path>] [--update-snapshots] [--output-dir <dir>]",
     "  kujo run main.kujo report [<config-path>] [--output-dir <dir>]",
     "  kujo run main.kujo compare <results-a.json> <results-b.json>",
+    "  kujo run main.kujo baseline <last_run.json> <baseline.json>",
+    "  kujo run main.kujo verify-receipt <eval-receipt.json> [--sha256 <digest>]",
     "  kujo run main.kujo list-checks",
     "  kujo run main.kujo snapshots [--snapshot-dir <dir>]",
     "  kujo run main.kujo version",
@@ -37,7 +39,9 @@ export func print_help() {
     "  init          Create an eval.json suite file in the current directory",
     "  run           Execute all tests in an eval suite",
     "  report        Generate a report from the last run (md/html/junit/tap/ndjson)",
-    "  compare       Compare two eval run result files",
+    "  compare       Compare cases and report comparison eligibility",
+    "  baseline      Freeze a result or explicitly replace a prior baseline",
+    "  verify-receipt Verify an evaluation receipt and bound evidence",
     "  list-checks   List all available check types",
     "  snapshots     List stored snapshots",
     "  version       Print eval contract version",
@@ -59,6 +63,9 @@ export func print_help() {
     "  --output-dir <dir>       Directory for reports (default: ./eval_results)",
     "  --summary-channel-path <path>  Machine-readable run/report summary file path (default: <output-dir>/cli-summary.json)",
     "  --subject-context <path>  Optional JSON run/step/attempt and input evidence context",
+    "  --identity <path>       Subject, environment and evidence bindings",
+    "  --sha256 <digest>        Optional independently pinned receipt digest",
+    "  --previous-sha256 <digest> Required to replace an existing baseline",
     "  --artifact-checksums     Include SHA-256 checksum entries in artifact-manifest.json",
     "  --manifest <path>        Path to artifact manifest for verify-manifest (default: <output-dir>/artifact-manifest.json)",
     "  --snapshot-dir <dir>     Directory for snapshots (default: ./snapshots)",
@@ -87,7 +94,8 @@ export func print_help() {
     "",
     "Exit codes:",
     "  0   Success (all commands)",
-    "  1   Assertion failure (run) or usage/config/runtime error"
+    "  1   Completed evaluation with an assertion failure (run)",
+    "  2   Inconclusive, incomplete, or invalid evaluation (run)"
     ])
 }
 

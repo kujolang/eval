@@ -1,0 +1,262 @@
+# Canonical case, trial and gate semantics shared by execution and reports.
+from src.common import make_result, dict_get_or, normalize_string, contains_text
+
+export func case_outcome(row) {
+    explicit := dict_get_or(row, "outcome", "")
+    if explicit != "" { return explicit }
+    if dict_get_or(row, "skipped", false) == true { return "skipped" }
+    details := dict_get_or(row, "details", {})
+    message := normalize_string(dict_get_or(row, "message", ""), "")
+    if contains_text(message, "Command timed out") { return "timed_out" }
+    if contains_text(message, " rejected") || contains_text(message, "No command specified") {
+        return "invalid_input"
+    }
+    if dict_get_or(details, "exit_code", 0) == 127 || contains_text(message, "Command execution failed") {
+        return "evaluator_error"
+    }
+    if dict_get_or(details, "error", "") == "read_failed" || contains_text(message, "Failed to read file") ||
+        contains_text(message, "File not found:") { return "evaluator_error" }
+    if dict_get_or(details, "exit_code", 0) < 0 { return "cancelled" }
+    if dict_get_or(row, "passed", false) == true { return "passed" }
+    return "failed"
+}
+
+export func assertion_outcome(result) {
+    data := dict_get_or(result, "data", {})
+    return case_outcome({
+        "outcome": dict_get_or(data, "outcome", ""),
+        "passed": dict_get_or(result, "ok", false),
+        "message": dict_get_or(data, "message", ""),
+        "details": dict_get_or(data, "details", {})
+    })
+}
+
+export func case_row(definition, state, message) {
+    return {
+        "name": dict_get_or(definition, "name", ""),
+        "description": dict_get_or(definition, "description", ""),
+        "check": dict_get_or(definition, "check", ""),
+        "outcome": state,
+        "passed": (state == "passed"),
+        "skipped": (state == "skipped"),
+        "message": message,
+        "details": {},
+        "attempts": []
+    }
+}
+
+export func percent(numerator, denominator) {
+    if denominator == 0 { return null }
+    return (numerator * 100) / denominator
+}
+
+export func case_counts(rows, lifecycle, policy) {
+    counts := {
+        "passed": 0, "failed": 0, "skipped": 0, "blocked": 0, "not_executed": 0,
+        "evaluator_error": 0, "invalid_input": 0, "timed_out": 0, "cancelled": 0,
+        "inconclusive": 0
+    }
+    required := 0
+    required_passed := 0
+    evaluated := 0
+    gate_failures := 0
+    errors := 0
+    recovered := 0
+    for row in rows {
+        state := case_outcome(row)
+        if has_key(counts, state) == 0 { state = "inconclusive" }
+        counts[state] = counts[state] + 1
+        requirement := dict_get_or(row, "requirement", "mandatory")
+        if requirement == "mandatory" {
+            required = required + 1
+            if state == "passed" { required_passed = required_passed + 1 }
+        }
+        if state == "passed" || state == "failed" { evaluated = evaluated + 1 }
+        if state == "failed" && requirement != "informational" { gate_failures = gate_failures + 1 }
+        if state == "evaluator_error" || state == "invalid_input" || state == "timed_out" || state == "cancelled" || state == "inconclusive" {
+            errors = errors + 1
+        }
+        if dict_get_or(row, "recovered_after_retry", false) { recovered = recovered + 1 }
+    }
+    for operation in lifecycle {
+        if dict_get_or(operation, "outcome", "") != "passed" { errors = errors + 1 }
+    }
+    groups := {}
+    for group in dict_get_or(policy, "required_groups", []) {
+        groups[group] := {"planned": 0, "passed": 0}
+    }
+    if len(keys(groups)) > 0 {
+        for row in rows {
+            for group in dict_get_or(row, "groups", []) {
+            if has_key(groups, group) == 1 {
+                record := groups[group]
+                record["planned"] = record["planned"] + 1
+                if row["outcome"] == "passed" { record["passed"] = record["passed"] + 1 }
+                groups[group] = record
+                }
+            }
+        }
+    }
+    groups_complete := true
+    for group in keys(groups) {
+        if groups[group]["planned"] == 0 || groups[group]["passed"] != groups[group]["planned"] {
+            groups_complete = false
+        }
+    }
+    mode := dict_get_or(policy, "mode", "standard")
+    reason := "assessment completed"
+    verdict := "pass"
+    coverage_percent := percent(evaluated, len(rows))
+    if errors > 0 {
+        verdict = "inconclusive"
+        reason = "evaluation execution or evidence error"
+    } else if gate_failures > 0 {
+        verdict = "fail"
+        reason = "assertion failed"
+    } else if evaluated == 0 {
+        verdict = "inconclusive"
+        reason = "no assertions completed"
+    } else if mode == "strict" && ((required == 0 && len(keys(groups)) == 0) || required_passed != required) {
+        verdict = "inconclusive"
+        reason = "mandatory cases did not all pass"
+    } else if groups_complete == false {
+        verdict = "inconclusive"
+        reason = "required group coverage was not met"
+    } else if coverage_percent < dict_get_or(policy, "minimum_execution_percent", 0) {
+        verdict = "inconclusive"
+        reason = "minimum execution coverage was not met"
+    } else if mode == "strict" && recovered > 0 && dict_get_or(policy, "allow_retry_recovery", false) == false {
+        verdict = "inconclusive"
+        reason = "retry recovery requires explicit authorization in strict mode"
+    }
+    return {
+        "outcomes": counts,
+        "coverage": {
+            "planned": len(rows), "executed": evaluated, "execution_percent": coverage_percent,
+            "mandatory": required, "mandatory_passed": required_passed, "mandatory_pass_percent": percent(required_passed, required),
+            "required_groups": groups
+        },
+        "gate": {"verdict": verdict, "reason": reason, "mode": mode},
+        "execution_errors": errors,
+        "gate_failures": gate_failures,
+        "recovered_cases": recovered
+    }
+}
+
+export func attach_case_identity(row, definition) {
+    state := case_outcome(row)
+    row["outcome"] := state
+    row["passed"] := state == "passed"
+    row["skipped"] := state == "skipped"
+    row["id"] := definition["id"]
+    row["definition_sha256"] := sha256(to_json(definition))
+    row["requirement"] := definition["requirement"]
+    row["requirements"] := definition["requirements"]
+    row["groups"] := definition["groups"]
+    if has_key(row, "attempts") == 0 {
+        attempt := {"attempt": 1, "outcome": state, "duration_ms": null, "message": row["message"], "details": row["details"]}
+        row["attempts"] := [attempt]
+    }
+    return row
+}
+
+export func finalize_trial(data, config, digest) {
+    canonical := dict_get_or(data, "test_results", [])
+    lifecycle := dict_get_or(data, "lifecycle", [])
+    summary := case_counts(canonical, lifecycle, config["acceptance"])
+    for key in keys(summary) { data[key] := summary[key] }
+    counts := summary["outcomes"]
+    data["passed"] = counts["passed"]
+    data["failed"] = counts["failed"]
+    data["skipped"] = counts["skipped"]
+    data["total"] = len(canonical)
+    data["suite_id"] := config["id"]
+    data["definition_sha256"] := digest
+    data["policy"] := config["acceptance"]
+    data["test_results"] = canonical
+    data["lifecycle"] := lifecycle
+    return data
+}
+
+export func verdict_for(data) {
+    gate := dict_get_or(data, "gate", {})
+    verdict := dict_get_or(gate, "verdict", "")
+    if verdict != "" { return verdict }
+    if dict_get_or(data, "failed", 0) > 0 { return "fail" }
+    if dict_get_or(data, "passed", 0) > 0 { return "pass" }
+    return "inconclusive"
+}
+
+export func exit_for(data) {
+    verdict := verdict_for(data)
+    if verdict == "pass" { return 0 }
+    if verdict == "fail" { return 1 }
+    return 2
+}
+
+export func status_for(data) {
+    code := exit_for(data)
+    if code == 0 { return "PASS" }
+    if code == 1 { return "FAIL" }
+    return "INCONCLUSIVE"
+}
+
+export func trials_result(results, requested) {
+    first := results[0]
+    if first["ok"] == false { return first }
+    data := first["data"]
+    minimum := dict_get_or(dict_get_or(data, "policy", {}), "minimum_trials", 1)
+    if len(results) == 1 && requested == 1 && minimum == 1 { return first }
+    trials := []
+    rows := []
+    lifecycle := []
+    duration := 0
+    passed_trials := 0
+    failed_trials := 0
+    erroneous_trials := requested - len(results)
+    index := 0
+    for result in results {
+        index = index + 1
+        trial := dict_get_or(result, "data", {})
+        trial["trial"] := index
+        if result["ok"] == false {
+            trial["gate"] := {"verdict": "inconclusive", "reason": result["error"]}
+        } else if dict_get_or(trial, "definition_sha256", "") != data["definition_sha256"] {
+            trial["gate"] = {"verdict": "inconclusive", "reason": "suite definition changed between trials"}
+        }
+        trials = push(trials, trial)
+        code := exit_for(trial)
+        if code == 0 { passed_trials = passed_trials + 1 }
+        else if code == 1 { failed_trials = failed_trials + 1 }
+        else { erroneous_trials = erroneous_trials + 1 }
+        duration = duration + dict_get_or(trial, "duration_ms", 0)
+        for row in dict_get_or(trial, "test_results", []) {
+            row["trial"] := index
+            rows = push(rows, row)
+        }
+        for operation in dict_get_or(trial, "lifecycle", []) {
+            operation["trial"] := index
+            lifecycle = push(lifecycle, operation)
+        }
+    }
+    policy := data["policy"]
+    combined := case_counts(rows, lifecycle, policy)
+    for key in keys(combined) { data[key] := combined[key] }
+    for key in ["passed", "failed", "skipped"] { data[key] = combined["outcomes"][key] }
+    data["total"] = len(rows)
+    data["duration_ms"] = duration
+    data["test_results"] = rows
+    data["lifecycle"] = lifecycle
+    data["trials"] := trials
+    data["trial_summary"] := {"planned": requested, "recorded": len(results), "passed": passed_trials, "failed": failed_trials,
+        "not_executed": requested - len(results), "inconclusive": erroneous_trials - (requested - len(results)), "mixed_pass_fail": (passed_trials > 0 && failed_trials > 0)}
+    if erroneous_trials > 0 {
+        data["execution_errors"] = data["execution_errors"] + erroneous_trials
+        data["gate"] = {"verdict": "inconclusive", "mode": policy["mode"], "reason": "one or more trials were inconclusive"}
+    } else if failed_trials > 0 {
+        data["gate"] = {"verdict": "fail", "mode": policy["mode"], "reason": "one or more trials failed"}
+    } else if passed_trials < minimum {
+        data["gate"] = {"verdict": "inconclusive", "mode": policy["mode"], "reason": "minimum completed trials was not met"}
+    }
+    return make_result(true, "", data)
+}

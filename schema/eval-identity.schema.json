@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.ai/schemas/eval/identity/v1.json",
+  "title": "Eval input identity",
+  "type": "object",
+  "required": [
+    "subject"
+  ],
+  "properties": {
+    "subject": {
+      "type": "object",
+      "required": [
+        "id",
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "git_commit": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+        },
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+        },
+        "dirty": {
+          "type": "boolean"
+        }
+      }
+    },
+    "environment_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "runtime_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "dataset_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "oracle_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "evidence": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "sha256",
+          "kind"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "kind": {
+            "enum": [
+              "immutable",
+              "fresh"
+            ]
+          }
+        }
+      }
+    },
+    "experiment_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+    },
+    "treatment": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+    },
+    "seed": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+    },
+    "runledger_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+    },
+    "watchdog_trace_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+    },
+    "workcell_run_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+    },
+    "workflow_run_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+    },
+    "provider": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+    },
+    "model": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+    },
+    "execution_mode": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"
+    }
+  }
+}

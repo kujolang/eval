@@ -9,8 +9,10 @@
 #   compare_runs(results_a, results_b) - Compare two run results
 
 from src.config import load_config, KNOWN_CHECKS
-from src.checks import run_check, run_shell_with_command_policy
+from src.checks import run_check, run_shell_with_command_policy, evidence_file_allowed
 from src.common import make_result, normalize_int, dict_get_or, normalize_string, contains_text
+from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, finalize_trial
+from src.receipt import validate_identity, strict_identity_ready, identity_evidence_matches
 
 # ---------------------------------------------------------------------------
 # Core engine functions
@@ -77,6 +79,32 @@ func normalize_filter_values(values) {
 	}
 
 	return normalized
+}
+
+func skip_reason(definition, selection) {
+	if dict_get_or(definition, "skip", false) == true {
+		return dict_get_or(definition, "skip_reason", "Case explicitly skipped")
+	}
+	name := definition["name"]
+	include := dict_get_or(selection, "filter_pattern", "")
+	exclude := dict_get_or(selection, "exclude_pattern", "")
+	if include != "" && contains_text(name, include) == false { return "Excluded by filter" }
+	if exclude != "" && contains_text(name, exclude) { return "Excluded by exclusion filter" }
+
+	required_tags := dict_get_or(selection, "tags_list", [])
+	skipped_tags := dict_get_or(selection, "skip_tags_list", [])
+	if len(required_tags) > 0 || len(skipped_tags) > 0 {
+		tags := normalize_filter_values(dict_get_or(definition, "tags", []))
+		if len(required_tags) > 0 && has_matching_tag(tags, required_tags) == false { return "Required tag absent" }
+		if has_matching_tag(tags, skipped_tags) { return "Excluded by skip tag" }
+	}
+
+	failed := dict_get_or(selection, "only_failed_list", [])
+	if dict_get_or(selection, "only_failed_requested", false) == true || len(failed) > 0 {
+		for item in failed { if name == item { return "" } }
+		return "Case did not fail in the prior result"
+	}
+	return ""
 }
 
 func print_kv(label, value) {
@@ -177,13 +205,6 @@ func is_parallel_file_check_supported(check_type) {
 	return false
 }
 
-func is_command_backed_check(check_type) {
-	if check_type == "command_succeeds" || check_type == "command_fails" || check_type == "exit_code_equals" || check_type == "output_contains" || check_type == "output_does_not_contain" || check_type == "output_matches_glob" || check_type == "stdout_json_matches_shape" || check_type == "command_stdout_json_path_equals" || check_type == "command_timing_less_than" {
-		return true
-	}
-	return false
-}
-
 func suite_has_command_backed_checks(tests) {
 	if type(tests) != "array" {
 		return false
@@ -194,7 +215,7 @@ func suite_has_command_backed_checks(tests) {
 		tdef := tests[i]
 		if type(tdef) == "dict" {
 			check_type := normalize_string(dict_get_or(tdef, "check", ""), "")
-			if is_command_backed_check(check_type) {
+			if check_uses_command_execution(check_type, dict_get_or(tdef, "params", {})) {
 				return true
 			}
 		}
@@ -251,7 +272,7 @@ func check_uses_command_execution(check_type, params) {
 }
 
 func check_uses_path_guardrails(check_type, params) {
-	if check_type == "file_exists" || check_type == "file_does_not_exist" || check_type == "file_contains" || check_type == "file_does_not_contain" || check_type == "json_matches_shape" || check_type == "json_value_equals" || check_type == "file_matches_glob" || check_type == "file_matches_regex" || check_type == "file_size_greater_than" || check_type == "file_size_less_than" || check_type == "file_line_count" || check_type == "directory_diff" || check_type == "directory_contains" || check_type == "two_files_equal" {
+	if check_type == "external_result" || check_type == "file_sha256" || check_type == "file_exists" || check_type == "file_does_not_exist" || check_type == "file_contains" || check_type == "file_does_not_contain" || check_type == "json_matches_shape" || check_type == "json_value_equals" || check_type == "file_matches_glob" || check_type == "file_matches_regex" || check_type == "file_size_greater_than" || check_type == "file_size_less_than" || check_type == "file_line_count" || check_type == "directory_diff" || check_type == "directory_contains" || check_type == "two_files_equal" {
 		return true
 	}
 
@@ -483,32 +504,16 @@ func build_mixed_parallel_schedule(tests) {
 
 func build_mixed_prefetch_cache(tests, parallel_workers) {
 	paths := []
-	i := 0
-	while i < len(tests) {
-		test_def := tests[i]
-		if type(test_def) == "dict" {
-			if dict_get_or(test_def, "skip", false) == false {
-				check_type := normalize_string(dict_get_or(test_def, "check", ""), "")
-				if check_uses_cached_file_content(check_type) {
-					params := copy_params_dict(dict_get_or(test_def, "params", {}))
-					path := normalize_string(dict_get_or(params, "path", ""), "")
-					if path != "" && path_exists(path) == true {
-						already_added := false
-						pi := 0
-						while pi < len(paths) {
-							if paths[pi] == path {
-								already_added = true
-							}
-							pi := pi + 1
-						}
-						if already_added == false {
-							paths = push(paths, path)
-						}
-					}
-				}
+	seen := {}
+	for definition in tests {
+		check_type := definition["check"]
+		if skip_reason(definition, {}) == "" && check_uses_cached_file_content(check_type) {
+			path := dict_get_or(definition["params"], "path", "")
+			if type(path) == "string" && path != "" && has_key(seen, path) == 0 {
+				seen[path] := true
+				if evidence_file_allowed(path) && path_is_file(path) && file_size(path) <= 8388608 { paths = push(paths, path) }
 			}
 		}
-		i := i + 1
 	}
 
 	if len(paths) == 0 {
@@ -564,11 +569,6 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		return {"used": false, "reason": "allowed_paths policy present"}
 	}
 
-	filter_pattern := normalize_string(dict_get_or(runtime_opts, "filter_pattern", ""), "")
-	exclude_pattern := normalize_string(dict_get_or(runtime_opts, "exclude_pattern", ""), "")
-	tags_list := dict_get_or(runtime_opts, "tags_list", [])
-	skip_tags_list := dict_get_or(runtime_opts, "skip_tags_list", [])
-	only_failed_list := dict_get_or(runtime_opts, "only_failed_list", [])
 	quiet_mode := dict_get_or(runtime_opts, "quiet_mode", false) == true
 	verbose_mode := dict_get_or(runtime_opts, "verbose_mode", false) == true
 	no_color := dict_get_or(runtime_opts, "no_color", false) == true
@@ -578,7 +578,6 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 	runnable := []
 	skipped := 0
 
-	dep_graph := build_dep_graph(tests)
 	i := 0
 	while i < len(tests) {
 		test_def := tests[i]
@@ -591,7 +590,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		check_type := normalize_string(dict_get_or(test_def, "check", ""), "")
 		params := copy_params_dict(dict_get_or(test_def, "params", {}))
 
-		deps := dict_get_or(dep_graph, test_name, [])
+		deps := test_def["depends_on"]
 		if type(deps) == "array" && len(deps) > 0 {
 			return {"used": false, "reason": "dependency constraints present"}
 		}
@@ -610,68 +609,17 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 			return {"used": false, "reason": "test-level allowed_paths policy present"}
 		}
 
-		is_skipped := dict_get_or(test_def, "skip", false) == true
-
-		if filter_pattern != "" && is_skipped == false {
-			if contains_text(test_name, filter_pattern) == false {
-				is_skipped = true
-			}
-		}
-
-		if exclude_pattern != "" && is_skipped == false {
-			if contains_text(test_name, exclude_pattern) {
-				is_skipped = true
-			}
-		}
-
-		test_tags := []
-		if len(tags_list) > 0 || len(skip_tags_list) > 0 {
-			test_tags_raw := dict_get_or(test_def, "tags", [])
-			test_tags = normalize_filter_values(test_tags_raw)
-		}
-
-		if len(tags_list) > 0 && is_skipped == false {
-			if has_matching_tag(test_tags, tags_list) == false {
-				is_skipped = true
-			}
-		}
-
-		if len(skip_tags_list) > 0 && is_skipped == false {
-			if has_matching_tag(test_tags, skip_tags_list) == true {
-				is_skipped = true
-			}
-		}
-
-		if len(only_failed_list) > 0 && is_skipped == false {
-			in_failed := false
-			ofi := 0
-			while ofi < len(only_failed_list) {
-				if contains_text(test_name, only_failed_list[ofi]) {
-					in_failed = true
-				}
-				ofi := ofi + 1
-			}
-			if in_failed == false {
-				is_skipped = true
-			}
-		}
-
-		if is_skipped {
+		reason := skip_reason(test_def, runtime_opts)
+		if reason != "" {
 			skipped = skipped + 1
-			test_results = push(test_results, {
-				"name": test_name,
-				"description": test_desc,
-				"check": check_type,
-				"passed": true,
-				"skipped": true,
-				"message": "Skipped",
-				"details": {}
-			})
+			skipped_entry := case_row(test_def, "skipped", reason)
+			test_results = push(test_results, attach_case_identity(skipped_entry, test_def))
 		} else {
 			runnable = push(runnable, {
 				"name": test_name,
 				"description": test_desc,
 				"check": check_type,
+				"definition": test_def,
 				"params": params
 			})
 		}
@@ -680,31 +628,21 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 	}
 
 	cache_paths := []
-	cj := 0
-	while cj < len(runnable) {
-		entry := runnable[cj]
-		check_type := normalize_string(dict_get_or(entry, "check", ""), "")
-		if check_uses_cached_file_content(check_type) {
-			params := dict_get_or(entry, "params", {})
-			path := normalize_string(dict_get_or(params, "path", ""), "")
-			if path != "" && path_exists(path) == true {
-				already_added := false
-				ki := 0
-				while ki < len(cache_paths) {
-					if cache_paths[ki] == path {
-						already_added = true
-					}
-					ki := ki + 1
-				}
-				if already_added == false {
+	seen_paths := {}
+	for entry in runnable {
+		if check_uses_cached_file_content(entry["check"]) {
+			path := dict_get_or(entry["params"], "path", "")
+			if type(path) == "string" && path != "" && has_key(seen_paths, path) == 0 {
+				seen_paths[path] := true
+				if evidence_file_allowed(path) && path_is_file(path) && file_size(path) <= 8388608 {
 					cache_paths = push(cache_paths, path)
 				}
 			}
 		}
-		cj := cj + 1
 	}
 
 	file_cache := {}
+	file_sizes := {}
 	prefetch_duration_ms := 0
 	if len(cache_paths) > 0 {
 		prefetch_start := time()
@@ -721,6 +659,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		pi := 0
 		while pi < len(cache_paths) {
 			file_cache[cache_paths[pi]] = contents[pi]
+			file_sizes[cache_paths[pi]] := file_size(cache_paths[pi])
 			pi := pi + 1
 		}
 		prefetch_duration_ms = time() - prefetch_start
@@ -732,6 +671,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 	cache_metric_hits := 0
 	cache_metric_misses := 0
 	cache_metric_bytes_reused := 0
+	assertion_cache := {}
 	ri := 0
 	while ri < len(runnable) {
 		entry := runnable[ri]
@@ -740,229 +680,31 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		check_type := normalize_string(dict_get_or(entry, "check", ""), "")
 		params := dict_get_or(entry, "params", {})
 
-		test_passed := false
-		check_msg := "Unsupported parallel check"
-		check_details := {}
-
 		path := normalize_string(dict_get_or(params, "path", ""), "")
-
-		if check_type == "file_exists" {
-			if path == "" {
-				check_msg = "No path specified in params.path"
-				check_details = {"path": ""}
+		key := to_json([check_type, params])
+		if check_uses_cached_file_content(check_type) && path != "" {
+			cache_metric_candidates = cache_metric_candidates + 1
+			if has_key(file_cache, path) == 1 {
+				content := file_cache[path]
+				params["cached_file_content"] := content
+				cache_metric_hits = cache_metric_hits + 1
+				cache_metric_bytes_reused = cache_metric_bytes_reused + file_sizes[path]
 			} else {
-				exists := path_exists(path) == true
-				check_details = {"path": path, "exists": exists}
-				if exists {
-					test_passed = true
-					check_msg = "File exists: " + path
-				} else {
-					check_msg = "File does not exist: " + path
-				}
-			}
-		} else if check_type == "file_does_not_exist" {
-			if path == "" {
-				check_msg = "No path specified in params.path"
-				check_details = {"path": ""}
-			} else {
-				exists := path_exists(path) == true
-				check_details = {"path": path, "exists": exists}
-				if exists == false {
-					test_passed = true
-					check_msg = "File does not exist (as expected): " + path
-				} else {
-					check_msg = "File exists unexpectedly: " + path
-				}
-			}
-		} else if check_type == "file_contains" {
-			expected := normalize_string(dict_get_or(params, "expected", ""), "")
-			if path != "" {
-				cache_metric_candidates = cache_metric_candidates + 1
-			}
-			if path == "" {
-				check_msg = "No path specified"
-				check_details = {"path": "", "expected": expected}
-			} else if expected == "" {
-				check_msg = "No expected text specified"
-				check_details = {"path": path, "expected": ""}
-			} else if path_exists(path) == false {
-				check_msg = "File not found: " + path
-				check_details = {"path": path, "expected": expected, "found": false}
-			} else {
-				content := ""
-				if has_key(file_cache, path) == 1 {
-					content = file_cache[path]
-					cache_metric_hits = cache_metric_hits + 1
-					cache_metric_bytes_reused = cache_metric_bytes_reused + len(content)
-				} else {
-					try { content = read_file(path) } except err { content = "" }
-					cache_metric_misses = cache_metric_misses + 1
-				}
-				found := contains_text(content, expected)
-				check_details = {"path": path, "expected": expected, "found": found, "content_length": len(content)}
-				if found {
-					test_passed = true
-					check_msg = "File contains expected text"
-				} else {
-					check_msg = "File does not contain expected text"
-				}
-			}
-		} else if check_type == "file_does_not_contain" {
-			unexpected := normalize_string(dict_get_or(params, "expected", ""), "")
-			if path != "" {
-				cache_metric_candidates = cache_metric_candidates + 1
-			}
-			if path == "" {
-				check_msg = "No path specified"
-				check_details = {"path": "", "expected": unexpected}
-			} else if unexpected == "" {
-				check_msg = "No expected text specified"
-				check_details = {"path": path, "expected": ""}
-			} else if path_exists(path) == false {
-				test_passed = true
-				check_msg = "File does not exist (trivially does not contain text): " + path
-				check_details = {"path": path, "expected": unexpected, "found": false}
-			} else {
-				content := ""
-				if has_key(file_cache, path) == 1 {
-					content = file_cache[path]
-					cache_metric_hits = cache_metric_hits + 1
-					cache_metric_bytes_reused = cache_metric_bytes_reused + len(content)
-				} else {
-					try { content = read_file(path) } except err { content = "" }
-					cache_metric_misses = cache_metric_misses + 1
-				}
-				found := contains_text(content, unexpected)
-				check_details = {"path": path, "expected": unexpected, "found": found, "content_length": len(content)}
-				if found == false {
-					test_passed = true
-					check_msg = "File does not contain unexpected text (as expected)"
-				} else {
-					check_msg = "File contains unexpected text"
-				}
-			}
-		} else if check_type == "file_line_count" {
-			expected_count := normalize_int(dict_get_or(params, "expected", 0), 0)
-			comparison := normalize_string(dict_get_or(params, "comparison", "eq"), "eq")
-			if path != "" {
-				cache_metric_candidates = cache_metric_candidates + 1
-			}
-			if path == "" {
-				check_msg = "No path specified"
-				check_details = {"path": "", "expected": expected_count, "comparison": comparison}
-			} else if path_exists(path) == false {
-				check_msg = "File not found: " + path
-				check_details = {"path": path, "expected": expected_count, "comparison": comparison}
-			} else {
-				content := ""
-				if has_key(file_cache, path) == 1 {
-					content = file_cache[path]
-					cache_metric_hits = cache_metric_hits + 1
-					cache_metric_bytes_reused = cache_metric_bytes_reused + len(content)
-				} else {
-					try { content = read_file(path) } except err { content = "" }
-					cache_metric_misses = cache_metric_misses + 1
-				}
-
-				line_count := 0
-				if content != "" {
-					line_count = len(split(content, "\n"))
-				}
-
-				matched := false
-				if comparison == "eq" || comparison == "==" {
-					matched = line_count == expected_count
-				} else if comparison == "gt" || comparison == ">" {
-					matched = line_count > expected_count
-				} else if comparison == "lt" || comparison == "<" {
-					matched = line_count < expected_count
-				} else if comparison == "gte" || comparison == ">=" {
-					matched = line_count >= expected_count
-				} else if comparison == "lte" || comparison == "<=" {
-					matched = line_count <= expected_count
-				} else {
-					check_msg = "Unknown comparison: " + comparison
-					check_details = {"path": path, "line_count": line_count, "expected": expected_count, "comparison": comparison}
-					matched = false
-				}
-
-				if check_msg == "Unsupported parallel check" || check_msg == "" {
-					if matched {
-						test_passed = true
-						check_msg = "Line count " + to_string(line_count) + " satisfies " + comparison + " " + to_string(expected_count)
-					} else {
-						check_msg = "Line count " + to_string(line_count) + " does not satisfy " + comparison + " " + to_string(expected_count)
-					}
-					check_details = {"path": path, "line_count": line_count, "expected": expected_count, "comparison": comparison}
-				}
-			}
-		} else if check_type == "file_matches_glob" {
-			pattern := normalize_string(dict_get_or(params, "pattern", ""), "")
-			if path != "" {
-				cache_metric_candidates = cache_metric_candidates + 1
-			}
-			if path == "" {
-				check_msg = "No path specified"
-				check_details = {"path": "", "pattern": pattern}
-			} else if pattern == "" {
-				check_msg = "No pattern specified"
-				check_details = {"path": path, "pattern": ""}
-			} else if path_exists(path) == false {
-				check_msg = "File not found: " + path
-				check_details = {"path": path, "pattern": pattern}
-			} else {
-				content := ""
-				if has_key(file_cache, path) == 1 {
-					content = file_cache[path]
-					cache_metric_hits = cache_metric_hits + 1
-					cache_metric_bytes_reused = cache_metric_bytes_reused + len(content)
-				} else {
-					try { content = read_file(path) } except err { content = "" }
-					cache_metric_misses = cache_metric_misses + 1
-				}
-				matched := glob_match(content, pattern)
-				check_details = {"path": path, "pattern": pattern}
-				if matched {
-					test_passed = true
-					check_msg = "File matches pattern: " + pattern
-				} else {
-					check_msg = "File does not match pattern: " + pattern
-				}
-			}
-		} else if check_type == "file_matches_regex" {
-			pattern := normalize_string(dict_get_or(params, "pattern", ""), "")
-			if path != "" {
-				cache_metric_candidates = cache_metric_candidates + 1
-			}
-			if path == "" {
-				check_msg = "No path specified"
-				check_details = {"path": "", "pattern": pattern}
-			} else if pattern == "" {
-				check_msg = "No regex pattern specified"
-				check_details = {"path": path, "pattern": ""}
-			} else if path_exists(path) == false {
-				check_msg = "File not found: " + path
-				check_details = {"path": path, "pattern": pattern}
-			} else {
-				content := ""
-				if has_key(file_cache, path) == 1 {
-					content = file_cache[path]
-					cache_metric_hits = cache_metric_hits + 1
-					cache_metric_bytes_reused = cache_metric_bytes_reused + len(content)
-				} else {
-					try { content = read_file(path) } except err { content = "" }
-					cache_metric_misses = cache_metric_misses + 1
-				}
-				matched := regex_match(content, pattern)
-				check_details = {"path": path, "pattern": pattern, "content_length": len(content)}
-				if matched {
-					test_passed = true
-					check_msg = "File content matches regex pattern"
-				} else {
-					check_msg = "File content does not match regex pattern"
-				}
+				cache_metric_misses = cache_metric_misses + 1
 			}
 		}
+		result := {}
+		if has_key(assertion_cache, key) == 1 {
+			result = assertion_cache[key]
+		} else {
+			result = safe_assertion(check_type, params)
+			assertion_cache[key] := result
+		}
+		state := assertion_outcome(result)
+		check_data := dict_get_or(result, "data", {})
+		check_msg := dict_get_or(check_data, "message", "")
+		check_details := dict_get_or(check_data, "details", {})
+		test_passed := state == "passed"
 
 		if test_passed {
 			passed = passed + 1
@@ -970,15 +712,17 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 			failed = failed + 1
 		}
 
-		test_results = push(test_results, {
+		row := {
 			"name": test_name,
 			"description": test_desc,
 			"check": check_type,
 			"passed": test_passed,
+			"outcome": state,
 			"skipped": false,
 			"message": check_msg,
 			"details": check_details
-		})
+		}
+		test_results = push(test_results, attach_case_identity(row, entry["definition"]))
 
 		if quiet_mode == false {
 			print_test_status(test_passed, test_name, check_msg, no_color)
@@ -1021,6 +765,46 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 	}
 }
 
+func run_hook(phase, command, policy, case_name, attempt) {
+	started := time()
+	process := run_shell_with_command_policy(command, policy)
+	outcome := "passed"
+	code := dict_get_or(process, "exit_code", -1)
+	error := normalize_string(dict_get_or(process, "error", ""), "")
+	if contains_text(error, "Command timed out") { outcome = "timed_out" }
+	else if error == "" && code < 0 { outcome = "cancelled" }
+	else if dict_get_or(process, "ok", false) == false || code != 0 { outcome = "evaluator_error" }
+	return {"phase": phase, "case_name": case_name, "attempt": attempt, "outcome": outcome,
+		"exit_code": code, "duration_ms": time() - started,
+		"stderr": bounded_check_details({"stderr": dict_get_or(process, "stderr", "")})["stderr"]}
+}
+
+func bounded_check_details(details) {
+	if type(details) != "dict" || len(to_json(details)) <= 8192 { return details }
+	bounded := {"diagnostics_truncated": true}
+	for key in ["exit_code", "status", "path", "stdout", "stderr", "error"] {
+		if has_key(details, key) == 1 {
+			value := details[key]
+			if type(value) == "string" && len(value) > 2048 { value = substring(value, 0, 2048) }
+			bounded[key] := value
+		}
+	}
+	return bounded
+}
+
+func safe_assertion(check, params) {
+	if dict_get_or(params, "strict_snapshot_update", false) == true {
+		return make_result(false, "", {"outcome": "invalid_input", "message": "Strict evaluation cannot update its snapshots", "details": {}})
+	}
+	if dict_get_or(params, "strict_evidence_missing", false) == true {
+		return make_result(false, "", {"outcome": "invalid_input", "message": "External result is missing from strict evidence bindings", "details": {}})
+	}
+	try { return run_check(check, params) } except err {
+		return make_result(false, "Check could not finish", {"outcome": "evaluator_error",
+			"message": "Evaluator raised an error", "details": {}})
+	}
+}
+
 export func run_suite(config_path, options) {
 	opts := {}
 	if type(options) == "dict" {
@@ -1051,6 +835,12 @@ export func run_suite(config_path, options) {
 	only_failed_list := []
 	if only_failed_filter_raw != "" { only_failed_list = normalize_filter_values(split(only_failed_filter_raw, ",")) }
 
+	explicit_failed_names := dict_get_or(opts, "only_failed_names", null)
+	if type(explicit_failed_names) == "array" { only_failed_list = explicit_failed_names }
+
+	selection := {"filter_pattern": filter_pattern, "exclude_pattern": exclude_pattern,
+		"tags_list": tags_list, "skip_tags_list": skip_tags_list, "only_failed_list": only_failed_list,
+		"only_failed_requested": dict_get_or(opts, "only_failed_requested", false)}
 	result := load_config(config_path)
 
 	if result["ok"] == false {
@@ -1110,7 +900,7 @@ export func run_suite(config_path, options) {
 			td := tests[ti]
 			if type(td) == "dict" {
 				tn := normalize_string(dict_get_or(td, "name", ""), "test_" + to_string(ti))
-				names := push(names, tn)
+				if skip_reason(td, selection) == "" { names = push(names, tn) }
 			}
 			ti := ti + 1
 		}
@@ -1122,6 +912,7 @@ export func run_suite(config_path, options) {
 			"suite_name": normalize_string(dict_get_or(config, "name", ""), "unnamed"),
 			"dry_run": true,
 			"test_count": len(names),
+			"planned_cases": len(tests),
 			"test_names": names
 		})
 	}
@@ -1222,14 +1013,32 @@ export func run_suite(config_path, options) {
 	config_timeout_s := normalize_int(dict_get_or(config, "timeout_seconds", 0), 0)
 	config_timeout_ms := 0
 	if config_timeout_s > 0 { config_timeout_ms = config_timeout_s * 1000 }
+	else if config["acceptance"]["mode"] == "strict" { config_timeout_ms = 30000 }
 
 	setup_cmd := normalize_string(dict_get_or(config, "setup", ""), "")
 	teardown_cmd := normalize_string(dict_get_or(config, "teardown", ""), "")
 	before_each_cmd := normalize_string(dict_get_or(config, "before_each", ""), "")
 	after_each_cmd := normalize_string(dict_get_or(config, "after_each", ""), "")
 
-	if setup_cmd != "" {
-		run_shell_with_command_policy(setup_cmd, suite_command_policy)
+	if config_timeout_ms > 0 { suite_command_policy["timeout_ms"] := config_timeout_ms }
+	identity_result := validate_identity(dict_get_or(opts, "identity", {}))
+	identity := dict_get_or(identity_result, "data", {})
+	lifecycle := []
+	setup_passed := identity_result["ok"]
+	if config["acceptance"]["mode"] == "strict" && strict_identity_ready(identity) == false {
+		setup_passed = false
+	}
+	if setup_passed && identity_evidence_matches(identity, true) == false { setup_passed = false }
+	if setup_passed == false {
+		preflight := {"phase": "evidence_preflight", "outcome": "invalid_input",
+			"message": "Missing, inconsistent or stale evidence identity"}
+		lifecycle = push(lifecycle, preflight)
+	}
+	setup_started := setup_passed
+	if setup_passed && setup_cmd != "" {
+		operation := run_hook("setup", setup_cmd, suite_command_policy, "", 0)
+		lifecycle = push(lifecycle, operation)
+		setup_passed = operation["outcome"] == "passed"
 	}
 
 	test_results := []
@@ -1242,8 +1051,10 @@ export func run_suite(config_path, options) {
 	parallel_fallback_reason := ""
 	execution_tests := tests
 	mixed_priority_reordered := false
+	prefetch_safe := parallel_requested && setup_cmd == "" && teardown_cmd == "" && before_each_cmd == "" && after_each_cmd == "" &&
+		suite_has_command_backed_checks(tests) == false && len(keys(identity)) == 0
 	if parallel_requested && stop_on_failure == false {
-		if setup_cmd == "" && teardown_cmd == "" && before_each_cmd == "" && after_each_cmd == "" {
+		if prefetch_safe {
 			schedule := build_mixed_parallel_schedule(tests)
 			if dict_get_or(schedule, "reordered", false) == true {
 				execution_tests = dict_get_or(schedule, "tests", tests)
@@ -1253,8 +1064,7 @@ export func run_suite(config_path, options) {
 		}
 	}
 
-	dep_graph := build_dep_graph(execution_tests)
-	if parallel_requested {
+	if parallel_requested && setup_passed && len(keys(identity)) == 0 {
 		parallel_attempt := try_run_parallel_file_fastpath(execution_tests, config, {
 			"stop_on_failure": stop_on_failure,
 			"filter_pattern": filter_pattern,
@@ -1262,6 +1072,7 @@ export func run_suite(config_path, options) {
 			"tags_list": tags_list,
 			"skip_tags_list": skip_tags_list,
 			"only_failed_list": only_failed_list,
+			"only_failed_requested": selection["only_failed_requested"],
 			"quiet_mode": quiet_mode,
 			"verbose_mode": verbose_mode,
 			"no_color": no_color,
@@ -1271,7 +1082,8 @@ export func run_suite(config_path, options) {
 		if dict_get_or(parallel_attempt, "used", false) == true {
 			parallel_data := dict_get_or(parallel_attempt, "data", {})
 			parallel_data["duration_ms"] = time() - start_time
-			return make_result(true, "", parallel_data)
+			parallel_data["selection"] := selection
+			return make_result(true, "", finalize_trial(parallel_data, config, result["data"]["sha256"]))
 		}
 		parallel_fallback_reason = normalize_string(dict_get_or(parallel_attempt, "reason", ""), "")
 	}
@@ -1284,7 +1096,7 @@ export func run_suite(config_path, options) {
 	cache_metric_hits := 0
 	cache_metric_misses := 0
 	cache_metric_bytes_reused := 0
-	if parallel_requested {
+	if parallel_requested && prefetch_safe {
 		mixed_prefetch := build_mixed_prefetch_cache(execution_tests, parallel_workers)
 		if dict_get_or(mixed_prefetch, "ok", false) == true {
 			mixed_file_cache = dict_get_or(mixed_prefetch, "cache", {})
@@ -1304,8 +1116,25 @@ export func run_suite(config_path, options) {
 	}
 
 	i := 0
+	stopped := false
+	cancelled := false
+	for operation in lifecycle {
+		if operation["outcome"] == "cancelled" { cancelled = true }
+	}
 	while i < len(execution_tests) {
 		test_def := execution_tests[i]
+		if setup_passed == false {
+			entry := case_row(test_def, "blocked", "Suite setup failed")
+			test_results = push(test_results, attach_case_identity(entry, test_def))
+			i = i + 1
+			continue
+		}
+		if stopped {
+			entry := case_row(test_def, "not_executed", "Stopped after earlier failure")
+			test_results = push(test_results, attach_case_identity(entry, test_def))
+			i = i + 1
+			continue
+		}
 
 		is_dict := type(test_def) == "dict"
 		if is_dict {
@@ -1316,7 +1145,7 @@ export func run_suite(config_path, options) {
 			params := {}
 			if type(params_raw) == "dict" {
 				for pkey in keys(params_raw) {
-					params[pkey] := params_raw[pkey]
+					if pkey != "cached_file_content" { params[pkey] := params_raw[pkey] }
 				}
 			}
 
@@ -1335,60 +1164,16 @@ export func run_suite(config_path, options) {
 				}
 			}
 
-			is_skipped := dict_get_or(test_def, "skip", false) == true
-
-			if filter_pattern != "" && is_skipped == false {
-				if contains_text(test_name, filter_pattern) == false {
-					is_skipped = true
-				}
-			}
-
-			if exclude_pattern != "" && is_skipped == false {
-				if contains_text(test_name, exclude_pattern) {
-					is_skipped = true
-				}
-			}
-
-			test_tags := []
-			if len(tags_list) > 0 || len(skip_tags_list) > 0 {
-				test_tags_raw := dict_get_or(test_def, "tags", [])
-				test_tags = normalize_filter_values(test_tags_raw)
-			}
-
-			if len(tags_list) > 0 && is_skipped == false {
-				if has_matching_tag(test_tags, tags_list) == false { is_skipped = true }
-			}
-
-			if len(skip_tags_list) > 0 && is_skipped == false {
-				if has_matching_tag(test_tags, skip_tags_list) == true { is_skipped = true }
-			}
-
-			if len(only_failed_list) > 0 && is_skipped == false {
-				in_failed := false
-				ofi := 0
-				while ofi < len(only_failed_list) {
-					if contains_text(test_name, only_failed_list[ofi]) { in_failed = true }
-					ofi := ofi + 1
-				}
-				if in_failed == false { is_skipped = true }
-			}
-
+			reason := skip_reason(test_def, selection)
+			is_skipped := reason != ""
 			if is_skipped {
-				skipped := skipped + 1
-				skip_entry := {
-					"name": test_name,
-					"description": test_desc,
-					"check": check_type,
-					"passed": true,
-					"skipped": true,
-					"message": "Skipped",
-					"details": {}
-				}
-				test_results := push(test_results, skip_entry)
+				skipped = skipped + 1
+				skip_entry := case_row(test_def, "skipped", reason)
+				test_results = push(test_results, attach_case_identity(skip_entry, test_def))
 			}
 
 			if is_skipped == false {
-				deps := dict_get_or(dep_graph, test_name, [])
+				deps := test_def["depends_on"]
 				dep_failed := false
 				di := 0
 				while di < len(deps) {
@@ -1404,20 +1189,23 @@ export func run_suite(config_path, options) {
 				if dep_failed {
 					is_skipped = true
 					skipped := skipped + 1
-					test_results := push(test_results, {
+					blocked_entry := {
 						"name": test_name,
 						"description": test_desc,
 						"check": check_type,
-						"passed": true,
-						"skipped": true,
-						"message": "Skipped: dependency failed",
+						"passed": false,
+						"skipped": false,
+						"outcome": "blocked",
+						"attempts": [],
+						"message": "Blocked: dependency did not pass",
 						"details": {"depends_on": deps}
-					})
+					}
+					test_results = push(test_results, attach_case_identity(blocked_entry, test_def))
 					i := i + 1
 					continue
 				}
 
-				if dict_get_or(params, "snapshot_dir", "") == "" && snapshot_dir != "" {
+				if check_type == "snapshot_matches" && dict_get_or(params, "snapshot_dir", "") == "" && snapshot_dir != "" {
 					params["snapshot_dir"] := snapshot_dir
 				}
 
@@ -1425,128 +1213,172 @@ export func run_suite(config_path, options) {
 					params["update"] := "true"
 				}
 
-				test_timeout_s := normalize_int(dict_get_or(test_def, "timeout_seconds", 0), 0)
-				test_timeout_ms := 0
-				if test_timeout_s > 0 {
-					test_timeout_ms = test_timeout_s * 1000
-				}
-				if test_timeout_ms > 0 {
-					params["timeout_ms"] := test_timeout_ms
-				} else if config_timeout_ms > 0 {
-					params["timeout_ms"] := config_timeout_ms
+				if check_uses_command_execution(check_type, params) {
+					test_timeout_s := normalize_int(dict_get_or(test_def, "timeout_seconds", 0), 0)
+					test_timeout_ms := 0
+					if test_timeout_s > 0 {
+						test_timeout_ms = test_timeout_s * 1000
+					}
+					if test_timeout_ms > 0 {
+						params["timeout_ms"] := test_timeout_ms
+					} else if config_timeout_ms > 0 {
+						params["timeout_ms"] := config_timeout_ms
+					}
+
+					test_allowed_commands_raw := dict_get_or(params, "allowed_commands", [])
+					test_allowed_commands := []
+					if type(test_allowed_commands_raw) == "array" {
+						test_allowed_commands = test_allowed_commands_raw
+					}
+					if len(test_allowed_commands) == 0 && len(suite_allowed_commands) > 0 {
+						params["allowed_commands"] := suite_allowed_commands
+					}
+
+					test_allowed_command_patterns_raw := dict_get_or(params, "allowed_command_patterns", [])
+					test_allowed_command_patterns := []
+					if type(test_allowed_command_patterns_raw) == "array" {
+						test_allowed_command_patterns = test_allowed_command_patterns_raw
+					}
+					if len(test_allowed_command_patterns) == 0 && len(suite_allowed_command_patterns) > 0 {
+						params["allowed_command_patterns"] := suite_allowed_command_patterns
+					}
+
+					test_blocked_arg_patterns_raw := dict_get_or(params, "blocked_arg_patterns", [])
+					test_blocked_arg_patterns := []
+					if type(test_blocked_arg_patterns_raw) == "array" {
+						test_blocked_arg_patterns = test_blocked_arg_patterns_raw
+					}
+					if len(test_blocked_arg_patterns) == 0 && len(suite_blocked_arg_patterns) > 0 {
+						params["blocked_arg_patterns"] := suite_blocked_arg_patterns
+					}
+
+					test_command_pattern_match_mode := normalize_string(dict_get_or(params, "command_pattern_match_mode", ""), "")
+					if test_command_pattern_match_mode == "" {
+						params["command_pattern_match_mode"] := suite_command_pattern_match_mode
+					}
+
+					if has_key(params, "redaction_audit_mode") == 0 {
+						params["redaction_audit_mode"] := suite_redaction_audit_mode
+					}
+
+					test_redact_output_patterns_raw := dict_get_or(params, "redact_output_patterns", [])
+					test_redact_output_patterns := []
+					if type(test_redact_output_patterns_raw) == "array" {
+						test_redact_output_patterns = test_redact_output_patterns_raw
+					}
+					if len(test_redact_output_patterns) == 0 && len(suite_redact_output_patterns) > 0 {
+						params["redact_output_patterns"] := suite_redact_output_patterns
+					}
+
 				}
 
-				test_allowed_commands_raw := dict_get_or(params, "allowed_commands", [])
-				test_allowed_commands := []
-				if type(test_allowed_commands_raw) == "array" {
-					test_allowed_commands = test_allowed_commands_raw
-				}
-				if len(test_allowed_commands) == 0 && len(suite_allowed_commands) > 0 {
-					params["allowed_commands"] := suite_allowed_commands
-				}
-
-				test_allowed_command_patterns_raw := dict_get_or(params, "allowed_command_patterns", [])
-				test_allowed_command_patterns := []
-				if type(test_allowed_command_patterns_raw) == "array" {
-					test_allowed_command_patterns = test_allowed_command_patterns_raw
-				}
-				if len(test_allowed_command_patterns) == 0 && len(suite_allowed_command_patterns) > 0 {
-					params["allowed_command_patterns"] := suite_allowed_command_patterns
+				if len(suite_allowed_paths) > 0 {
+					test_allowed_paths_raw := dict_get_or(params, "allowed_paths", [])
+					test_allowed_paths := []
+					if type(test_allowed_paths_raw) == "array" {
+						test_allowed_paths = test_allowed_paths_raw
+					}
+					if len(test_allowed_paths) == 0 && len(suite_allowed_paths) > 0 {
+						params["allowed_paths"] := suite_allowed_paths
+					}
 				}
 
-				test_blocked_arg_patterns_raw := dict_get_or(params, "blocked_arg_patterns", [])
-				test_blocked_arg_patterns := []
-				if type(test_blocked_arg_patterns_raw) == "array" {
-					test_blocked_arg_patterns = test_blocked_arg_patterns_raw
-				}
-				if len(test_blocked_arg_patterns) == 0 && len(suite_blocked_arg_patterns) > 0 {
-					params["blocked_arg_patterns"] := suite_blocked_arg_patterns
-				}
-
-				test_command_pattern_match_mode := normalize_string(dict_get_or(params, "command_pattern_match_mode", ""), "")
-				if test_command_pattern_match_mode == "" {
-					params["command_pattern_match_mode"] := suite_command_pattern_match_mode
+				if check_type == "env_var_equals" {
+					test_allowed_env_vars_raw := dict_get_or(params, "allowed_env_vars", [])
+					test_allowed_env_vars := []
+					if type(test_allowed_env_vars_raw) == "array" {
+						test_allowed_env_vars = test_allowed_env_vars_raw
+					}
+					if len(test_allowed_env_vars) == 0 && len(suite_allowed_env_vars) > 0 {
+						params["allowed_env_vars"] := suite_allowed_env_vars
+					}
 				}
 
-				if has_key(params, "redaction_audit_mode") == 0 {
-					params["redaction_audit_mode"] := suite_redaction_audit_mode
-				}
+				if check_type == "http_status" || check_type == "http_body_contains" {
+					test_allowed_http_hosts_raw := dict_get_or(params, "allowed_http_hosts", [])
+					test_allowed_http_hosts := []
+					if type(test_allowed_http_hosts_raw) == "array" {
+						test_allowed_http_hosts = test_allowed_http_hosts_raw
+					}
+					if len(test_allowed_http_hosts) == 0 && len(suite_allowed_http_hosts) > 0 {
+						params["allowed_http_hosts"] := suite_allowed_http_hosts
+					}
 
-				test_redact_output_patterns_raw := dict_get_or(params, "redact_output_patterns", [])
-				test_redact_output_patterns := []
-				if type(test_redact_output_patterns_raw) == "array" {
-					test_redact_output_patterns = test_redact_output_patterns_raw
-				}
-				if len(test_redact_output_patterns) == 0 && len(suite_redact_output_patterns) > 0 {
-					params["redact_output_patterns"] := suite_redact_output_patterns
-				}
+					test_blocked_http_hosts_raw := dict_get_or(params, "blocked_http_hosts", [])
+					test_blocked_http_hosts := []
+					if type(test_blocked_http_hosts_raw) == "array" {
+						test_blocked_http_hosts = test_blocked_http_hosts_raw
+					}
+					if len(test_blocked_http_hosts) == 0 && len(suite_blocked_http_hosts) > 0 {
+						params["blocked_http_hosts"] := suite_blocked_http_hosts
+					}
 
-				test_allowed_paths_raw := dict_get_or(params, "allowed_paths", [])
-				test_allowed_paths := []
-				if type(test_allowed_paths_raw) == "array" {
-					test_allowed_paths = test_allowed_paths_raw
 				}
-				if len(test_allowed_paths) == 0 && len(suite_allowed_paths) > 0 {
-					params["allowed_paths"] := suite_allowed_paths
-				}
+				retry_count := test_def["retry"]
 
-				test_allowed_env_vars_raw := dict_get_or(params, "allowed_env_vars", [])
-				test_allowed_env_vars := []
-				if type(test_allowed_env_vars_raw) == "array" {
-					test_allowed_env_vars = test_allowed_env_vars_raw
+				if config["acceptance"]["mode"] == "strict" && check_type == "file_does_not_contain" {
+					params["require_present"] := true
 				}
-				if len(test_allowed_env_vars) == 0 && len(suite_allowed_env_vars) > 0 {
-					params["allowed_env_vars"] := suite_allowed_env_vars
+				if config["acceptance"]["mode"] == "strict" && check_type == "snapshot_matches" {
+					update_value := dict_get_or(params, "update", false)
+					if update_snapshots || update_value == true || update_value == "true" {
+						params["strict_snapshot_update"] := true
+					}
 				}
-
-				test_allowed_http_hosts_raw := dict_get_or(params, "allowed_http_hosts", [])
-				test_allowed_http_hosts := []
-				if type(test_allowed_http_hosts_raw) == "array" {
-					test_allowed_http_hosts = test_allowed_http_hosts_raw
+				if check_type == "external_result" {
+					if config["acceptance"]["mode"] == "strict" {
+						params["bound_subject_sha256"] := identity["subject"]["sha256"]
+						if test_def["requirement"] != "informational" {
+							params["allow_judgment"] := false
+						}
+						evidence_bound := false
+						for evidence_entry in identity["evidence"] {
+							if evidence_entry["path"] == dict_get_or(params, "path", "") { evidence_bound = true }
+						}
+						params["strict_evidence_missing"] := (evidence_bound == false)
+					}
 				}
-				if len(test_allowed_http_hosts) == 0 && len(suite_allowed_http_hosts) > 0 {
-					params["allowed_http_hosts"] := suite_allowed_http_hosts
-				}
-
-				test_blocked_http_hosts_raw := dict_get_or(params, "blocked_http_hosts", [])
-				test_blocked_http_hosts := []
-				if type(test_blocked_http_hosts_raw) == "array" {
-					test_blocked_http_hosts = test_blocked_http_hosts_raw
-				}
-				if len(test_blocked_http_hosts) == 0 && len(suite_blocked_http_hosts) > 0 {
-					params["blocked_http_hosts"] := suite_blocked_http_hosts
-				}
-
-				retry_count := normalize_int(dict_get_or(test_def, "retry", 0), 0)
-
-				check_result := {}
-				retry_attempt := 0
-				retry_max := retry_count + 1
-
-				while retry_attempt < retry_max {
+				attempts := []
+				retry_attempt := 1
+				state := "not_executed"
+				check_msg := ""
+				check_details := {}
+				while retry_attempt <= retry_count + 1 {
+					started := time()
+					ready := true
 					if before_each_cmd != "" {
-						run_shell_with_command_policy(before_each_cmd, suite_command_policy)
+						operation := run_hook("before_each", before_each_cmd, suite_command_policy, test_name, retry_attempt)
+						lifecycle = push(lifecycle, operation)
+						ready = operation["outcome"] == "passed"
 					}
 
-					check_result = run_check(check_type, params)
+					state = "blocked"
+					check_msg = "Case setup failed"
+					check_details = {}
+					if ready {
+						check_result := safe_assertion(check_type, params)
+						state = assertion_outcome(check_result)
+						check_data := dict_get_or(check_result, "data", {})
+						check_msg = normalize_string(dict_get_or(check_data, "message", ""), "")
+						check_details = bounded_check_details(dict_get_or(check_data, "details", {}))
+					}
 
+					cleanup_passed := true
 					if after_each_cmd != "" {
-						run_shell_with_command_policy(after_each_cmd, suite_command_policy)
+						operation := run_hook("after_each", after_each_cmd, suite_command_policy, test_name, retry_attempt)
+						lifecycle = push(lifecycle, operation)
+						cleanup_passed = operation["outcome"] == "passed"
 					}
 
-					if dict_get_or(check_result, "ok", false) == true {
-						retry_attempt = retry_max
-					} else if retry_attempt < retry_count {
-						retry_attempt = retry_attempt + 1
-					} else {
-						retry_attempt = retry_max
-					}
+					attempt := {"attempt": retry_attempt, "outcome": state, "duration_ms": time() - started,
+						"message": check_msg, "details": check_details, "retry_reason": ""}
+					if retry_attempt > 1 { attempt["retry_reason"] = "previous assertion failed" }
+					attempts = push(attempts, attempt)
+					if state != "failed" || cleanup_passed == false { break }
+					retry_attempt = retry_attempt + 1
 				}
 
-				test_passed := dict_get_or(check_result, "ok", false)
-				check_data := dict_get_or(check_result, "data", {})
-				check_msg := normalize_string(dict_get_or(check_data, "message", ""), "")
-				check_details := dict_get_or(check_data, "details", {})
+				test_passed := state == "passed"
 
 				if test_passed {
 					passed := passed + 1
@@ -1560,11 +1392,14 @@ export func run_suite(config_path, options) {
 					"description": test_desc,
 					"check": check_type,
 					"passed": test_passed,
+					"outcome": state,
+					"attempts": attempts,
+					"recovered_after_retry": (test_passed && len(attempts) > 1),
 					"skipped": false,
 					"message": check_msg,
 					"details": check_details
 				}
-				test_results := push(test_results, result_entry)
+				test_results := push(test_results, attach_case_identity(result_entry, test_def))
 
 				if quiet_mode == false {
 					print_test_status(test_passed, test_name, check_msg, no_color)
@@ -1573,17 +1408,27 @@ export func run_suite(config_path, options) {
 					}
 				}
 
-				if test_passed == false && stop_on_failure {
-					i := len(execution_tests)
-				}
+				if state == "cancelled" { cancelled = true }
+				if cancelled || (test_passed == false && stop_on_failure) { stopped = true }
 			}
 		}
 
 		i := i + 1
 	}
 
-	if teardown_cmd != "" {
-		run_shell_with_command_policy(teardown_cmd, suite_command_policy)
+	if teardown_cmd != "" && setup_started {
+		operation := run_hook("teardown", teardown_cmd, suite_command_policy, "", 0)
+		lifecycle = push(lifecycle, operation)
+	}
+
+	evidence_verified := false
+	if setup_started && len(keys(identity)) > 0 {
+		evidence_verified = identity_evidence_matches(identity, false)
+		if evidence_verified == false {
+			check := {"phase": "evidence_finalization", "outcome": "invalid_input",
+				"message": "Subject or required evidence is missing or changed"}
+			lifecycle = push(lifecycle, check)
+		}
 	}
 
 	elapsed_ms := time() - start_time
@@ -1599,7 +1444,7 @@ export func run_suite(config_path, options) {
 		parallel_used = true
 	}
 
-	return make_result(true, "", {
+	data := {
 		"suite_name": normalize_string(dict_get_or(config, "name", ""), "unnamed"),
 		"suite_version": normalize_string(dict_get_or(config, "version", ""), ""),
 		"suite_description": normalize_string(dict_get_or(config, "description", ""), ""),
@@ -1623,46 +1468,133 @@ export func run_suite(config_path, options) {
 		"cache_metric_hits": cache_metric_hits,
 		"cache_metric_misses": cache_metric_misses,
 		"cache_metric_bytes_reused": cache_metric_bytes_reused
-	})
+	}
+	for operation in lifecycle {
+		if operation["outcome"] == "cancelled" { cancelled = true }
+	}
+	data["lifecycle"] := lifecycle
+	data["cancelled"] := cancelled
+	data["identity"] := identity
+	data["selection"] := selection
+	data["comparison_context"] := dict_get_or(identity, "context", {})
+	data["evidence_verified"] := evidence_verified
+	return make_result(true, "", finalize_trial(data, config, result["data"]["sha256"]))
+}
+
+func index_case_results(data) {
+	index := {}
+	for row in dict_get_or(data, "test_results", []) {
+		if type(row) == "dict" {
+			id := dict_get_or(row, "id", dict_get_or(row, "name", ""))
+			if type(id) != "string" || id == "" { return make_result(false, "Missing case id", {}) }
+			key := to_json([id, dict_get_or(row, "trial", 1)])
+			if has_key(index, key) == 1 { return make_result(false, "Duplicate case observation", {}) }
+			index[key] := row
+		}
+	}
+	return make_result(true, "", index)
 }
 
 export func compare_runs(results_a, results_b) {
-	a_data := dict_get_or(results_a, "data", results_a)
-	b_data := dict_get_or(results_b, "data", results_b)
-
-	a_passed := dict_get_or(a_data, "passed", 0)
-	a_failed := dict_get_or(a_data, "failed", 0)
-	a_total := dict_get_or(a_data, "total", 0)
-	a_name := normalize_string(dict_get_or(a_data, "suite_name", ""), "Run A")
-
-	b_passed := dict_get_or(b_data, "passed", 0)
-	b_failed := dict_get_or(b_data, "failed", 0)
-	b_total := dict_get_or(b_data, "total", 0)
-	b_name := normalize_string(dict_get_or(b_data, "suite_name", ""), "Run B")
-
-	regression := b_failed > a_failed
-	improvement := b_passed > a_passed
-
-	summary := ""
-	if regression && improvement {
-		summary = "Mixed: both improvements and regressions detected"
-	} else if regression {
-		summary = "REGRESSION: " + to_string(b_failed - a_failed) + " more failures"
-	} else if improvement {
-		summary = "IMPROVEMENT: " + to_string(b_passed - a_passed) + " more passes"
-	} else if a_passed == b_passed && a_failed == b_failed {
-		summary = "No change in results"
-	} else {
-		summary = "Results differ"
+	a := dict_get_or(results_a, "data", results_a)
+	b := dict_get_or(results_b, "data", results_b)
+	left_index := index_case_results(a)
+	right_index := index_case_results(b)
+	if left_index["ok"] == false || right_index["ok"] == false {
+		return make_result(false, "Cannot compare ambiguous case identities", {})
+	}
+	left := left_index["data"]
+	right := right_index["data"]
+	left_suite := dict_get_or(a, "suite_id", "")
+	right_suite := dict_get_or(b, "suite_id", "")
+	left_digest := dict_get_or(a, "definition_sha256", "")
+	right_digest := dict_get_or(b, "definition_sha256", "")
+	left_context := dict_get_or(a, "comparison_context", {})
+	right_context := dict_get_or(b, "comparison_context", {})
+	context_changed := to_json(left_context) != to_json(right_context)
+	selection_changed := to_json(dict_get_or(a, "selection", {})) != to_json(dict_get_or(b, "selection", {})) ||
+		dict_get_or(a, "active_policy_stage", "") != dict_get_or(b, "active_policy_stage", "")
+	trial_count_a := dict_get_or(dict_get_or(a, "trial_summary", {}), "planned", 1)
+	trial_count_b := dict_get_or(dict_get_or(b, "trial_summary", {}), "planned", 1)
+	left_subject := dict_get_or(dict_get_or(a, "identity", {}), "subject", {})
+	right_subject := dict_get_or(dict_get_or(b, "identity", {}), "subject", {})
+	left_subject_id := dict_get_or(left_subject, "id", "")
+	right_subject_id := dict_get_or(right_subject, "id", "")
+	eligibility := "strictly_comparable"
+	differences := []
+	if left_suite == "" || right_suite == "" || left_digest == "" || right_digest == "" {
+		eligibility = "legacy_unverified"
+	} else if left_suite != right_suite {
+		eligibility = "incompatible"
+		differences = push(differences, "suite_id")
+	} else if left_subject_id != "" && right_subject_id != "" && left_subject_id != right_subject_id {
+		eligibility = "incompatible"
+		differences = push(differences, "subject_id")
+	} else if left_digest != right_digest || context_changed || selection_changed || trial_count_a != trial_count_b || left_subject_id != right_subject_id {
+		eligibility = "partially_comparable"
+	} else if len(keys(left_context)) == 0 {
+		eligibility = "compatible"
+	}
+	if left_digest != right_digest { differences = push(differences, "suite_definition") }
+	if selection_changed { differences = push(differences, "selection_or_policy_stage") }
+	if trial_count_a != trial_count_b { differences = push(differences, "trial_count") }
+	if context_changed {
+		for field in ["environment_sha256", "runtime_sha256", "dataset_sha256", "oracle_sha256"] {
+			if dict_get_or(left_context, field, "") != dict_get_or(right_context, field, "") {
+				differences = push(differences, field)
+			}
+		}
+	}
+	if dict_get_or(left_subject, "sha256", "") != dict_get_or(right_subject, "sha256", "") ||
+		dict_get_or(left_subject, "git_commit", "") != dict_get_or(right_subject, "git_commit", "") {
+		differences = push(differences, "subject_revision")
 	}
 
-	return make_result(true, "", {
-		"run_a": {"name": a_name, "passed": a_passed, "failed": a_failed, "total": a_total},
-		"run_b": {"name": b_name, "passed": b_passed, "failed": b_failed, "total": b_total},
-		"regression": regression,
-		"improvement": improvement,
-		"summary": summary
-	})
+	changes := []
+	regression := false
+	improvement := false
+	for key in keys(left) {
+		before := left[key]
+		old_state := case_outcome(before)
+		new_state := ""
+		change := "removed"
+		if has_key(right, key) == 1 {
+			after := right[key]
+			new_state = case_outcome(after)
+			case_digest := dict_get_or(before, "definition_sha256", "")
+			if case_digest != dict_get_or(after, "definition_sha256", "") {
+				change = "changed_definition"
+			} else if old_state == new_state {
+				change = "unchanged"
+			} else {
+				change = "outcome_changed"
+				if eligibility == "strictly_comparable" || eligibility == "compatible" {
+					if old_state == "passed" && new_state == "failed" { regression = true }
+					if old_state == "failed" && new_state == "passed" { improvement = true }
+				}
+			}
+		}
+		entry := {"id": dict_get_or(before, "id", dict_get_or(before, "name", "")), "trial": dict_get_or(before, "trial", 1),
+			"before": old_state, "after": new_state, "change": change}
+		changes = push(changes, entry)
+	}
+	for key in keys(right) {
+		if has_key(left, key) == 0 {
+			after := right[key]
+			entry := {"id": dict_get_or(after, "id", dict_get_or(after, "name", "")), "trial": dict_get_or(after, "trial", 1),
+				"before": "", "after": case_outcome(after), "change": "added"}
+			changes = push(changes, entry)
+		}
+	}
+	summary := "Compare case outcomes for the stated eligibility"
+	if regression && improvement { summary = "Both case improvements and regressions detected" }
+	else if regression { summary = "REGRESSION: case outcome changed from passed to failed" }
+	else if improvement { summary = "IMPROVEMENT: case outcome changed from failed to passed" }
+
+	return make_result(true, "", {"eligibility": eligibility, "differences": differences,
+		"run_a": {"name": dict_get_or(a, "suite_name", ""), "passed": dict_get_or(a, "passed", 0), "failed": dict_get_or(a, "failed", 0), "total": dict_get_or(a, "total", 0)},
+		"run_b": {"name": dict_get_or(b, "suite_name", ""), "passed": dict_get_or(b, "passed", 0), "failed": dict_get_or(b, "failed", 0), "total": dict_get_or(b, "total", 0)},
+		"regression": regression, "improvement": improvement, "summary": summary, "cases": changes})
 }
 
 export func contract_version() {
@@ -1682,11 +1614,11 @@ export func describe_eval_core_module() {
 export func describe_module() {
     return {
         "module": "eval",
-        "description": "Evaluation framework for AI-native software",
+        "description": "Evaluation engine for observable behavior and verifiable evidence",
         "contract_version": contract_version(),
         "check_count": len(KNOWN_CHECKS()),
-        "commands": ["init", "run", "report", "compare", "list-checks", "snapshots", "version", "watch", "lint", "policy-explain", "diff", "export", "verify-manifest", "completion"],
-        "source_modules": ["common", "cli", "config", "checks", "eval_core", "report", "snapshot"],
+        "commands": ["init", "run", "report", "compare", "baseline", "verify-receipt", "list-checks", "snapshots", "version", "watch", "lint", "policy-explain", "diff", "export", "verify-manifest", "completion"],
+        "source_modules": ["common", "cli", "config", "checks", "eval_core", "outcome", "receipt", "report", "snapshot"],
         "report_formats": ["md", "html", "ndjson", "junit", "tap"]
     }
 }

@@ -28,21 +28,31 @@ from src.snapshot import list_snapshots, delete_snapshot
 from src.common import dict_get_or, normalize_string, normalize_int, make_result
 from src.cli import parse_cli_flags, print_help
 from src.control_contracts import load_subject_context, make_evidence_ref, build_evaluation_result
+from src.outcome import percent, case_outcome, exit_for, status_for, trials_result
+from src.receipt import make_receipt, verify_receipt, valid_digest
 
 func write_file_replace(path, content) {
-    backup_path := path + ".bak"
-    if path_exists(path) == true {
-        try {rename_file(path, backup_path)} except err {}
-    }
+    pending := path + ".pending-" + uuid_v4()
     try {
-        write_file(path, content)
+        write_file(pending, content)
+        rename_file(pending, path)
         return true
     } except err {
-        if path_exists(path) == false&&path_exists(backup_path) == true {
-            try {rename_file(backup_path, path)} except err {}
-        }
+        try { delete_file(pending) } except cleanup_error {}
         return false
     }
+}
+
+func hold_publication_lease(path) {
+    try { return file_lock(path, 0) } except err {
+        print(to_json(make_result(false, "Cannot acquire publication lease: " + path, {})))
+        exit(2)
+    }
+}
+
+func publish_directory_lease(path) {
+    try { create_dir(path) } except err {}
+    return hold_publication_lease(path + "/.eval-publish.lock")
 }
 
 func has_suffix(value, suffix) {
@@ -224,15 +234,8 @@ func make_summary_payload(results_data) {
     failed := dict_get_or(results_data, "failed", 0)
     skipped := dict_get_or(results_data, "skipped", 0)
     total := dict_get_or(results_data, "total", 0)
-    pass_rate := 0
-    if total > 0 {
-        pass_rate = (passed * 100) / total
-    }
-    status := "PASS"
-    if failed > 0 {
-        status = "FAIL"
-    }
-
+    pass_rate := percent(passed, total)
+    status := status_for(results_data)
     return {
         "suite_name": dict_get_or(results_data, "suite_name", ""),
         "suite_version": dict_get_or(results_data, "suite_version", ""),
@@ -243,7 +246,13 @@ func make_summary_payload(results_data) {
         "total": total,
         "duration_ms": dict_get_or(results_data, "duration_ms", 0),
         "pass_rate": pass_rate,
+        "executed_pass_rate": percent(passed, passed + failed),
         "status": status,
+        "gate": dict_get_or(results_data, "gate", {}),
+        "coverage": dict_get_or(results_data, "coverage", {}),
+        "outcomes": dict_get_or(results_data, "outcomes", {}),
+        "trial_summary": dict_get_or(results_data, "trial_summary", {}),
+        "exit_code": exit_for(results_data),
         "generated_at_ms": time()
     }
 }
@@ -425,17 +434,11 @@ func print_compact_summary(results) {
     skipped := dict_get_or(results_data, "skipped", 0)
     total := dict_get_or(results_data, "total", 0)
     duration_ms := dict_get_or(results_data, "duration_ms", 0)
-    pass_rate := 0
-    if total > 0 {
-        pass_rate = (passed * 100) / total
-    }
-    status := "PASS"
-    if failed > 0 {
-        status = "FAIL"
-    }
+    pass_rate := percent(passed, total)
+    status := status_for(results_data)
     summary_line := "Summary: " + status + " | suite=" + suite_name + " | passed=" + to_string(passed)
     summary_line = summary_line + " | failed=" + to_string(failed) + " | skipped=" + to_string(skipped) + " | total=" + to_string(total)
-    summary_line = summary_line + " | pass_rate=" + to_string(pass_rate) + "% | duration_ms=" + to_string(duration_ms)
+    summary_line = summary_line + " | pass_rate_planned=" + to_string(pass_rate) + "% | duration_ms=" + to_string(duration_ms)
     print(summary_line)
 }
 
@@ -484,6 +487,15 @@ func command_init(parsed) {
     try {create_dir(snap_dir); write_file(snap_dir + "/.gitkeep", "")} except err {}
 }
 
+func read_identity_option(flags) {
+    path := normalize_string(dict_get_or(flags, "identity", ""), "")
+    if path == "" { return make_result(true, "", {}) }
+    try {
+        if file_size(path) > 1048576 { return make_result(false, "Identity exceeds 1 MiB", {}) }
+        return make_result(true, "", parse_json(read_file(path)))
+    } except err { return make_result(false, "Cannot read identity JSON", {}) }
+}
+
 func command_run(parsed) {
     flags := parsed["flags"]
     positionals := parsed["positionals"]
@@ -512,11 +524,11 @@ func command_run(parsed) {
     if aux_artifact_retention_files < 0 {
         aux_artifact_retention_files = 25
     }
-    default_run_id := "eval-" + substring(sha256(config_path + "::" + to_string(run_started_ms)), 0, 24)
+    default_run_id := "eval-" + uuid_v4()
     subject_context_result := load_subject_context(dict_get_or(flags, "subject-context", ""), default_run_id)
     if subject_context_result["ok"] == false {
         print(to_json(subject_context_result))
-        exit(1)
+        exit(2)
     }
     subject_data := dict_get_or(subject_context_result, "data", {})
 
@@ -552,45 +564,59 @@ func command_run(parsed) {
     if summary_only_mode || is_json {
         quiet_mode = true
     }
-    repeat_str := normalize_string(dict_get_or(flags, "repeat", "1"), "1")
-    repeat_count := 1
-    if repeat_str == "2" {repeat_count = 2}
-    else if repeat_str == "3" {repeat_count = 3}
-    else if repeat_str == "5" {repeat_count = 5}
-    else if repeat_str == "10" {repeat_count = 10}
+    repeat_count := normalize_int(dict_get_or(flags, "repeat", "1"), 0)
+    if repeat_count < 1 || repeat_count > 10 {
+        print(to_json(make_result(false, "--repeat must be an integer from 1 to 10", {})))
+        exit(2)
+    }
+    identity_result := read_identity_option(flags)
+    if identity_result["ok"] == false {
+        print(to_json(identity_result))
+        exit(2)
+    }
     parallel_workers_val := normalize_int(dict_get_or(flags, "parallel-workers", dict_get_or(flags, "parallel_workers", 1)), 1)
     if parallel_workers_val < 1 {
         parallel_workers_val = 1
     }
 
-    only_failed_filter := ""
+    lease := 0
+    if dry_run_mode == false && config_load_result["ok"] == true {
+        lease = publish_directory_lease(output_dir)
+        acceptance := dict_get_or(loaded_config, "acceptance", {})
+        if dict_get_or(acceptance, "mode", "") == "strict" &&
+            (path_exists(output_dir + "/last_run.json") == true || path_exists(output_dir + "/eval-receipt.json") == true) &&
+            dict_get_or(flags, "dry_run", false) == false {
+            print(to_json(make_result(false, "Strict evaluation needs a fresh output directory", {})))
+            exit(2)
+        }
+    }
+
+    only_failed_names := []
     if only_failed == true {
         failures_path := output_dir + "/last_failures.json"
         if path_exists(failures_path) == true {
             try {
                 raw := read_file(failures_path)
                 failed_arr := parse_json(raw)
-                if type(failed_arr) == "array"&&len(failed_arr) > 0 {
-                    only_failed_filter = ""
-                    fidx := 0
-                    while fidx < len(failed_arr) {
-                        if fidx > 0 {only_failed_filter = only_failed_filter + ","}
-                        only_failed_filter = only_failed_filter + failed_arr[fidx]
-                        fidx := fidx + 1
+                if type(failed_arr) == "array" {
+                    for name in failed_arr {
+                        if type(name) == "string" { only_failed_names = push(only_failed_names, name) }
                     }
                 }
             } except err {}
         }
     }
 
-    results := run_suite(config_path, {
+    run_options := {
         "update_snapshots": should_update,
         "filter": filter_val,
         "exclude": exclude_val,
         "tags": tags_val,
         "skip_tags": skip_tags_val,
         "policy_stage": policy_stage_val,
-        "only_failed_filter": only_failed_filter,
+        "only_failed_names": only_failed_names,
+        "only_failed_requested": only_failed,
+        "identity": identity_result["data"],
         "quiet": quiet_mode,
         "verbose": verbose_mode,
         "dry_run": dry_run_mode,
@@ -599,48 +625,27 @@ func command_run(parsed) {
         "output_dir_override": output_dir,
         "snapshot_dir_override": snapshot_dir,
         "parallel_workers": parallel_workers_val
-    })
-
-    if repeat_count > 1 {
-        all_runs := []
-        all_runs := push(all_runs, results)
-        ri := 1
-        while ri < repeat_count {
-            next_run := run_suite(config_path, {
-                "update_snapshots": should_update,
-                "filter": filter_val,
-                "exclude": exclude_val,
-                "tags": tags_val,
-                "skip_tags": skip_tags_val,
-                "policy_stage": policy_stage_val,
-                "only_failed_filter": only_failed_filter,
-                "quiet": quiet_mode,
-                "verbose": false,
-                "dry_run": false,
-                "seed": normalize_string(dict_get_or(flags, "seed", ""), ""),
-                "output_dir_override": output_dir,
-                "snapshot_dir_override": snapshot_dir,
-                "parallel_workers": parallel_workers_val
-            })
-            all_runs := push(all_runs, next_run)
-            ri := ri + 1
-        }
-        results = all_runs[0]
     }
-
-    if results["ok"] == false {
-        print(to_json(make_result(false, dict_get_or(results, "error", "Run failed"), {})))
-        exit(1)
-    }
-
-    if is_json {
-        print(to_json(results))
-    } else {
-        if summary_only_mode {
-            print_compact_summary(results)
-        } else {
-            print_report(results, dict_get_or(flags, "format", "md"))
+    all_runs := []
+    if dry_run_mode { repeat_count = 1 }
+    while len(all_runs) < repeat_count {
+        trial := run_suite(config_path, run_options)
+        if len(all_runs) == 0 && trial["ok"] == false {
+            print(to_json(trial))
+            exit(2)
         }
+        all_runs = push(all_runs, trial)
+        if dict_get_or(trial["data"], "cancelled", false) == true { break }
+    }
+    results := trials_result(all_runs, repeat_count)
+    if dry_run_mode == false && dict_get_or(config_load_result["data"], "sha256", "") !=
+        dict_get_or(results["data"], "definition_sha256", "") {
+        print(to_json(make_result(false, "Suite changed between planning and execution", {})))
+        exit(2)
+    }
+    if dry_run_mode {
+        if is_json { print(to_json(results)) }
+        return
     }
 
     try {
@@ -650,7 +655,7 @@ func command_run(parsed) {
     save_result := save_report(results, output_dir, "eval-report", dict_get_or(flags, "format", "md"))
     if save_result["ok"] == false {
         print(to_json(make_result(false, dict_get_or(save_result, "error", "Failed to save report"), {})))
-        exit(1)
+        exit(2)
     }
     save_data := dict_get_or(save_result, "data", {})
 
@@ -660,15 +665,24 @@ func command_run(parsed) {
         artifact_entries = push(artifact_entries, make_artifact_entry("report", report_path))
     }
 
+    stamped_result := results["data"]
+    stamped_result["run_id"] := subject_data["subject"]["run_id"]
+    results["data"] = stamped_result
     last_run_json := to_json(results)
+    if len(last_run_json) > 8388608 {
+        print(to_json(make_result(false, "Evaluation result exceeds the 8 MiB receipt limit", {})))
+        exit(2)
+    }
     last_run_path := output_dir + "/last_run.json"
     if write_file_replace(last_run_path, last_run_json) == false {
         print(to_json(make_result(false, "Failed to write run artifact: " + last_run_path, {})))
-        exit(1)
+        exit(2)
     }
     artifact_entries = push(artifact_entries, make_artifact_entry("last_run", last_run_path))
 
     results_data := dict_get_or(results, "data", results)
+    receipt_path := output_dir + "/eval-receipt.json"
+    receipt := make_receipt(results_data, subject_data["subject"]["run_id"], last_run_json)
 
     history_entry := {
         "suite_name": dict_get_or(results_data, "suite_name", ""),
@@ -676,7 +690,12 @@ func command_run(parsed) {
         "failed": dict_get_or(results_data, "failed", 0),
         "skipped": dict_get_or(results_data, "skipped", 0),
         "total": dict_get_or(results_data, "total", 0),
-        "duration_ms": dict_get_or(results_data, "duration_ms", 0)
+        "duration_ms": dict_get_or(results_data, "duration_ms", 0),
+        "gate": dict_get_or(results_data, "gate", {}),
+        "coverage": dict_get_or(results_data, "coverage", {}),
+        "run_id": subject_data["subject"]["run_id"],
+        "started_at_ms": run_started_ms,
+        "definition_sha256": dict_get_or(results_data, "definition_sha256", "")
     }
     history := []
     history_path := output_dir + "/history.json"
@@ -691,17 +710,13 @@ func command_run(parsed) {
     history = trim_history_entries(history, history_retention_runs)
     if write_file_replace(history_path, to_json(history)) == false {
         print(to_json(make_result(false, "Failed to write history artifact: " + history_path, {})))
-        exit(1)
+        exit(2)
     }
     artifact_entries = push(artifact_entries, make_artifact_entry("history", history_path))
 
-    pass_rate := 0
-    if dict_get_or(results_data, "total", 0) > 0 {
-        pass_rate = (dict_get_or(results_data, "passed", 0) * 100) / dict_get_or(results_data, "total", 1)
-    }
-    badge_color := "red"
-    if dict_get_or(results_data, "failed", 1) == 0 {badge_color = "green"}
-    else if pass_rate >= 75 {badge_color = "yellow"}
+    badge_color := "yellow"
+    if exit_for(results_data) == 0 {badge_color = "green"}
+    else if exit_for(results_data) == 1 {badge_color = "red"}
     badge := {
         "schemaVersion": 1,
         "label": "evals",
@@ -711,7 +726,7 @@ func command_run(parsed) {
     badge_path := output_dir + "/badge.json"
     if write_file_replace(badge_path, to_json(badge)) == false {
         print(to_json(make_result(false, "Failed to write badge artifact: " + badge_path, {})))
-        exit(1)
+        exit(2)
     }
     artifact_entries = push(artifact_entries, make_artifact_entry("badge", badge_path))
 
@@ -722,7 +737,7 @@ func command_run(parsed) {
         while fi < len(test_results_arr) {
             tr := test_results_arr[fi]
             if type(tr) == "dict" {
-                if dict_get_or(tr, "passed", false) == false {
+                if case_outcome(tr) == "failed" {
                     failed_names := push(failed_names, dict_get_or(tr, "name", ""))
                 }
             }
@@ -732,7 +747,7 @@ func command_run(parsed) {
     failures_path := output_dir + "/last_failures.json"
     if write_file_replace(failures_path, to_json(failed_names)) == false {
         print(to_json(make_result(false, "Failed to write failures artifact: " + failures_path, {})))
-        exit(1)
+        exit(2)
     }
     artifact_entries = push(artifact_entries, make_artifact_entry("last_failures", failures_path))
 
@@ -740,14 +755,14 @@ func command_run(parsed) {
     summary_payload := make_summary_payload(results_data)
     if write_file_replace(summary_path, to_json(summary_payload)) == false {
         print(to_json(make_result(false, "Failed to write summary artifact: " + summary_path, {})))
-        exit(1)
+        exit(2)
     }
     artifact_entries = push(artifact_entries, make_artifact_entry("summary", summary_path))
 
     evaluation_result_write := write_evaluation_result_artifact(output_dir, results_data, config_path, subject_data, run_started_ms, time(), report_path, last_run_path, summary_path, dict_get_or(flags, "format", "md"))
     if evaluation_result_write["ok"] == false {
         print(to_json(evaluation_result_write))
-        exit(1)
+        exit(2)
     }
     evaluation_result_path := dict_get_or(dict_get_or(evaluation_result_write, "data", {}), "path", "")
     artifact_entries = push(artifact_entries, make_artifact_entry("evaluation_result", evaluation_result_path))
@@ -755,8 +770,15 @@ func command_run(parsed) {
     summary_channel_path := resolve_summary_channel_path(flags, output_dir)
     manifest_path_target := output_dir + "/artifact-manifest.json"
     summary_channel_payload := {
-        "ok": dict_get_or(results_data, "failed", 0) == 0,
+        "ok": (exit_for(results_data) == 0),
         "command": "run",
+        "gate": summary_payload["gate"],
+        "coverage": summary_payload["coverage"],
+        "outcomes": summary_payload["outcomes"],
+        "trial_summary": summary_payload["trial_summary"],
+        "exit_code": summary_payload["exit_code"],
+        "pass_rate": summary_payload["pass_rate"],
+        "executed_pass_rate": summary_payload["executed_pass_rate"],
         "status": dict_get_or(summary_payload, "status", ""),
         "suite_name": dict_get_or(results_data, "suite_name", ""),
         "active_policy_stage": dict_get_or(results_data, "active_policy_stage", ""),
@@ -770,27 +792,35 @@ func command_run(parsed) {
         "last_run_path": last_run_path,
         "summary_path": summary_path,
         "evaluation_result_path": evaluation_result_path,
+        "receipt_path": receipt_path,
         "manifest_path": manifest_path_target,
         "generated_at_ms": time()
     }
     summary_channel_result := write_summary_channel(summary_channel_path, summary_channel_payload)
     if summary_channel_result["ok"] == false {
         print(to_json(summary_channel_result))
-        exit(1)
+        exit(2)
     }
     artifact_entries = push(artifact_entries, make_artifact_entry("cli_summary_channel", summary_channel_path))
 
     manifest_result := write_artifact_manifest(output_dir, results_data, "run", artifact_entries, manifest_checksums_enabled)
     if manifest_result["ok"] == false {
         print(to_json(manifest_result))
-        exit(1)
+        exit(2)
     }
 
     prune_aux_backup_artifacts(output_dir, aux_artifact_retention_files)
 
-    if dict_get_or(results_data, "failed", 0) > 0 {
-        exit(1)
+    if write_file_replace(receipt_path, to_json(receipt)) == false {
+        print(to_json(make_result(false, "Failed to publish evaluation receipt", {})))
+        exit(2)
     }
+    if is_json { print(to_json(results)) }
+    else if summary_only_mode { print_compact_summary(results) }
+    else { print_report(results, dict_get_or(flags, "format", "md")) }
+    file_unlock(lease)
+    code := exit_for(results_data)
+    if code != 0 { exit(code) }
 }
 
 func command_report(parsed) {
@@ -854,6 +884,7 @@ func command_report(parsed) {
         return
     }
 
+    lease := publish_directory_lease(output_dir)
     rerun_flag := dict_get_or(flags, "rerun", false)
     should_rerun := false
     if rerun_flag == true {
@@ -878,12 +909,16 @@ func command_report(parsed) {
     }
 
     if loaded_from_cache == false {
-        results = run_suite(config_path, {
+        identity_result := read_identity_option(flags)
+        if identity_result["ok"] == false { print(to_json(identity_result)); exit(2) }
+        observed := run_suite(config_path, {
+            "identity": identity_result["data"],
             "quiet": bool_flag(dict_get_or(flags, "json", false), false),
             "policy_stage": normalize_string(dict_get_or(flags, "policy-stage", ""), ""),
             "output_dir_override": output_dir,
             "snapshot_dir_override": snapshot_dir
         })
+        results = trials_result([observed], 1)
     }
 
     if results["ok"] == false {
@@ -950,6 +985,9 @@ func command_report(parsed) {
     summary_channel_payload := {
         "ok": true,
         "command": "report",
+        "exit_code": summary_payload["exit_code"],
+        "gate": summary_payload["gate"],
+        "coverage": summary_payload["coverage"],
         "status": dict_get_or(summary_payload, "status", ""),
         "suite_name": dict_get_or(results_data, "suite_name", ""),
         "active_policy_stage": dict_get_or(results_data, "active_policy_stage", ""),
@@ -983,6 +1021,7 @@ func command_report(parsed) {
     }
 
     prune_aux_backup_artifacts(output_dir, aux_artifact_retention_files)
+    file_unlock(lease)
 
     json_output := dict_get_or(flags, "json_output", false)
     json_output_flag := dict_get_or(flags, "json", false)
@@ -1020,47 +1059,104 @@ func command_report(parsed) {
     }
 }
 
-func command_compare(parsed) {
-    positionals := parsed["positionals"]
-
-    if len(positionals) < 3 {
-        print_usage_error("compare requires two result JSON files", "eval compare <results-a.json> <results-b.json>")
-        exit(1)
-    }
-
-    path_a := positionals[1]
-    path_b := positionals[2]
-
-    if path_exists(path_a) == false {
-        payload := {
-            "ok": false,
-            "error": "Results file A not found: " + path_a
+func read_comparison_input(path) {
+    try {
+        if file_size(path) > 67108864 { return make_result(false, "Comparison input exceeds 64 MiB", {}) }
+        raw := read_file(path)
+        value := parse_json(raw)
+        if type(value) != "dict" { return make_result(false, "Expected a result object", {}) }
+        result := value
+        if dict_get_or(value, "schema", "") == "kujo.eval-baseline/v1" {
+            if sha256(to_json(value["result"])) != value["result_sha256"] {
+                return make_result(false, "Baseline result digest mismatch", {})
+            }
+            result = value["result"]
         }
-        print(to_json(payload))
-        exit(1)
-    }
-
-    if path_exists(path_b) == false {
-        payload := {
-            "ok": false,
-            "error": "Results file B not found: " + path_b
-        }
-        print(to_json(payload))
-        exit(1)
-    }
-
-    raw_a := read_file(path_a)
-    raw_b := read_file(path_b)
-
-    results_a := parse_json(raw_a)
-    results_b := parse_json(raw_b)
-
-    comparison := compare_runs(results_a, results_b)
-    print(to_json(comparison))
+        if dict_get_or(result, "ok", true) == false { return make_result(false, "Input is an execution error", {}) }
+        return make_result(true, "", {"result": result, "sha256": sha256(raw)})
+    } except err { return make_result(false, "Cannot read comparison input: " + path, {}) }
 }
 
-func command_list_checks() {
+func command_compare(parsed) {
+    args_list := parsed["positionals"]
+    if len(args_list) != 3 {
+        print_usage_error("compare requires two result JSON files", "eval compare <results-a.json> <results-b.json>")
+        exit(2)
+    }
+    left := read_comparison_input(args_list[1])
+    right := read_comparison_input(args_list[2])
+    if left["ok"] == false { print(to_json(left)); exit(2) }
+    if right["ok"] == false { print(to_json(right)); exit(2) }
+    comparison := compare_runs(left["data"]["result"], right["data"]["result"])
+    print(to_json(comparison))
+    if comparison["ok"] == false { exit(2) }
+}
+
+func command_baseline(parsed) {
+    positions := parsed["positionals"]
+    if len(positions) != 3 {
+        print_usage_error("baseline requires a saved result and destination", "eval baseline <last_run.json> <baseline.json>")
+        exit(2)
+    }
+    input := read_comparison_input(positions[1])
+    if input["ok"] == false { print(to_json(input)); exit(2) }
+    result := input["data"]["result"]
+    data := dict_get_or(result, "data", result)
+    if valid_digest(dict_get_or(data, "definition_sha256", "")) == false {
+        print(to_json(make_result(false, "Baseline requires a result with a captured definition digest", {})))
+        exit(2)
+    }
+    path := positions[2]
+    lease := hold_publication_lease(path + ".lock")
+    previous := normalize_string(dict_get_or(parsed["flags"], "previous-sha256", ""), "")
+    prior := null
+    if path_exists(path) == true {
+        found := read_comparison_input(path)
+        if found["ok"] == false || previous == "" || found["data"]["sha256"] != previous {
+            print(to_json(make_result(false, "Baseline exists; supply its exact --previous-sha256 to replace it", {})))
+            exit(2)
+        }
+        archive := path + "." + previous
+        if path_exists(archive) == false && write_file_replace(archive, read_file(path)) == false {
+            print(to_json(make_result(false, "Cannot archive prior baseline", {})))
+            exit(2)
+        }
+        prior = previous
+    } else if previous != "" {
+        print(to_json(make_result(false, "Expected prior baseline is missing", {})))
+        exit(2)
+    }
+    record := {"schema": "kujo.eval-baseline/v1", "recorded_at_ms": time(), "previous_sha256": prior,
+        "result_sha256": sha256(to_json(result)), "result": result}
+    encoded := to_json(record)
+    if write_file_replace(path, encoded) == false { print(to_json(make_result(false, "Cannot publish baseline", {}))); exit(2) }
+    file_unlock(lease)
+    print(to_json(make_result(true, "", {"path": path, "sha256": sha256(encoded), "previous_sha256": prior})))
+}
+
+func command_verify_receipt(parsed) {
+    positions := parsed["positionals"]
+    if len(positions) != 2 {
+        print_usage_error("verify-receipt requires a receipt JSON file", "eval verify-receipt <eval-receipt.json> [--sha256 <digest>]")
+        exit(2)
+    }
+    result := {}
+    try {
+        result = verify_receipt(positions[1], dict_get_or(parsed["flags"], "sha256", ""))
+    } except err {
+        result = make_result(false, "Receipt or referenced result is malformed", {})
+    }
+    print(to_json(result))
+    if result["ok"] == false { exit(2) }
+}
+
+func command_list_checks(parsed) {
     checks := KNOWN_CHECKS()
+    if dict_get_or(parsed["flags"], "json", false) == true {
+        print(to_json({"version": contract_version(), "checks": checks, "policy_modes": ["standard", "strict"],
+            "receipt_schema": "kujo.eval-receipt/v1", "run_exit_codes": {"pass": 0, "fail": 1, "inconclusive": 2}}))
+        return
+    }
     print_lines(["Available check types:", ""])
     print_bullet_items(checks)
     print("")
@@ -1162,7 +1258,7 @@ func command_completion(parsed) {
     flags := parsed["flags"]
     shell := normalize_string(dict_get_or(flags, "shell", ""), "bash")
 
-    cmds := "init run report compare list-checks snapshots version watch lint policy-explain diff export verify-manifest"
+    cmds := "init run report compare baseline verify-receipt list-checks snapshots version watch lint policy-explain diff export verify-manifest"
 
     if shell == "bash" {
         print_lines([
@@ -1419,8 +1515,14 @@ if subcommand == "init" {
 } else if subcommand == "compare" {
     command_compare(parsed)
     exit(0)
+} else if subcommand == "baseline" {
+    command_baseline(parsed)
+    exit(0)
+} else if subcommand == "verify-receipt" {
+    command_verify_receipt(parsed)
+    exit(0)
 } else if subcommand == "list-checks" {
-    command_list_checks()
+    command_list_checks(parsed)
     exit(0)
 } else if subcommand == "snapshots" {
     command_snapshots(parsed)

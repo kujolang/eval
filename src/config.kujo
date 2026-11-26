@@ -374,7 +374,9 @@ export func KNOWN_CHECKS() {
 		"command_timing_less_than",
 		"file_line_count",
 		"directory_contains",
-		"two_files_equal"
+		"two_files_equal",
+		"file_sha256",
+		"external_result"
 	]
 }
 
@@ -681,6 +683,13 @@ export func lint_config_file(config_path) {
 	}
 
 	if len(diagnostics) == 0 {
+		admission := validate_config(cfg)
+		if admission["ok"] == false {
+			diagnostics = append_lint_diagnostic(diagnostics, "CFG_ADMISSION", "$", admission["error"], "Correct the reported suite field.")
+		}
+	}
+
+	if len(diagnostics) == 0 {
 		validated := validate_config(cfg)
 		if validated["ok"] == false {
 			diagnostics = append_lint_diagnostic(diagnostics, "CFG_VALIDATION_FAILED", "$", dict_get_or(validated, "error", "Validation failed"), "Fix the reported field and rerun `kujo run main.kujo lint`.")
@@ -722,10 +731,7 @@ export func load_config(config_path) {
 
 	cfg := {}
 	try { cfg = parse_json(raw) } except err {
-		context := ""
-		if len(raw) > 80 { context = raw[0] + raw[1] + raw[2] + "..." + raw[len(raw)-3] + raw[len(raw)-2] + raw[len(raw)-1] }
-		else { context = raw }
-		return make_result(false, "Invalid JSON in config file: " + path + ". Context: " + context, {"path": path})
+		return make_result(false, "Invalid JSON in config file: " + path, {"path": path})
 	}
 
 	if type(cfg) != "dict" { return make_result(false, "Config must be a JSON object", {"path": path}) }
@@ -735,7 +741,7 @@ export func load_config(config_path) {
 
 	validated_config := dict_get_or(validation, "data", {})
 	final_config := dict_get_or(validated_config, "config", {})
-	return make_result(true, "", {"config": final_config, "path": path})
+	return make_result(true, "", {"config": final_config, "path": path, "sha256": sha256(raw)})
 }
 
 export func validate_config(cfg) {
@@ -750,7 +756,32 @@ export func validate_config(cfg) {
 
 	if len(tests) > MAX_TESTS { return make_result(false, "Config exceeds maximum test count of " + to_string(MAX_TESTS), {}) }
 
+	acceptance := dict_get_or(normalized, "acceptance", {})
+	if type(acceptance) != "dict" { return make_result(false, "acceptance must be an object", {}) }
+	mode := dict_get_or(acceptance, "mode", "standard")
+	if mode != "standard" && mode != "strict" {
+		return make_result(false, "acceptance.mode must be standard or strict", {})
+	}
+	minimum := dict_get_or(acceptance, "minimum_execution_percent", 0)
+	if type(minimum) != "int" || minimum < 0 || minimum > 100 {
+		return make_result(false, "acceptance.minimum_execution_percent must be an integer from 0 to 100", {})
+	}
+	minimum_trials := dict_get_or(acceptance, "minimum_trials", 1)
+	if type(minimum_trials) != "int" || minimum_trials < 1 || minimum_trials > 10 {
+		return make_result(false, "acceptance.minimum_trials must be an integer from 1 to 10", {})
+	}
+	recover := dict_get_or(acceptance, "allow_retry_recovery", false)
+	if type(recover) != "bool" { return make_result(false, "acceptance.allow_retry_recovery must be boolean", {}) }
+	required_groups := dict_get_or(acceptance, "required_groups", [])
+	if type(required_groups) != "array" || len(required_groups) > MAX_TESTS {
+		return make_result(false, "acceptance.required_groups must be a bounded array", {})
+	}
+	for group in required_groups {
+		if type(group) != "string" || trim(group) == "" { return make_result(false, "Invalid required group", {}) }
+	}
 	validated_tests := []
+	ids := {}
+	names := {}
 	known := KNOWN_CHECKS()
 	i := 0
 	while i < len(tests) {
@@ -773,7 +804,39 @@ export func validate_config(cfg) {
 
 		if check_valid == false { return make_result(false, "Test '" + test_name + "' has unknown check type: " + check_type, {}) }
 
+		id := dict_get_or(tdef, "id", test_name)
+		if type(id) != "string" || trim(id) == "" || len(id) > MAX_STRING_LENGTH {
+			return make_result(false, "Invalid case id for " + test_name, {})
+		}
+		if has_key(ids, id) == 1 || has_key(names, test_name) == 1 {
+			return make_result(false, "Duplicate case id or name: " + id, {})
+		}
+		ids[id] := true
+		names[test_name] := true
+		requirement := dict_get_or(tdef, "requirement", "mandatory")
+		if requirement != "mandatory" && requirement != "optional" && requirement != "informational" {
+			return make_result(false, "Invalid requirement level for " + test_name, {})
+		}
+		requirements := dict_get_or(tdef, "requirements", [])
+		if type(requirements) != "array" { return make_result(false, "requirements must be an array", {}) }
+		for reference in requirements {
+			if type(reference) != "string" || trim(reference) == "" {
+				return make_result(false, "requirements must contain non-empty references", {})
+			}
+		}
+		retries := normalize_int(dict_get_or(tdef, "retry", 0), 0)
+		if retries < 0 || retries > 10 { return make_result(false, "retry must be between 0 and 10", {}) }
+		groups := dict_get_or(tdef, "groups", [])
+		if type(groups) != "array" { return make_result(false, "groups must be an array", {}) }
+		for group in groups {
+			if type(group) != "string" || trim(group) == "" { return make_result(false, "Invalid case group", {}) }
+		}
 		vt_entry := {
+			"id": id,
+			"groups": groups,
+			"skip_reason": normalize_string(dict_get_or(tdef, "skip_reason", ""), "Case explicitly skipped"),
+			"requirement": requirement,
+			"requirements": requirements,
 			"name": test_name,
 			"description": normalize_string(dict_get_or(tdef, "description", ""), ""),
 			"check": check_type,
@@ -782,7 +845,7 @@ export func validate_config(cfg) {
 			"tags": normalize_array(dict_get_or(tdef, "tags", [])),
 			"depends_on": normalize_array(dict_get_or(tdef, "depends_on", [])),
 			"timeout_seconds": normalize_int(dict_get_or(tdef, "timeout_seconds", 0), 0),
-			"retry": normalize_int(dict_get_or(tdef, "retry", 0), 0)
+			"retry": retries
 		}
 		validated_tests := push(validated_tests, vt_entry)
 
@@ -899,7 +962,13 @@ export func validate_config(cfg) {
 	user_policy_stage_overlays := normalize_policy_stage_overlays(dict_get_or(normalized, "policy_stage_overlays", {}))
 	policy_stage_overlays := merge_policy_stage_overlays(default_policy_stage_overlays, user_policy_stage_overlays)
 
+	suite_id := dict_get_or(normalized, "id", name)
+	if type(suite_id) != "string" || trim(suite_id) == "" {
+		return make_result(false, "Suite id must be a non-empty string", {})
+	}
 	config := {
+		"id": suite_id,
+		"acceptance": {"mode": mode, "minimum_execution_percent": minimum, "minimum_trials": minimum_trials, "allow_retry_recovery": recover, "required_groups": required_groups},
 		"name": name,
 		"description": normalize_string(dict_get_or(normalized, "description", ""), ""),
 		"version": normalize_string(dict_get_or(normalized, "version", ""), "0.0.0"),

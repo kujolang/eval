@@ -26,6 +26,7 @@
       }
     },
     "verdict": {"enum": ["pass", "fail", "warn", "indeterminate"]},
+    "evaluation_status": {"enum": ["completed", "blocked", "error"]},
     "severity": {"enum": ["info", "warning", "error", "critical"]},
     "checks": {
       "type": "object",

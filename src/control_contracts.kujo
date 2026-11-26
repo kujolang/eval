@@ -1,6 +1,7 @@
 # Producer-neutral workflow-control result helpers for Eval.
 
 from src.common import dict_get_or, normalize_string, make_result
+from src.outcome import verdict_for
 
 func iso_at_ms(timestamp_ms) {
     seconds := timestamp_ms / 1000
@@ -88,19 +89,23 @@ export func make_evidence_ref(id, kind, path, media_type, subject, created_at) {
 
 export func build_evaluation_result(results_data, config_path, subject_data, started_ms, finished_ms, evidence_refs) {
     failed := dict_get_or(results_data, "failed", 0)
-    verdict := "pass"
+    verdict := verdict_for(results_data)
     severity := "info"
-    if failed > 0 {
-        verdict = "fail"
+    if verdict == "fail" {severity = "error"}
+    execution_status := "completed"
+    if verdict == "inconclusive" {
+        verdict = "indeterminate"
         severity = "error"
+        execution_status = "blocked"
+        if dict_get_or(results_data, "execution_errors", 0) > 0 {execution_status = "error"}
     }
-
-    config_sha256 := ""
-    try {
-        config_sha256 = sha256(read_file(config_path))
-    } except err {
-        config_sha256 = sha256(config_path)
+    config_sha256 := dict_get_or(results_data, "definition_sha256", "")
+    if config_sha256 == "" && path_exists(config_path) == true {
+        try { config_sha256 = sha256(read_file(config_path)) } except err { config_sha256 = "" }
     }
+    evaluator := {"name": "eval", "version": "2.0.0"}
+    if config_sha256 != "" { evaluator["configuration_sha256"] := config_sha256 }
+    gate_failures := dict_get_or(results_data, "gate_failures", failed)
 
     subject := dict_get_or(subject_data, "subject", {})
     run_id := normalize_string(dict_get_or(subject, "run_id", ""), "")
@@ -121,18 +126,15 @@ export func build_evaluation_result(results_data, config_path, subject_data, sta
     return {
         "schema": "kujo.evaluation-result/v1",
         "result_id": result_id,
-        "evaluator": {
-            "name": "eval",
-            "version": "2.0.0",
-            "configuration_sha256": config_sha256
-        },
+        "evaluator": evaluator,
         "subject": subject,
         "verdict": verdict,
+        "evaluation_status": execution_status,
         "severity": severity,
         "checks": {
             "passed": dict_get_or(results_data, "passed", 0),
-            "failed": failed,
-            "warned": 0,
+            "failed": gate_failures,
+            "warned": failed - gate_failures,
             "skipped": dict_get_or(results_data, "skipped", 0)
         },
         "started_at": iso_at_ms(started_ms),

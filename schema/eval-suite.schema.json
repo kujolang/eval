@@ -10,6 +10,18 @@
       "type": "string",
       "description": "Suite name, used in report titles."
     },
+    "id": { "type": "string", "minLength": 1 },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["standard", "strict"] },
+        "required_groups": { "type": "array", "items": { "type": "string", "minLength": 1 }, "maxItems": 1000 },
+        "minimum_trials": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "minimum_execution_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "allow_retry_recovery": { "type": "boolean" }
+      }
+    },
     "description": {
       "type": "string",
       "description": "Human-readable suite description."
@@ -166,6 +178,11 @@
         "type": "object",
         "required": ["name", "check", "params"],
         "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "requirement": { "enum": ["mandatory", "optional", "informational"] },
+          "groups": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "requirements": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "skip_reason": { "type": "string" },
           "name": {
             "type": "string",
             "maxLength": 10000,
@@ -181,7 +198,7 @@
               "command_succeeds", "command_fails", "exit_code_equals",
               "file_exists", "file_does_not_exist", "file_contains", "file_does_not_contain",
               "file_matches_glob", "file_matches_regex", "file_size_greater_than", "file_size_less_than",
-              "file_line_count", "two_files_equal",
+              "file_line_count", "two_files_equal", "file_sha256", "external_result",
               "output_contains", "output_does_not_contain", "output_matches_glob",
               "json_matches_shape", "json_value_equals", "stdout_json_matches_shape",
               "command_stdout_json_path_equals",

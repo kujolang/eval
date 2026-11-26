@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kujolang.ai/schemas/eval/external-evaluator/v1.json",
+  "title": "Kujo Eval external evaluator result",
+  "type": "object",
+  "required": ["schema", "evaluator", "input_sha256", "verdict"],
+  "properties": {
+    "schema": {"const": "kujo.external-evaluator/v1"},
+    "evaluator": {
+      "type": "object",
+      "required": ["id", "version", "kind"],
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "version": {"$ref": "#/$defs/identifier"},
+        "kind": {"enum": ["deterministic", "model", "human"]},
+        "rubric_sha256": {"$ref": "#/$defs/digest"},
+        "provider": {"$ref": "#/$defs/identifier"},
+        "model": {"$ref": "#/$defs/identifier"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"enum": ["model", "human"]}}},
+          "then": {"required": ["rubric_sha256"]}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "model"}}},
+          "then": {"required": ["provider", "model"]}
+        }
+      ]
+    },
+    "input_sha256": {"$ref": "#/$defs/digest"},
+    "verdict": {"enum": ["pass", "fail", "inconclusive"]},
+    "observations": {
+      "type": "object",
+      "properties": {
+        "wall_ms": {"$ref": "#/$defs/measurement"},
+        "cpu_ms": {"$ref": "#/$defs/measurement"},
+        "peak_memory_bytes": {"$ref": "#/$defs/measurement"},
+        "input_tokens": {"$ref": "#/$defs/measurement"},
+        "output_tokens": {"$ref": "#/$defs/measurement"},
+        "cost_usd_micros": {"$ref": "#/$defs/measurement"}
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z0-9._:/+@-]{1,128}$"},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "measurement": {"type": ["integer", "null"], "minimum": 0}
+  }
+}

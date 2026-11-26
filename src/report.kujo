@@ -4,6 +4,7 @@
 # including pass/fail counts, per-test details, and timing info.
 
 from src.common import dict_get_or, normalize_string, contains_text, make_result
+from src.outcome import case_outcome, percent, status_for, exit_for
 
 func pad_right(s, width) {
 	result := s
@@ -15,11 +16,15 @@ func pad_right(s, width) {
 	return result
 }
 
-func status_icon(passed) {
-	if passed {
-		return "✅"
-	}
-	return "❌"
+func render_rate(rate) {
+	if rate == null { return "n/a" }
+	return to_string(rate) + "%"
+}
+
+func display_status(results, passed, total) {
+	status := status_for(results)
+	if status == "PASS" && passed == total && total > 0 { return "PASS (ALL PASSED)" }
+	return status
 }
 
 export func generate_markdown_report(results) {
@@ -29,7 +34,7 @@ export func generate_markdown_report(results) {
 	passed_count := dict_get_or(results, "passed", 0)
 	failed_count := dict_get_or(results, "failed", 0)
 	skipped_count := dict_get_or(results, "skipped", 0)
-	total_count := passed_count + failed_count + skipped_count
+	total_count := dict_get_or(results, "total", passed_count + failed_count + skipped_count)
 	duration_ms := dict_get_or(results, "duration_ms", 0)
 	test_results_raw := dict_get_or(results, "test_results", [])
 	timestamp := normalize_string(dict_get_or(results, "timestamp", ""), "")
@@ -102,19 +107,21 @@ export func generate_markdown_report(results) {
 		report = report + "| Timestamp | " + timestamp + " |\n"
 	}
 
-	pass_rate := 0.0
-	if total_count > 0 {
-		pass_rate = (passed_count / total_count) * 100.0
+	report = report + "| Pass Rate (planned) | " + render_rate(percent(passed_count, total_count)) + " |\n"
+	report = report + "| Pass Rate (executed assertions) | " + render_rate(percent(passed_count, passed_count + failed_count)) + " |\n"
+	report = report + "| Executed assertions | " + to_string(passed_count + failed_count) + " |\n"
+	report = report + "| Execution errors | " + to_string(dict_get_or(results, "execution_errors", 0)) + " |\n\n"
+	report = report + "### Result: " + display_status(results, passed_count, total_count) + "\n\n"
+	gate := dict_get_or(results, "gate", {})
+	if len(keys(gate)) > 0 {
+		report = report + "Gate reason: " + dict_get_or(gate, "reason", "") + "\n\n"
 	}
-	report = report + "| Pass Rate | " + to_string(pass_rate) + "% |\n"
-
-	report = report + "\n"
-
-	if failed_count == 0 {
-		report = report + "### Result: ✅ ALL PASSED\n"
-		report = report + "\n"
-	} else {
-		report = report + "### Result: ❌ " + to_string(failed_count) + " FAILED\n"
+	lifecycle := dict_get_or(results, "lifecycle", [])
+	if len(lifecycle) > 0 {
+		report = report + "Lifecycle operations\n\n"
+		for operation in lifecycle {
+			report = report + "- " + operation["phase"] + " — " + operation["outcome"] + "\n"
+		}
 		report = report + "\n"
 	}
 
@@ -133,8 +140,7 @@ export func generate_markdown_report(results) {
 			tr := test_results_raw[ti]
 			if type(tr) == "dict" {
 				num := to_string(ti + 1)
-				passed_flag := dict_get_or(tr, "passed", false)
-				status := status_icon(passed_flag)
+				status := case_outcome(tr)
 				name := normalize_string(dict_get_or(tr, "name", ""), "unnamed")
 				check := normalize_string(dict_get_or(tr, "check", ""), "")
 				message := normalize_string(dict_get_or(tr, "message", ""), "")
@@ -155,7 +161,7 @@ export func generate_markdown_report(results) {
 	while fi < len(test_results_raw) {
 		tr := test_results_raw[fi]
 		if type(tr) == "dict" {
-			if dict_get_or(tr, "passed", false) == false {
+			if case_outcome(tr) != "passed" && case_outcome(tr) != "skipped" {
 				has_failures := true
 				name := normalize_string(dict_get_or(tr, "name", ""), "unnamed")
 				check := normalize_string(dict_get_or(tr, "check", ""), "")
@@ -250,6 +256,10 @@ func build_report_section_signatures(results_data, fmt) {
 			"suite_description": dict_get_or(results_data, "suite_description", "")
 		}
 		summary_payload := {
+			"gate": dict_get_or(results_data, "gate", {}),
+			"coverage": dict_get_or(results_data, "coverage", {}),
+			"lifecycle": dict_get_or(results_data, "lifecycle", []),
+			"execution_errors": dict_get_or(results_data, "execution_errors", 0),
 			"passed": dict_get_or(results_data, "passed", 0),
 			"failed": dict_get_or(results_data, "failed", 0),
 			"skipped": dict_get_or(results_data, "skipped", 0),
@@ -270,7 +280,7 @@ func build_report_section_signatures(results_data, fmt) {
 			"summary": sha256(to_json(summary_payload)),
 			"test_results": sha256(to_json(tests)),
 			"failed_details": sha256(to_json(failed_entries)),
-			"footer": sha256("kujo-eval-report-footer-v1")
+			"footer": sha256("kujo-eval-report-footer-v2")
 		}
 	}
 
@@ -502,73 +512,75 @@ func xml_escape_attribute(text) {
 	return result
 }
 
+func interchange_outcome(row) {
+	state := case_outcome(row)
+	if dict_get_or(row, "requirement", "") == "informational" && state == "failed" { return "skipped" }
+	return state
+}
+
+func interchange_counts(rows) {
+	counts := {"failures": 0, "errors": 0, "skipped": 0}
+	for row in rows {
+		state := interchange_outcome(row)
+		if state == "failed" { counts["failures"] = counts["failures"] + 1 }
+		else if state == "skipped" || state == "blocked" || state == "not_executed" {
+			counts["skipped"] = counts["skipped"] + 1
+		} else if state != "passed" { counts["errors"] = counts["errors"] + 1 }
+	}
+	return counts
+}
+
 export func generate_junit_report(results) {
 	suite_name := xml_escape_attribute(normalize_string(dict_get_or(results, "suite_name", ""), "Eval Suite"))
-	passed_count := dict_get_or(results, "passed", 0)
-	failed_count := dict_get_or(results, "failed", 0)
-	skipped_count := dict_get_or(results, "skipped", 0)
-	total_count := passed_count + failed_count + skipped_count
-	duration_ms := dict_get_or(results, "duration_ms", 0)
-	test_results_raw := dict_get_or(results, "test_results", [])
-
-	xml := ""
-	xml = xml + "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-	xml = xml + "<testsuite name=\"" + suite_name + "\" tests=\"" + to_string(total_count) + "\" failures=\"" + to_string(failed_count) + "\" skipped=\"" + to_string(skipped_count) + "\" time=\"" + to_string(duration_ms) + "\">\n"
-
-	if type(test_results_raw) == "array" {
-		ti := 0
-		while ti < len(test_results_raw) {
-			tr := test_results_raw[ti]
-			if type(tr) == "dict" {
-				name := xml_escape_attribute(normalize_string(dict_get_or(tr, "name", ""), "unnamed"))
-				passed_flag := dict_get_or(tr, "passed", false)
-				message := xml_escape_attribute(normalize_string(dict_get_or(tr, "message", ""), ""))
-				xml = xml + "  <testcase name=\"" + name + "\" time=\"0\">\n"
-				if passed_flag == false {
-					xml = xml + "    <failure message=\"" + message + "\"/>\n"
-				}
-				xml = xml + "  </testcase>\n"
-			}
-			ti := ti + 1
-		}
+	rows := dict_get_or(results, "test_results", [])
+	counts := interchange_counts(rows)
+	failures := counts["failures"]
+	skips := counts["skipped"]
+	errors := counts["errors"]
+	gate_error := exit_for(results) == 2 && errors == 0
+	total := len(rows)
+	if gate_error { total = total + 1; errors = errors + 1 }
+	xml := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+	xml = xml + "<testsuite name=\"" + suite_name + "\" tests=\"" + to_string(total) + "\" failures=\"" +
+		to_string(failures) + "\" skipped=\"" + to_string(skips) + "\" errors=\"" + to_string(errors) + "\">\n"
+	for row in rows {
+		name := xml_escape_attribute(normalize_string(dict_get_or(row, "name", ""), "unnamed"))
+		state := interchange_outcome(row)
+		message := xml_escape_attribute(normalize_string(dict_get_or(row, "message", ""), ""))
+		xml = xml + "  <testcase name=\"" + name + "\" time=\"0\">\n"
+		if state == "failed" { xml = xml + "    <failure message=\"" + message + "\"/>\n" }
+		else if state == "skipped" || state == "blocked" || state == "not_executed" {
+			xml = xml + "    <skipped message=\"" + state + "\"/>\n"
+		} else if state != "passed" { xml = xml + "    <error type=\"" + state + "\" message=\"" + message + "\"/>\n" }
+		xml = xml + "  </testcase>\n"
 	}
-
-	xml = xml + "</testsuite>\n"
-	return xml
+	if gate_error { xml = xml + "  <testcase name=\"Eval acceptance gate\"><error message=\"Evaluation inconclusive\"/></testcase>\n" }
+	return xml + "</testsuite>\n"
 }
 
 export func generate_tap_report(results) {
-	passed_count := dict_get_or(results, "passed", 0)
-	failed_count := dict_get_or(results, "failed", 0)
-	skipped_count := dict_get_or(results, "skipped", 0)
-	total_count := passed_count + failed_count + skipped_count
-	test_results_raw := dict_get_or(results, "test_results", [])
-
-	tap := ""
-	tap = tap + "1.." + to_string(total_count) + "\n"
-
-	if type(test_results_raw) == "array" {
-		ti := 0
-		while ti < len(test_results_raw) {
-			tr := test_results_raw[ti]
-			if type(tr) == "dict" {
-				num := to_string(ti + 1)
-				name := normalize_string(dict_get_or(tr, "name", ""), "unnamed")
-				passed_flag := dict_get_or(tr, "passed", false)
-				message := normalize_string(dict_get_or(tr, "message", ""), "")
-				if passed_flag {
-					tap = tap + "ok " + num + " - " + name + "\n"
-				} else {
-					tap = tap + "not ok " + num + " - " + name + "\n"
-					tap = tap + "  ---\n"
-					tap = tap + "  message: " + message + "\n"
-					tap = tap + "  ...\n"
-				}
-			}
-			ti := ti + 1
+	rows := dict_get_or(results, "test_results", [])
+	counts := interchange_counts(rows)
+	total := dict_get_or(results, "total", dict_get_or(results, "passed", 0) +
+		dict_get_or(results, "failed", 0) + dict_get_or(results, "skipped", 0))
+	gate_error := exit_for(results) == 2 && counts["errors"] == 0
+	if gate_error { total = total + 1 }
+	tap := "1.." + to_string(total) + "\n"
+	index := 0
+	for row in rows {
+		index = index + 1
+		name := replace(replace(normalize_string(dict_get_or(row, "name", ""), "unnamed"), "\n", " "), "\r", " ")
+		state := interchange_outcome(row)
+		if state == "passed" { tap = tap + "ok " + to_string(index) + " - " + name + "\n" }
+		else if state == "skipped" || state == "blocked" || state == "not_executed" {
+			tap = tap + "ok " + to_string(index) + " - " + name + " # SKIP " + state + "\n"
+		} else {
+			message := normalize_string(dict_get_or(row, "message", ""), "")
+			tap = tap + "not ok " + to_string(index) + " - " + name + "\n"
+			tap = tap + "  ---\n  message: " + to_json(message) + "\n  outcome: " + state + "\n  ...\n"
 		}
 	}
-
+	if gate_error { tap = tap + "not ok " + to_string(index + 1) + " - Eval acceptance gate inconclusive\n" }
 	return tap
 }
 
@@ -626,15 +638,13 @@ export func generate_html_report(results) {
 	passed_count := dict_get_or(results, "passed", 0)
 	failed_count := dict_get_or(results, "failed", 0)
 	skipped_count := dict_get_or(results, "skipped", 0)
-	total_count := passed_count + failed_count + skipped_count
+	total_count := dict_get_or(results, "total", passed_count + failed_count + skipped_count)
 	duration_ms := dict_get_or(results, "duration_ms", 0)
 	test_results_raw := dict_get_or(results, "test_results", [])
 	timestamp := html_escape(normalize_string(dict_get_or(results, "timestamp", ""), ""))
 
-	pass_rate := 0
-	if total_count > 0 {
-		pass_rate = (passed_count * 100) / total_count
-	}
+	pass_rate := percent(passed_count, total_count)
+	executed_rate := percent(passed_count, passed_count + failed_count)
 
 	html := ""
 
@@ -672,16 +682,8 @@ export func generate_html_report(results) {
 	}
 	html = html + "</div>\n"
 
-	# Pass rate bar
-	html = html + "<div class=\"pass-bar\"><div class=\"pass-bar-fill\" style=\"width:" + to_string(pass_rate) + "%;\"></div></div>\n"
-	html = html + "<p><strong>Pass Rate:</strong> " + to_string(pass_rate) + "% | <strong>Duration:</strong> " + to_string(duration_ms) + "ms</p>\n"
-
-	# Result status
-	if failed_count == 0 {
-		html = html + "<h3 style=\"color:#28a745;\">✅ ALL PASSED</h3>\n"
-	} else {
-		html = html + "<h3 style=\"color:#dc3545;\">❌ " + to_string(failed_count) + " FAILED</h3>\n"
-	}
+	html = html + "<p><strong>Pass Rate (planned):</strong> " + render_rate(pass_rate) + " | <strong>Pass Rate (executed assertions):</strong> " + render_rate(executed_rate) + " | <strong>Duration:</strong> " + to_string(duration_ms) + "ms</p>\n"
+	html = html + "<h3>" + display_status(results, passed_count, total_count) + "</h3>\n"
 
 	# Test results table
 	html = html + "<h2>Test Results</h2>\n"
@@ -715,7 +717,7 @@ export func generate_html_report(results) {
 
 				html = html + "<tr class=\"" + row_class + "\">"
 				html = html + "<td>" + num + "</td>"
-				html = html + "<td class=\"status-icon\">" + status_icon_html + "</td>"
+				html = html + "<td class=\"status-icon\">" + html_escape(case_outcome(tr)) + "</td>"
 				html = html + "<td>" + name + "</td>"
 				html = html + "<td><code>" + check + "</code></td>"
 				html = html + "<td>" + message + "</td>"
@@ -815,6 +817,7 @@ export func write_github_summary(results) {
 
 	md := "## " + icon + " Eval Results: " + suite_name + "\n\n"
 	md = md + "| Metric | Value |\n|--------|-------|\n"
+	md = md + "| Verdict | " + status_for(results_data) + " |\n"
 	md = md + "| Total | " + to_string(total) + " |\n"
 	md = md + "| Passed | " + to_string(passed) + " |\n"
 	md = md + "| Failed | " + to_string(failed) + " |\n"

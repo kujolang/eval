@@ -8,9 +8,9 @@
 #   "data": { "check": "...", "message": "...", "details": {...} }
 # }
 #
-# 20 check types supported — see KNOWN_CHECKS() in src/config.kujo
+# The public check inventory is in KNOWN_CHECKS() in src/config.kujo.
 
-from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success
+from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result
 
 # ---------------------------------------------------------------------------
 # Shell command execution helper
@@ -197,13 +197,18 @@ func command_policy_from_params(params) {
 	}
 }
 
-func is_command_safe(command, allowed_commands, allowed_command_patterns, blocked_arg_patterns, command_pattern_match_mode) {
+export func is_command_safe(command, allowed_commands, allowed_command_patterns, blocked_arg_patterns, command_pattern_match_mode) {
 	policy_command := normalize_command_for_policy(command)
 	if policy_command == "" {
 		return {
 			"safe": false,
 			"reason": "Command is empty after normalization"
 		}
+	}
+
+	# Obvious download-to-shell pipelines are disallowed before execution.
+	if regex_match(policy_command, "(^|[ ;|&])(curl|wget) +[^|]*[|] *(sh|bash|dash|zsh)([ ;]|$)") == true {
+		return {"safe": false, "reason": "Command contains a download-to-shell pipeline"}
 	}
 
 	if type(allowed_commands) == "array" && len(allowed_commands) > 0 {
@@ -340,6 +345,17 @@ func is_path_safe(path, allowed_paths) {
 		"safe": true,
 		"reason": ""
 	}
+}
+
+export func evidence_file_allowed(path) {
+	if type(path) != "string" || path == "" || len(path) > 4096 ||
+		starts_with(path, "/") || contains_text(path, "\\") || contains_text(path, ":") {
+		return false
+	}
+	for part in split(path, "/") {
+		if part == "" || part == "." || part == ".." { return false }
+	}
+	return is_path_safe(path, ["."])["safe"]
 }
 
 func shell_quote_single(value) {
@@ -965,7 +981,12 @@ export func check_file_does_not_contain(params) {
 	safety := is_path_safe(path, resolve_allowed_paths(params))
 	if safety["safe"] == false { return make_check_error("file_does_not_contain", "Path rejected: " + safety["reason"], {"path": path, "expected": unexpected}) }
 
-	if path_exists(path) == false { return make_check_success("file_does_not_contain", "File does not exist (trivially does not contain text): " + path, {"path": path, "expected": unexpected, "found": false}) }
+	if path_exists(path) == false {
+		if dict_get_or(params, "require_present", false) == true {
+			return make_check_error("file_does_not_contain", "File not found: " + path, {"path": path})
+		}
+		return make_check_success("file_does_not_contain", "File does not exist (trivially does not contain text): " + path, {"path": path, "expected": unexpected, "found": false})
+	}
 
 	content := ""
 	if has_key(params, "cached_file_content") == 1 {
@@ -976,7 +997,7 @@ export func check_file_does_not_contain(params) {
 	}
 	if content == "" {
 		try { content = read_file(path) } except err {
-			return make_check_success("file_does_not_contain", "Could not read file (trivially does not contain text)", {"path": path, "expected": unexpected, "found": false})
+			return make_check_error("file_does_not_contain", "Could not read file", {"path": path, "error": "read_failed"})
 		}
 	}
 
@@ -1366,6 +1387,26 @@ export func check_directory_diff(params) {
 # Check dispatcher
 # ---------------------------------------------------------------------------
 
+func glob_matches_text(text, pattern) {
+	# Literal patterns keep their historical substring behavior.
+	if contains_text(pattern, "*") == false && contains_text(pattern, "?") == false {
+		return contains_text(text, pattern)
+	}
+	expression := "(?s)^"
+	index := 0
+	while index < len(pattern) {
+		char := pattern[index]
+		if char == "*" { expression = expression + ".*" }
+		else if char == "?" { expression = expression + "." }
+		else {
+			if contains_text("\\^$.|+(){}[]", char) { expression = expression + "\\" }
+			expression = expression + char
+		}
+		index = index + 1
+	}
+	return regex_match(text, expression + "$") == true
+}
+
 export func check_file_matches_glob(params) {
 	path := normalize_string(dict_get_or(params, "path", ""), "")
 	pattern := normalize_string(dict_get_or(params, "pattern", ""), "")
@@ -1392,7 +1433,7 @@ export func check_file_matches_glob(params) {
 	}
 	content := normalize_string(dict_get_or(content_result, "content", ""), "")
 
-	found := contains_text(content, pattern)
+	found := glob_matches_text(content, pattern)
 	if found {
 		return make_check_success("file_matches_glob", "File matches pattern: " + pattern, {"path": path, "pattern": pattern})
 	}
@@ -1427,7 +1468,7 @@ export func check_output_matches_glob(params) {
 	}
 
 	stdout := result["stdout"]
-	found := contains_text(stdout, pattern)
+	found := glob_matches_text(stdout, pattern)
 	details := {
 		"command": command_for_evidence(command, params),
 		"pattern": pattern,
@@ -1697,6 +1738,22 @@ export func check_json_value_equals(params) {
 		}
 	}
 
+	if has_key(params, "tolerance") == 1 {
+		tolerance := params["tolerance"]
+		if value_matches_expected_json_type(tolerance, "number") == false || tolerance < 0 ||
+			value_matches_expected_json_type(expected, "number") == false {
+			return typed_check_error("Numeric tolerance requires a numeric expected value and a nonnegative tolerance", "invalid_input")
+		}
+		if value_matches_expected_json_type(current, "number") == false {
+			return make_check_error("json_value_equals", "Expected a numeric actual value", {"json_path": json_path})
+		}
+		delta := current - expected
+		if delta < 0 { delta = -delta }
+		details := {"json_path": json_path, "actual": current, "expected": expected, "tolerance": tolerance}
+		if delta <= tolerance { return make_check_success("json_value_equals", "Numeric value within tolerance", details) }
+		return make_check_error("json_value_equals", "Numeric value outside tolerance", details)
+	}
+
 	actual_str := stringify_json_value(current)
 	expected_str := stringify_json_value(expected)
 
@@ -1892,17 +1949,13 @@ export func check_file_line_count(params) {
 	}
 	content := dict_get_or(content_result, "content", "")
 
-	line_count := 1
-	ci := 0
-	while ci < len(content) {
-		if content[ci] == "\n" { line_count = line_count + 1 }
-		ci := ci + 1
-	}
+	# Preserve historical record counting, including the last empty record.
+	line_count := len(split(content, "\n"))
 
 	passed := false
 	if comparison == "equals" { passed = line_count == expected }
-	else if comparison == "greater_than" { passed = line_count > expected }
-	else if comparison == "less_than" { passed = line_count < expected }
+	else if comparison == "greater_than" || comparison == "gt" { passed = line_count > expected }
+	else if comparison == "less_than" || comparison == "lt" { passed = line_count < expected }
 	else { return make_check_error("file_line_count", "Unknown comparison: " + comparison, {"path": path, "comparison": comparison}) }
 
 	if passed {
@@ -2401,8 +2454,109 @@ export func check_http_body_contains(params) {
 	return make_check_error("http_body_contains", "Body does not contain expected text", details)
 }
 
+func typed_check_error(message, state) {
+	return make_result(false, message, {"outcome": state, "message": message, "details": {}})
+}
+
+func external_label(value) {
+	return type(value) == "string" && len(value) > 0 && len(value) <= 128 &&
+		regex_match(value, "^[A-Za-z0-9._:/+@-]+$") == true
+}
+
+func external_digest(value) {
+	return type(value) == "string" && regex_match(value, "^[a-f0-9]{64}$") == true
+}
+
+export func check_external_result(params) {
+	path := dict_get_or(params, "path", "")
+	expected_id := dict_get_or(params, "evaluator_id", "")
+	expected_version := dict_get_or(params, "evaluator_version", "")
+	expected_input := dict_get_or(params, "input_sha256", "")
+	kind := dict_get_or(params, "oracle_kind", "deterministic")
+	if external_label(expected_id) == false || external_label(expected_version) == false ||
+		external_digest(expected_input) == false || (kind != "deterministic" && kind != "model" && kind != "human") {
+		return typed_check_error("External evaluator requires id, version, oracle kind and input digest", "invalid_input")
+	}
+	bound_subject := dict_get_or(params, "bound_subject_sha256", "")
+	if bound_subject != "" && expected_input != bound_subject {
+		return typed_check_error("External evaluator input differs from bound subject", "invalid_input")
+	}
+	if kind != "deterministic" && dict_get_or(params, "allow_judgment", false) == false {
+		return typed_check_error("Subjective judgment requires explicit opt-in", "invalid_input")
+	}
+	if evidence_file_allowed(path) == false || is_path_safe(path, resolve_allowed_paths(params))["safe"] == false {
+		return typed_check_error("External evaluator artifact path rejected", "invalid_input")
+	}
+	raw := ""
+	report := {}
+	try {
+		if path_exists(path) == false {
+			return typed_check_error("External evaluator artifact missing", "evaluator_error")
+		}
+		raw = read_file_beneath(".", path, 1048576)
+		report = parse_json(raw)
+	} except err { return typed_check_error("External evaluator artifact is unreadable or malformed", "invalid_input") }
+	oracle := dict_get_or(report, "evaluator", {})
+	status := dict_get_or(report, "verdict", "")
+	if dict_get_or(report, "schema", "") != "kujo.external-evaluator/v1" ||
+		dict_get_or(report, "input_sha256", "") != expected_input ||
+		dict_get_or(oracle, "id", "") != expected_id || dict_get_or(oracle, "version", "") != expected_version ||
+		dict_get_or(oracle, "kind", "") != kind || (status != "pass" && status != "fail" && status != "inconclusive") {
+		return typed_check_error("External evaluator result violates the expected identity or result contract", "invalid_input")
+	}
+	if kind != "deterministic" && external_digest(dict_get_or(oracle, "rubric_sha256", "")) == false {
+		return typed_check_error("Subjective oracle requires a rubric digest", "invalid_input")
+	}
+	if kind == "model" && (external_label(dict_get_or(oracle, "provider", "")) == false ||
+		external_label(dict_get_or(oracle, "model", "")) == false) {
+		return typed_check_error("Model oracle requires provider and model identities", "invalid_input")
+	}
+	details := {"path": path, "artifact_sha256": sha256(raw), "evaluator_id": expected_id,
+		"evaluator_version": expected_version, "oracle_kind": kind, "input_sha256": expected_input}
+	for key in ["rubric_sha256", "provider", "model"] {
+		if has_key(oracle, key) == 1 && external_label(oracle[key]) {
+			details[key] := oracle[key]
+		}
+	}
+	observations := dict_get_or(report, "observations", {})
+	if type(observations) != "dict" {
+		return typed_check_error("External evaluator observations must be an object", "invalid_input")
+	}
+	clean := {}
+	for key in ["wall_ms", "cpu_ms", "peak_memory_bytes", "input_tokens", "output_tokens", "cost_usd_micros"] {
+		number := dict_get_or(observations, key, null)
+		if number != null && (type(number) != "int" || number < 0) {
+			return typed_check_error("Invalid external evaluator measurement: " + key, "invalid_input")
+		}
+		clean[key] := number
+	}
+	details["evaluator_reported_observations"] := clean
+	if status == "pass" { return make_check_success("external_result", "External " + kind + " evaluator passed", details) }
+	if status == "fail" { return make_check_error("external_result", "External " + kind + " evaluator failed", details) }
+	return make_result(false, "External evaluator was inconclusive", {"outcome": "inconclusive",
+		"message": "External evaluator was inconclusive", "details": details})
+}
+
+export func check_file_sha256(params) {
+	path := dict_get_or(params, "path", "")
+	expected := dict_get_or(params, "expected", "")
+	if external_digest(expected) == false || evidence_file_allowed(path) == false ||
+		is_path_safe(path, resolve_allowed_paths(params))["safe"] == false {
+		return typed_check_error("file_sha256 requires a safe relative path and lowercase SHA-256", "invalid_input")
+	}
+	actual := ""
+	try { actual = sha256_file_beneath(".", path, 16777216)["sha256"] } except err {
+		return typed_check_error("Could not read artifact for SHA-256", "evaluator_error")
+	}
+	details := {"path": path, "actual": actual, "expected": expected}
+	if actual == expected { return make_check_success("file_sha256", "Artifact digest matches", details) }
+	return make_check_error("file_sha256", "Artifact digest differs", details)
+}
+
 export func run_check(check_type, params) {
 	kind := normalize_string(check_type, "")
+	if kind == "external_result" { return check_external_result(params) }
+	if kind == "file_sha256" { return check_file_sha256(params) }
 
 	if kind == "command_succeeds" {
 		return check_command_succeeds(params)
