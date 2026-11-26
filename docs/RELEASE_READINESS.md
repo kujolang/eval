@@ -53,6 +53,8 @@ In a separate warm local test with 100 identical file checks, three interleaved 
 | 1 | 2,983.2 ms | 4,215.8 ms | +41.3% |
 | 4 | 3,010.7 ms | 4,950.3 ms | +64.4% |
 
+The complete local release quality shell script exited 0. It measured **169 ms**, **489 ms**, and **837 ms** for its medium, large, and I/O-heavy example suites. It deferred trend analysis with one recorded point and skipped optional human signoff. Its fixture parity step is separate from the two failing native stress assertions. [Release quality transcript](qualification/release-quality.txt)
+
 The fixture measures one repeated-file workload. It cannot isolate the cost of canonicalization, guard checks, scheduling or publication. It supplies no CPU, memory or cross-platform performance claim. Existing budgets were preserved. [Raw timings, runtime and source revisions](qualification/performance.json)
 
 ## Reproduce the local checks
@@ -73,6 +75,8 @@ python3 tests/qualification/performance.py --kujo "$KUJO_BIN" --cases 100 --outp
 The corpus command reads identical historic bytes from the audit sources and returns admission diagnostics only. To rerun the recovery, use the Git revisions and paths in the recovery receipt to populate a directory with SHA-256-named JSON files. Pass it as `--content-cache` with `--retry-omissions docs/qualification/corpus.json`. The validator rehashes the original and cached bytes before use. Run timing checks separately on an idle host. The Dispatch probe operates against the supplied local checkout and records its revision.
 
 ## Scope of the release claim
+
+The repository release health check now waits for the real Eval exit and verifies its receipt. A direct positive control passed. A separate process wrote PASS summary and manifest files, then exited 2. The release check rejected it. This control tests the wrapper's handling of incomplete execution.
 
 The paired strict example exited 1 then 0 and recorded a failed-to-passed case transition under a comparable subject revision change. The independent release verifier accepted the second result. Six generated artifact instances validated against the published schemas. [Checkout example receipt](qualification/checkout-example.json)
 
