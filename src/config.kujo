@@ -734,6 +734,14 @@ export func load_config(config_path) {
 		return make_result(false, "Failed to read config file: " + path, {"path": path})
 	}
 
+	return load_config_text(raw, path)
+}
+
+// The watcher already holds the exact bounded bytes that triggered admission.
+export func load_config_text(raw, path) {
+	if type(raw) != "string" || byte_length(raw) > MAX_CONFIG_SIZE_BYTES {
+		return make_result(false, "Config file exceeds maximum size of " + to_string(MAX_CONFIG_SIZE_BYTES) + " bytes", {"path": path})
+	}
 	cfg := {}
 	try { cfg = parse_json(raw) } except err {
 		return make_result(false, "Invalid JSON in config file: " + path, {"path": path})

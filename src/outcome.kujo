@@ -213,7 +213,10 @@ export func trials_result(results, requested) {
     duration := 0
     passed_trials := 0
     failed_trials := 0
-    erroneous_trials := requested - len(results)
+    inconclusive_trials := 0
+    invalid_trials := 0
+    evidence_verified := true
+    cancelled := false
     index := 0
     for result in results {
         index = index + 1
@@ -221,14 +224,18 @@ export func trials_result(results, requested) {
         trial["trial"] := index
         if result["ok"] == false {
             trial["gate"] := {"verdict": "inconclusive", "reason": result["error"]}
+            invalid_trials = invalid_trials + 1
         } else if dict_get_or(trial, "definition_sha256", "") != data["definition_sha256"] {
             trial["gate"] = {"verdict": "inconclusive", "reason": "suite definition changed between trials"}
+            invalid_trials = invalid_trials + 1
         }
+        evidence_verified = evidence_verified && dict_get_or(trial, "evidence_verified", false) == true
+        cancelled = cancelled || dict_get_or(trial, "cancelled", false) == true
         trials = push(trials, trial)
         code := exit_for(trial)
         if code == 0 { passed_trials = passed_trials + 1 }
         else if code == 1 { failed_trials = failed_trials + 1 }
-        else { erroneous_trials = erroneous_trials + 1 }
+        else { inconclusive_trials = inconclusive_trials + 1 }
         duration = duration + dict_get_or(trial, "duration_ms", 0)
         for row in dict_get_or(trial, "test_results", []) {
             row["trial"] := index
@@ -247,11 +254,13 @@ export func trials_result(results, requested) {
     data["duration_ms"] = duration
     data["test_results"] = rows
     data["lifecycle"] = lifecycle
+    data["evidence_verified"] := evidence_verified && invalid_trials == 0 && len(results) == requested
+    data["cancelled"] := cancelled
+    data["execution_errors"] = data["execution_errors"] + invalid_trials
     data["trials"] := trials
     data["trial_summary"] := {"planned": requested, "recorded": len(results), "passed": passed_trials, "failed": failed_trials,
-        "not_executed": requested - len(results), "inconclusive": erroneous_trials - (requested - len(results)), "mixed_pass_fail": (passed_trials > 0 && failed_trials > 0)}
-    if erroneous_trials > 0 {
-        data["execution_errors"] = data["execution_errors"] + erroneous_trials
+        "not_executed": requested - len(results), "inconclusive": inconclusive_trials, "mixed_pass_fail": (passed_trials > 0 && failed_trials > 0)}
+    if inconclusive_trials > 0 || len(results) != requested {
         data["gate"] = {"verdict": "inconclusive", "mode": policy["mode"], "reason": "one or more trials were inconclusive"}
     } else if failed_trials > 0 {
         data["gate"] = {"verdict": "fail", "mode": policy["mode"], "reason": "one or more trials failed"}

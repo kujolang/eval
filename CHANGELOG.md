@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Plan prerequisites before dependent cases, reject unknown or cyclic dependencies before execution, and support reproducible text seeds.
+- Bind `--only-failed` to the saved run for the same suite. Preserve blocked status and evidence validity across repeat cohorts.
+- Keep watch mode active through completed failed evaluations and return the most recent outcome at its polling limit.
 - Publish a coherent set of run artifacts when a report executes a suite. Reject damaged cached runs and reserved summary-channel paths before invoking suite hooks.
 - Verify the full checksum inventory, check receipt policy and case identities, and match cached report bytes before reuse.
 - Freeze a CLI invocation's suite definition across trials, honor suite worker defaults, bound selected JSON reads, and let idle watchers sleep.

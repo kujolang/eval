@@ -37,7 +37,7 @@ Eval provides:
 - **Snapshot testing** — store expected outputs and detect regressions with unified diff.
 - **Run comparison** — compare two eval runs to detect improvements or regressions.
 - **Retry support** — mark flaky tests with `"retry": N` to auto-retry on failure.
-- **Dependency ordering** — declare `"depends_on": [...]` to skip tests when dependencies fail.
+- **Dependency ordering** — declare `"depends_on": [...]` with prerequisite case names. Eval orders prerequisites before dependents and records a blocked outcome when a prerequisite does not pass.
 - **Enterprise policy presets** — use `"policy_profile": "strict-ci" | "local-dev" | "release-gate"` for fast onboarding.
 - **Timing** — every run records `duration_ms`; `command_timing_less_than` check for perf regression.
 - **Quiet/verbose modes** — `--quiet` suppresses per-test output (CI mode); `--verbose` prints full check details.

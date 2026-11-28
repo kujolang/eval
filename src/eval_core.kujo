@@ -28,12 +28,12 @@ func shuffle_tests(arr, seed) {
 	result := []
 	i := 0
 	while i < n { result := push(result, arr[i]); i := i + 1 }
-	state := seed
+	state := seed % 2147483648
+	if state < 0 { state = state + 2147483648 }
 	si := n - 1
 	while si > 0 {
-		state = (state * 1103515245) + 12345
+		state = ((state * 1103515245) + 12345) % 2147483648
 		j := state % (si + 1)
-		if j < 0 { j = -j }
 		temp := result[si]
 		result[si] = result[j]
 		result[j] = temp
@@ -179,6 +179,57 @@ func build_dep_graph(tests) {
 		i := i + 1
 	}
 	return graph
+}
+
+// Visit prerequisites before each root, using the supplied order for roots and
+// the declaration order for edges. A seed changes priorities, never dependencies.
+func order_dependencies(tests) {
+	has_dependencies := false
+	for definition in tests {
+		if len(definition["depends_on"]) > 0 { has_dependencies = true; break }
+	}
+	if !has_dependencies { return make_result(true, "", {"tests": tests}) }
+
+	by_name := {}
+	for definition in tests { by_name[definition["name"]] := definition }
+	state := {}
+	stack := range(0, len(tests))
+	next_edge := range(0, len(tests))
+	ordered := range(0, len(tests))
+	count := 0
+	for root in tests {
+		name := root["name"]
+		if has_key(state, name) == 1 { continue }
+		depth := 0
+		stack[depth] = root
+		next_edge[depth] = 0
+		state[name] := "active"
+		while depth >= 0 {
+			definition := stack[depth]
+			deps := definition["depends_on"]
+			edge := next_edge[depth]
+			if edge >= len(deps) {
+				state[definition["name"]] := "done"
+				ordered[count] = definition
+				count = count + 1
+				depth = depth - 1
+				continue
+			}
+			dependency := deps[edge]
+			if type(dependency) != "string" || has_key(by_name, dependency) == 0 {
+				return make_result(false, "Unknown dependency for case: " + definition["name"], {})
+			}
+			next_edge[depth] = edge + 1
+			status := get(state, dependency, "")
+			if status == "active" { return make_result(false, "Dependency cycle at case: " + dependency, {}) }
+			if status == "done" { continue }
+			depth = depth + 1
+			stack[depth] = by_name[dependency]
+			next_edge[depth] = 0
+			state[dependency] := "active"
+		}
+	}
+	return make_result(true, "", {"tests": ordered})
 }
 
 func normalize_parallel_workers(opts, config) {
@@ -868,14 +919,18 @@ export func run_loaded_suite(result, options) {
 	}
 
 	if seed_str != "" {
-		seed_val := len(seed_str)
+		seed_hash := sha256(seed_str)
+		seed_val := 0
 		si := 0
-		while si < len(seed_str) {
-			seed_val = seed_val + seed_str[si]
+		while si < 8 {
+			seed_val = seed_val * 16 + index_of("0123456789abcdef", seed_hash[si])
 			si := si + 1
 		}
 		tests = shuffle_tests(tests, seed_val)
 	}
+	dependency_plan := order_dependencies(tests)
+	if dependency_plan["ok"] == false { return dependency_plan }
+	tests = dependency_plan["data"]["tests"]
 
 	if dry_run {
 		names := []
@@ -1029,7 +1084,7 @@ export func run_loaded_suite(result, options) {
 	passed := 0
 	failed := 0
 	skipped := 0
-	passed_names := []
+	passed_names := {}
 	parallel_workers := normalize_parallel_workers(opts, config)
 	parallel_requested := parallel_workers > 1
 	parallel_fallback_reason := ""
@@ -1158,16 +1213,8 @@ export func run_loaded_suite(result, options) {
 			if is_skipped == false {
 				deps := test_def["depends_on"]
 				dep_failed := false
-				di := 0
-				while di < len(deps) {
-					dep_pass := false
-					pni := 0
-					while pni < len(passed_names) {
-						if passed_names[pni] == deps[di] { dep_pass = true }
-						pni := pni + 1
-					}
-					if dep_pass == false { dep_failed = true }
-					di := di + 1
+				for dependency in deps {
+					if has_key(passed_names, dependency) == 0 { dep_failed = true; break }
 				}
 				if dep_failed {
 					is_skipped = true
@@ -1367,7 +1414,7 @@ export func run_loaded_suite(result, options) {
 
 				if test_passed {
 					passed := passed + 1
-					passed_names := push(passed_names, test_name)
+					passed_names[test_name] := true
 				} else {
 					failed := failed + 1
 				}

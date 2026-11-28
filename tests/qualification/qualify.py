@@ -503,13 +503,75 @@ def receipt_semantics(d):
     check = d.cli("verify-receipt", "out/eval-receipt.json")
     assert check.returncode == 2 and json.loads(check.stdout)["ok"] is False
 
+def dependency_order(d):
+    checks = [file_case(f"independent {i}") for i in range(12)]
+    outputs = [d.run(checks, "--dry-run", "--seed", seed) for seed in ("release", "release", "again")]
+    assert all(run.returncode == 0 for run, _ in outputs)
+    orders = [plan["test_names"] for _, plan in outputs]
+    assert orders[0] == orders[1] and orders[0] != orders[2]
+    checks = [file_case("dependent", depends_on=["prerequisite"]), file_case("prerequisite")]
+    for flags in [(), ("--seed", "release")]:
+        run, plan = d.run(checks, "--dry-run", *flags)
+        assert run.returncode == 0 and plan["test_names"] == ["prerequisite", "dependent"]
+        run, data = d.run(checks, "--output-dir", "out", *flags)
+        assert run.returncode == 0
+        assert [(row["name"], row["outcome"]) for row in data["test_results"]] == [
+            ("prerequisite", "passed"), ("dependent", "passed")]
+    for bad in [[file_case("a", depends_on=["missing"])],
+                [file_case("a", depends_on=["b"]), file_case("b", depends_on=["a"])]]:
+        run, _ = d.run(bad, "--output-dir", "out", setup="touch marker")
+        assert run.returncode == 2 and not (d.cwd / "marker").exists()
+
+def retry_suite_binding(d):
+    run, _ = d.run([file_case("shared", False), file_case("other")], "--output-dir", "out")
+    assert run.returncode == 1
+    d.path.write_text(json.dumps({"name": "independent suite", "setup": "touch marker",
+                                  "tests": [file_case("shared"), file_case("new required", False)]}))
+    run = d.cli("run", str(d.path), "--output-dir", "out", "--only-failed", "--json")
+    assert run.returncode == 2 and not (d.cwd / "marker").exists()
+    (d.output / "last_failures.json").write_text('["other"]')
+    run, data = d.run([file_case("shared"), file_case("other")], "--output-dir", "out", "--only-failed")
+    assert run.returncode == 0
+    assert {row["name"]: row["outcome"] for row in data["test_results"]} == {"shared": "passed", "other": "skipped"}
+
+def cohort_projection(d):
+    run, data = d.run([file_case("selected", skip=True)], "--output-dir", "out", "--repeat", "2")
+    assert run.returncode == 2 and data["execution_errors"] == 0
+    assert json.loads(d.read("evaluation-result.json"))["evaluation_status"] == "blocked"
+    run, data = d.run([file_case("control")], "--output-dir", "changed", "--repeat", "2",
+                      *identity(d), setup="if test -f started; then printf changed > present; else touch started; fi")
+    assert run.returncode == 2 and data["evidence_verified"] is False
+    assert [trial["evidence_verified"] for trial in data["trials"]] == [True, False]
+
+def watch_resume(d):
+    def suite(name, exists, setup=""):
+        return json.dumps({"name": name, "setup": setup, "tests": [file_case("control", exists)]})
+    d.path.write_text(suite("initial", True))
+    (d.cwd / "next.json").write_text(suite("recovered", True))
+    cmd = [d.runtime, "run", str(d.source / "main.kujo"), "watch", "--config", str(d.path),
+           "--output-dir", "out", "--summary-only", "--poll-ms", "80", "--max-loops", "20"]
+    with subprocess.Popen(cmd, cwd=d.cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+        try:
+            assert process.stdout.readline().startswith("Watching ")
+            pending = d.cwd / "replacement.json"
+            pending.write_text(suite("fails first", False, "cp next.json suite.json"))
+            pending.replace(d.path)
+            out, err = process.communicate(timeout=15)
+            assert process.returncode == 0, (out, err)
+            assert json.loads(d.read("last_run.json"))["data"]["suite_name"] == "recovered"
+            assert [entry["gate"]["verdict"] for entry in json.loads(d.read("history.json"))] == ["fail", "pass"]
+        finally:
+            if process.poll() is None:
+                process.kill()
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
           signed_digest, external_report, model_output, baseline, incompatible_subjects, non_kujo_behavior,
           independent_release, interrupted_run, symlink_and_binary, missing_input, lifecycle_prefetch,
           file_path_parity, minimum_trials, strict_negative_absence, concurrent_publication, subjective_oracle,
-          coherent_report_publication, safe_report_cache, manifest_completeness, frozen_cli_trials, receipt_semantics]
+          coherent_report_publication, safe_report_cache, manifest_completeness, frozen_cli_trials, receipt_semantics,
+          dependency_order, retry_suite_binding, cohort_projection, watch_resume]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

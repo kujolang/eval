@@ -29,6 +29,10 @@ For `run` and its summary channel:
 
 `report` returns success when it renders a result, including a failed evaluation. Read the persisted gate and `exit_code` fields for the evaluation verdict. A report that executes a suite, through `--rerun` or when no saved run exists, publishes the same run evidence as `run`. For strict reruns, select a fresh output directory. When a saved run exists but cannot be read or disagrees with its receipt, use an explicit rerun. The v1 portable result maps `inconclusive` to `indeterminate` with `evaluation_status` set to `error` or `blocked`. Informational failed assertions are warnings in that projection.
 
+Case dependencies use case names. Eval plans prerequisites before dependents, including forward references. Unknown dependencies or cycles are execution errors detected before suite hooks. A text `--seed` makes scheduling reproducible and respects prerequisite ordering. Filters still apply to prerequisites. A dependent is blocked when any prerequisite does not pass in the current trial.
+
+`--only-failed` reads the prior saved result for the selected suite and verifies its result digest when a receipt is present. Legacy results can match by suite name. If no readable saved result is available, run the suite first. The separate `last_failures.json` file is a convenience projection. Watch mode continues after completed failed or inconclusive runs. At its polling limit, it returns the outcome of the latest attempted evaluation, or 0 if it observed no change.
+
 ## Policies
 
 `acceptance.mode: standard` is the default for a standalone smoke or exploratory run. At least one assertion must complete. Evaluation errors block acceptance. A failed mandatory or optional assertion fails the gate. Informational failures are preserved without failing the gate. Filtered cases remain in coverage.

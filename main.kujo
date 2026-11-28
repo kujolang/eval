@@ -22,7 +22,7 @@
 #   eval compare
 
 from src.eval_core import run_loaded_suite, compare_runs, contract_version
-from src.config import init_config, load_config, default_config_path, KNOWN_CHECKS, lint_config_file, policy_explain_config
+from src.config import init_config, load_config, load_config_text, default_config_path, KNOWN_CHECKS, lint_config_file, policy_explain_config
 from src.report import save_report_with_options, print_report
 from src.snapshot import list_snapshots, delete_snapshot
 from src.common import dict_get_or, normalize_string, normalize_int, make_result, read_selected_text, hash_artifact_file
@@ -485,6 +485,52 @@ func read_identity_option(flags) {
     } except err { return make_result(false, "Cannot read identity JSON", {}) }
 }
 
+func load_saved_run(output_dir) {
+    try {
+        raw := read_file_beneath(output_dir, "last_run.json", 8388608)
+        if path_exists(output_dir + "/eval-receipt.json") {
+            receipt := parse_json(read_file_beneath(output_dir, "eval-receipt.json", 1048576))
+            if dict_get_or(receipt, "result_sha256", "") != sha256(raw) {
+                return make_result(false, "Saved run digest disagrees with its receipt", {})
+            }
+        }
+        result := parse_json(raw)
+        if dict_get_or(result, "ok", false) != true || type(dict_get_or(result, "data", null)) != "dict" {
+            return make_result(false, "Saved run must contain a completed result object", {})
+        }
+        return make_result(true, "", result)
+    } except err {
+        return make_result(false, "Cannot read saved run", {})
+    }
+}
+
+func load_retry_selection(output_dir, config) {
+    saved := load_saved_run(output_dir)
+    if saved["ok"] == false { return saved }
+    run := saved["data"]["data"]
+    previous_suite := dict_get_or(run, "suite_id", "")
+    current_suite := config["id"]
+    if previous_suite == "" {
+        previous_suite = dict_get_or(run, "suite_name", "")
+        current_suite = config["name"]
+    }
+    if previous_suite == "" || previous_suite != current_suite {
+        return make_result(false, "--only-failed requires a saved run from the same suite", {})
+    }
+    rows := dict_get_or(run, "test_results", null)
+    if type(rows) != "array" { return make_result(false, "Saved run lacks case results for --only-failed", {}) }
+    names := {}
+    for row in rows {
+        if type(row) != "dict" { return make_result(false, "Saved run contains a malformed case result", {}) }
+        if case_outcome(row) == "failed" {
+            name := dict_get_or(row, "name", "")
+            if type(name) != "string" || name == "" { return make_result(false, "Saved failed case is missing its name", {}) }
+            names[name] := true
+        }
+    }
+    return make_result(true, "", {"names": keys(names)})
+}
+
 func command_run(parsed, as_report, config_load_result) {
     flags := parsed["flags"]
     positionals := parsed["positionals"]
@@ -581,18 +627,9 @@ func command_run(parsed, as_report, config_load_result) {
 
     only_failed_names := []
     if only_failed == true {
-        failures_path := output_dir + "/last_failures.json"
-        if path_exists(failures_path) == true {
-            try {
-                raw := read_file(failures_path)
-                failed_arr := parse_json(raw)
-                if type(failed_arr) == "array" {
-                    for name in failed_arr {
-                        if type(name) == "string" { only_failed_names = push(only_failed_names, name) }
-                    }
-                }
-            } except err {}
-        }
+        selected := load_retry_selection(output_dir, loaded_config)
+        if selected["ok"] == false { print(to_json(selected)); exit(2) }
+        only_failed_names = selected["data"]["names"]
     }
 
     run_options := {
@@ -620,7 +657,8 @@ func command_run(parsed, as_report, config_load_result) {
         trial := run_loaded_suite(config_load_result, run_options)
         if len(all_runs) == 0 && trial["ok"] == false {
             print(to_json(trial))
-            exit(2)
+            if dry_run_mode == false { file_unlock(lease) }
+            return 2
         }
         all_runs = push(all_runs, trial)
         if dict_get_or(trial["data"], "cancelled", false) == true { break }
@@ -628,7 +666,7 @@ func command_run(parsed, as_report, config_load_result) {
     results := trials_result(all_runs, repeat_count)
     if dry_run_mode {
         if is_json { print(to_json(results)) }
-        return
+        return 0
     }
 
     stamped_result := results["data"]
@@ -805,14 +843,13 @@ func command_run(parsed, as_report, config_load_result) {
     if as_report {
         file_unlock(lease)
         show_rendered_report(flags, results, save_data, false, summary_channel_path)
-        return
+        return 0
     }
     if is_json { print(to_json(results)) }
     else if summary_only_mode { print_compact_summary(results) }
     else { print_report(results, dict_get_or(flags, "format", "md")) }
     file_unlock(lease)
-    code := exit_for(results_data)
-    if code != 0 { exit(code) }
+    return exit_for(results_data)
 }
 
 func command_report(parsed) {
@@ -875,8 +912,7 @@ func command_report(parsed) {
     }
 
     if dict_get_or(flags, "rerun", false) == true {
-        command_run(parsed, true, config_load_result)
-        return
+        exit(command_run(parsed, true, config_load_result))
     }
 
     lease := publish_directory_lease(output_dir)
@@ -887,34 +923,15 @@ func command_report(parsed) {
     last_run_path := output_dir + "/last_run.json"
     if path_exists(last_run_path) == false {
         file_unlock(lease)
-        command_run(parsed, true, config_load_result)
-        return
+        exit(command_run(parsed, true, config_load_result))
     }
 
-    results := {}
-    try {
-        raw := read_file_beneath(output_dir, "last_run.json", 8388608)
-        if path_exists(output_dir + "/eval-receipt.json") {
-            receipt := parse_json(read_file_beneath(output_dir, "eval-receipt.json", 1048576))
-            if dict_get_or(receipt, "result_sha256", "") != sha256(raw) {
-                print(to_json(make_result(false, "Saved run digest disagrees with its receipt. Use --rerun to execute again.", {})))
-                exit(1)
-            }
-        }
-        results = parse_json(raw)
-        if type(dict_get_or(results, "data", null)) != "dict" {
-            print(to_json(make_result(false, "Saved run must contain a result object. Use --rerun to execute again.", {})))
-            exit(1)
-        }
-    } except err {
-        print(to_json(make_result(false, "Cannot read saved run. Use --rerun to execute again.", {})))
+    saved := load_saved_run(output_dir)
+    if saved["ok"] == false {
+        print(to_json(make_result(false, saved["error"] + ". Use --rerun to execute again.", {})))
         exit(1)
     }
-
-    if dict_get_or(results, "ok", false) != true {
-        print(to_json(make_result(false, dict_get_or(results, "error", "Run failed"), {})))
-        exit(1)
-    }
+    results := saved["data"]
 
     save_result := save_report_with_options(results, output_dir, "eval-report", dict_get_or(flags, "format", "md"), {
         "incremental_mode": incremental_report
@@ -1423,20 +1440,23 @@ func command_watch(parsed) {
     max_loops := normalize_int(dict_get_or(flags, "max-loops", 500), 500)
     if max_loops <= 0 {max_loops = 1}
 
-    print_lines([
-    "Watching " + config_path + " for changes (polling every " + to_string(poll_ms) + "ms, max loops " + to_string(max_loops) + ")...",
-    "Press Ctrl+C to stop.",
-    ""
-    ])
-
     if path_exists(config_path) == false {
         print("Config file not found: " + config_path)
-        exit(1)
+        return 1
+    }
+    last_content := ""
+    try { last_content = read_selected_text(config_path, 1048576) } except err {
+        print("Cannot read watched config: " + config_path)
+        return 2
     }
 
-    last_content := ""
-    try {last_content = read_selected_text(config_path, 1048576)} except err {}
+    print_lines([
+        "Watching " + config_path + " for changes (polling every " + to_string(poll_ms) + "ms, max loops " + to_string(max_loops) + ")...",
+        "Press Ctrl+C to stop.",
+        ""
+    ])
 
+    last_code := 0
     loop_count := 0
     while loop_count < max_loops {
         loop_count = loop_count + 1
@@ -1445,13 +1465,20 @@ func command_watch(parsed) {
 
         if current != last_content&&current != "" {
             print("Change detected — re-running suite...")
-            command_run(parsed, false, null)
+            loaded := load_config_text(current, config_path)
+            if loaded["ok"] == true {
+                last_code = command_run(parsed, false, loaded)
+            } else {
+                print(to_json(loaded))
+                last_code = 2
+            }
             print("---")
             last_content = current
         }
 
         if poll_ms > 0 { sleep(poll_ms) }
     }
+    return last_code
 }
 
 # ---------------------------------------------------------------------------
@@ -1479,8 +1506,7 @@ if subcommand == "init" {
     command_init(parsed)
     exit(0)
 } else if subcommand == "run" {
-    command_run(parsed, false, null)
-    exit(0)
+    exit(command_run(parsed, false, null))
 } else if subcommand == "report" {
     command_report(parsed)
     exit(0)
@@ -1503,8 +1529,7 @@ if subcommand == "init" {
     command_version()
     exit(0)
 } else if subcommand == "watch" {
-    command_watch(parsed)
-    exit(0)
+    exit(command_watch(parsed))
 } else if subcommand == "lint" {
     command_lint(parsed)
     exit(0)
