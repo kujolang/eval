@@ -1,0 +1,296 @@
+{
+  "starting_revision": "b327fdd8539f41ac38c4bdc0424e2ba9f93c7f9d",
+  "verified_revision": "4d65648d645e2a979132ac0ab5bb39cc5027ab57",
+  "baseline_and_candidate_controls": {
+    "baseline_archive_integrity": {
+      "baseline": false,
+      "candidate": true
+    },
+    "reject_non_run_inputs": {
+      "baseline": false,
+      "candidate": true
+    },
+    "compare_execution_controls": {
+      "baseline": false,
+      "candidate": true
+    },
+    "retry_case_identity": {
+      "baseline": false,
+      "candidate": true
+    }
+  },
+  "release_shell": {
+    "baseline.log": [
+      "[GATE 0] Independent evaluation qualification...",
+      "[GATE 1] Checking fixture output parity...",
+      "[GATE 1B] Benchmark fixture startup timing budget...",
+      "PASS: Benchmark suite duration 20.09ms within 600ms budget",
+      "[GATE 1C] Medium/large/io-heavy suite timing budgets...",
+      "PASS: Medium suite 102ms (budget 3000ms), large suite 440ms (budget 8000ms), I/O-heavy suite 406ms (budget 12000ms)",
+      "[GATE 1D] Benchmark trend slope regression gate...",
+      "PASS: Benchmark trend gate has insufficient history (1/6); slope checks deferred",
+      "PASS: Benchmark artifact generated",
+      "[GATE 2] CLI help output...",
+      "[GATE 3] Version command...",
+      "[GATE 4] Release gate suite execution...",
+      "[GATE 5] Check type count...",
+      "[GATE 6] Documentation freshness...",
+      "[GATE 7] Root file hygiene...",
+      "[GATE 8] Kennel exports consistency...",
+      "[GATE 9] Import boundary audit...",
+      "[GATE 10] Test runtime parity...",
+      "[GATE 11] Canonical CLI smoke matrix...",
+      "[GATE 12] README command parity...",
+      "[GATE 13] Changelog coverage for behavior deltas...",
+      "[GATE 14] Legal metadata parity...",
+      "[GATE 15] Supply-chain policy...",
+      "[GATE 16] Human release signoff...",
+      "PASS: Human signoff gate skipped (set KUJO_EVAL_REQUIRE_RELEASE_SIGNOFF=1 to enforce)",
+      "=== ALL GATES PASSED ==="
+    ],
+    "final-release.log": [
+      "[GATE 0] Independent evaluation qualification...",
+      "[GATE 1] Checking fixture output parity...",
+      "[GATE 1B] Benchmark fixture startup timing budget...",
+      "PASS: Benchmark suite duration 24.36ms within 600ms budget",
+      "[GATE 1C] Medium/large/io-heavy suite timing budgets...",
+      "PASS: Medium suite 153ms (budget 3000ms), large suite 506ms (budget 8000ms), I/O-heavy suite 619ms (budget 12000ms)",
+      "[GATE 1D] Benchmark trend slope regression gate...",
+      "PASS: Benchmark trend gate has insufficient history (1/6); slope checks deferred",
+      "PASS: Benchmark artifact generated",
+      "[GATE 2] CLI help output...",
+      "[GATE 3] Version command...",
+      "[GATE 4] Release gate suite execution...",
+      "[GATE 5] Check type count...",
+      "[GATE 6] Documentation freshness...",
+      "[GATE 7] Root file hygiene...",
+      "[GATE 8] Kennel exports consistency...",
+      "[GATE 9] Import boundary audit...",
+      "[GATE 10] Test runtime parity...",
+      "[GATE 11] Canonical CLI smoke matrix...",
+      "[GATE 12] README command parity...",
+      "[GATE 13] Changelog coverage for behavior deltas...",
+      "[GATE 14] Legal metadata parity...",
+      "[GATE 15] Supply-chain policy...",
+      "[GATE 16] Human release signoff...",
+      "PASS: Human signoff gate skipped (set KUJO_EVAL_REQUIRE_RELEASE_SIGNOFF=1 to enforce)",
+      "=== ALL GATES PASSED ==="
+    ]
+  },
+  "artifact_contract": "passed",
+  "independent": [
+    {
+      "runtime": "kujo 1.8.1",
+      "source_digest": "45185844abe05251726101a7ce2e2289d5b879244bdad8c42b670c7c9d8e651d",
+      "passed": 49
+    },
+    {
+      "runtime": "kujo 1.9.0",
+      "source_digest": "45185844abe05251726101a7ce2e2289d5b879244bdad8c42b670c7c9d8e651d",
+      "passed": 49
+    }
+  ],
+  "native": {
+    "passed": 399,
+    "suites": [
+      {
+        "suite": "benchmark_tests.kujo",
+        "exit": 0,
+        "counts": [
+          14,
+          14,
+          0
+        ]
+      },
+      {
+        "suite": "cli_integration_tests.kujo",
+        "exit": 0,
+        "counts": [
+          41,
+          41,
+          0
+        ]
+      },
+      {
+        "suite": "contract_tests.kujo",
+        "exit": 0,
+        "counts": [
+          149,
+          149,
+          0
+        ]
+      },
+      {
+        "suite": "control_contract_tests.kujo",
+        "exit": 0,
+        "counts": [
+          3,
+          3,
+          0
+        ]
+      },
+      {
+        "suite": "coverage_tests.kujo",
+        "exit": 0,
+        "counts": [
+          106,
+          106,
+          0
+        ]
+      },
+      {
+        "suite": "quality_tests.kujo",
+        "exit": 0,
+        "counts": [
+          4,
+          4,
+          0
+        ]
+      },
+      {
+        "suite": "security_tests.kujo",
+        "exit": 0,
+        "counts": [
+          75,
+          75,
+          0
+        ]
+      },
+      {
+        "suite": "watchdog_telemetry_tests.kujo",
+        "exit": 0,
+        "counts": [
+          1,
+          1,
+          0
+        ]
+      }
+    ],
+    "stress": {
+      "passed": 6,
+      "timings": [
+        "Stress test: 1000 tests in 11155ms",
+        "Parallel fastpath timing: serial=11428ms parallel=6679ms"
+      ]
+    },
+    "standalone_snapshot": {
+      "vm": true,
+      "interpreter": true
+    }
+  },
+  "paperclip": {
+    "targeted_passed": 18,
+    "real_candidate_enabled": true
+  },
+  "compatibility_controls": [
+    "snapshot update compared as partial",
+    "legacy row without an ID selected by name"
+  ],
+  "dispatch": {
+    "dispatch_revision": "18b5c737a73904ae942f0bd1c3baa1f77c2bfb40",
+    "results": [
+      {
+        "fixture": "assertion-pass",
+        "eval_exit": 0,
+        "dispatch_accepted": true,
+        "verdict": "pass",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "assertion-fail",
+        "eval_exit": 1,
+        "dispatch_accepted": true,
+        "verdict": "fail",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "selection-blocked",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "blocked"
+      },
+      {
+        "fixture": "setup-error",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "error"
+      }
+    ]
+  },
+  "mutations": [
+    {
+      "mutation": "empty-is-success",
+      "fixture": "all_skip",
+      "detected": true,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "mutation": "discard-late-failure",
+      "fixture": "repeats",
+      "detected": true,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "mutation": "ignore-case-regression",
+      "fixture": "swapped",
+      "detected": true,
+      "diagnostic": "AssertionError "
+    }
+  ],
+  "benchmark": {
+    "workload": "compare the same two saved runs with 100 aligned cases",
+    "runtime": "kujo 1.8.1",
+    "scope": "Interleaved local wall-clock observations with CLI startup. Other qualifications were active.",
+    "wall_ms": {
+      "base": [
+        897.5,
+        903.8,
+        872.9
+      ],
+      "final": [
+        729.4,
+        735.9,
+        734.2
+      ]
+    },
+    "median_ms": {
+      "base": 897.5,
+      "final": 734.2
+    }
+  },
+  "commands": [
+    "KUJO_BIN=<kujo-1.8.1> KUJO_EVAL_CHANGELOG_BASE_REF=<earlier-ref> bash scripts/release_quality_gates.sh",
+    "python3 tests/qualification/qualify.py --source-root <baseline> --kujo <runtime> --only baseline_archive_integrity --only reject_non_run_inputs --only compare_execution_controls --only retry_case_identity --receipt <output>",
+    "python3 tests/qualification/qualify.py --kujo <kujo-1.9.0> --receipt <output>",
+    "kujo test-run tests/<suite>_tests.kujo -v (nine test suites separately)",
+    "kujo run tests/snapshot_storage_tests.kujo",
+    "kujo run --interpreter tests/snapshot_storage_tests.kujo",
+    "KUJO_BIN=<kujo-1.8.1> bash scripts/verify_artifact_contract.sh",
+    "python3 tests/qualification/mutations.py --kujo <runtime> --output <output>",
+    "python3 tests/qualification/dispatch.py ../dispatch --kujo <runtime> --output <output>",
+    "KUJO_EVAL_CANDIDATE_ROOT=<eval> npm test -- tests/eval-native.spec.ts tests/assurance.spec.ts"
+  ],
+  "strata": {
+    "mode": "CONSOLIDATE",
+    "saved": [
+      {
+        "id": "50e1249e-9741-462e-a888-fd6673b49cfd",
+        "title": "Eval retained baselines and stable retry IDs",
+        "kind": "atomic",
+        "exact": true,
+        "concept": true
+      },
+      {
+        "id": "1e07347b-7871-4f4d-94dc-536251445142",
+        "title": "Session Memory \u00b7 Kujo Eval \u00b7 Eval retained evidence release follow-up",
+        "kind": "handoff",
+        "exact": true,
+        "concept": true
+      }
+    ],
+    "session": "01a2161f-27bc-7a33-9cf3-e8cec37d7b6b"
+  },
+  "signalbox": "No captures warranted."
+}
