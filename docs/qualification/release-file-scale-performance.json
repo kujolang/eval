@@ -1,0 +1,206 @@
+{
+  "benchmark": {
+    "runtime": "kujo 1.8.1",
+    "revisions": {
+      "baseline": "edaf87aaf51e20a610a3ee1322ab298a4f9d74a7",
+      "candidate": "39865903cc898c885d77eb710848b9295703cba0"
+    },
+    "cases": 1000,
+    "method": "One warm-up pair followed by alternating timed pairs. CLI includes startup and publication.",
+    "evidence_sha256": "ba96865c775ede4bc3ef4cd0b573bfd8fc4b9ec183e6a89ced1ee66ed12176be",
+    "matched_report_sha256_excluding_duration": "75d35cb06df1f79d6302a9611faa4a75e7b029c8f8fb3d038fb1ed1d61be8c07",
+    "samples": {
+      "baseline": [
+        {
+          "admission_ms": 3687,
+          "engine_ms": 9057,
+          "execution_ms": 5370,
+          "cli_ms": 17784.0
+        },
+        {
+          "admission_ms": 3933,
+          "engine_ms": 9751,
+          "execution_ms": 5818,
+          "cli_ms": 19017.0
+        },
+        {
+          "admission_ms": 3815,
+          "engine_ms": 9458,
+          "execution_ms": 5643,
+          "cli_ms": 17195.8
+        }
+      ],
+      "candidate": [
+        {
+          "admission_ms": 142,
+          "engine_ms": 440,
+          "execution_ms": 298,
+          "cli_ms": 3598.1
+        },
+        {
+          "admission_ms": 152,
+          "engine_ms": 479,
+          "execution_ms": 327,
+          "cli_ms": 4088.8
+        },
+        {
+          "admission_ms": 144,
+          "engine_ms": 466,
+          "execution_ms": 322,
+          "cli_ms": 3834.1
+        }
+      ]
+    },
+    "median_ms": {
+      "baseline": {
+        "admission_ms": 3815,
+        "engine_ms": 9458,
+        "execution_ms": 5643,
+        "cli_ms": 17784.0
+      },
+      "candidate": {
+        "admission_ms": 144,
+        "engine_ms": 466,
+        "execution_ms": 322,
+        "cli_ms": 3834.1
+      }
+    }
+  },
+  "qualification": [
+    {
+      "revision": "39865903cc898c885d77eb710848b9295703cba0",
+      "source_digest": "66f71133fe76e4e81e664145f4b63eb4d9019ae573bfbee4a65da4c90a7f877c",
+      "working_tree_dirty": false,
+      "runtime": "kujo 1.8.1",
+      "executed": 77,
+      "passed": 77,
+      "batch_parity": {
+        "fixture": "existence_batch_parity",
+        "passed": true
+      }
+    },
+    {
+      "revision": "39865903cc898c885d77eb710848b9295703cba0",
+      "source_digest": "66f71133fe76e4e81e664145f4b63eb4d9019ae573bfbee4a65da4c90a7f877c",
+      "working_tree_dirty": true,
+      "runtime": "kujo 1.9.0",
+      "executed": 77,
+      "passed": 77,
+      "batch_parity": {
+        "fixture": "existence_batch_parity",
+        "passed": true
+      }
+    }
+  ],
+  "native": {
+    "passed": 399,
+    "suites": {
+      "benchmark": {
+        "total": 14,
+        "passed": 14,
+        "failed": 0
+      },
+      "cli_integration": {
+        "total": 41,
+        "passed": 41,
+        "failed": 0
+      },
+      "contract": {
+        "total": 149,
+        "passed": 149,
+        "failed": 0
+      },
+      "control_contract": {
+        "total": 3,
+        "passed": 3,
+        "failed": 0
+      },
+      "coverage": {
+        "total": 106,
+        "passed": 106,
+        "failed": 0
+      },
+      "quality": {
+        "total": 4,
+        "passed": 4,
+        "failed": 0
+      },
+      "security": {
+        "total": 75,
+        "passed": 75,
+        "failed": 0
+      },
+      "stress": {
+        "total": 6,
+        "passed": 6,
+        "failed": 0
+      },
+      "watchdog_telemetry": {
+        "total": 1,
+        "passed": 1,
+        "failed": 0
+      }
+    },
+    "stress_observations": [
+      "Stress test: 1000 tests in 427ms",
+      "Parallel fastpath timing: serial=4868ms parallel=994ms"
+    ],
+    "snapshot_vm": true,
+    "snapshot_interpreter": true
+  },
+  "release_gate": {
+    "passed": true,
+    "optional_human_signoff": "skipped"
+  },
+  "artifact_contract": true,
+  "dispatch": {
+    "dispatch_revision": "18b5c737a73904ae942f0bd1c3baa1f77c2bfb40",
+    "results": [
+      {
+        "fixture": "assertion-pass",
+        "eval_exit": 0,
+        "dispatch_accepted": true,
+        "verdict": "pass",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "assertion-fail",
+        "eval_exit": 1,
+        "dispatch_accepted": true,
+        "verdict": "fail",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "selection-blocked",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "blocked"
+      },
+      {
+        "fixture": "setup-error",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "error"
+      }
+    ]
+  },
+  "paperclip": {
+    "revision": "8c2e1664b36cc5dde0171405c5277f2b69a663db",
+    "counts": {
+      "passed": 18
+    },
+    "watchdog_expired": false
+  },
+  "commands": [
+    "python3 tests/qualification/file_scale_benchmark.py --kujo <1.8.1> --baseline-root <edaf87a checkout> --candidate-root <3986590 checkout> --output <path>",
+    "KUJO_BIN=<1.8.1> KUJO_EVAL_CHANGELOG_BASE_REF=edaf87a bash scripts/release_quality_gates.sh",
+    "python3 tests/qualification/qualify.py --kujo <1.9.0> --source-root <candidate checkout> --receipt <path>",
+    "kujo test-run tests/<suite>_tests.kujo -v (nine native test suites, including unchanged stress tests)",
+    "kujo run tests/snapshot_storage_tests.kujo and kujo run --interpreter tests/snapshot_storage_tests.kujo",
+    "KUJO_BIN=<1.8.1> bash scripts/verify_artifact_contract.sh",
+    "python3 tests/qualification/dispatch.py <dispatch-checkout> --kujo <1.8.1> --output <path>",
+    "KUJO_EVAL_CANDIDATE_ROOT=<candidate checkout> npm test -- tests/eval-native.spec.ts tests/assurance.spec.ts"
+  ]
+}
