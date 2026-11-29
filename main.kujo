@@ -21,7 +21,7 @@
 #   eval report
 #   eval compare
 
-from src.eval_core import run_loaded_suite, compare_runs, contract_version
+from src.eval_core import run_loaded_suite, compare_runs, index_case_results, contract_version
 from src.config import init_config, load_config, load_config_text, default_config_path, KNOWN_CHECKS, lint_config_file, policy_explain_config
 from src.report import save_report_with_options, print_report
 from src.snapshot import list_snapshots, delete_snapshot
@@ -519,16 +519,30 @@ func load_retry_selection(output_dir, config) {
     }
     rows := dict_get_or(run, "test_results", null)
     if type(rows) != "array" { return make_result(false, "Saved run lacks case results for --only-failed", {}) }
-    names := {}
+    failed_ids := {}
+    legacy_names := {}
     for row in rows {
         if type(row) != "dict" { return make_result(false, "Saved run contains a malformed case result", {}) }
         if case_outcome(row) == "failed" {
-            name := dict_get_or(row, "name", "")
-            if type(name) != "string" || name == "" { return make_result(false, "Saved failed case is missing its name", {}) }
-            names[name] := true
+            if has_key(row, "id") == 1 {
+                id := row["id"]
+                if type(id) != "string" || id == "" { return make_result(false, "Invalid saved failed case ID", {}) }
+                failed_ids[id] := true
+            } else {
+                name := dict_get_or(row, "name", "")
+                if type(name) != "string" || name == "" { return make_result(false, "Saved failed case is missing its name", {}) }
+                legacy_names[name] := true
+            }
         }
     }
-    return make_result(true, "", {"names": keys(names)})
+    names := []
+    for definition in config["tests"] {
+        name := definition["name"]
+        if has_key(failed_ids, definition["id"]) == 1 || has_key(legacy_names, name) == 1 {
+            names = push(names, name)
+        }
+    }
+    return make_result(true, "", {"names": names})
 }
 
 func command_run(parsed, as_report, config_load_result) {
@@ -1054,8 +1068,10 @@ func show_rendered_report(flags, results, save_data, loaded_from_cache, summary_
 
 func read_comparison_input(path) {
     try {
+        if !path_is_file(path) { return make_result(false, "Comparison input must be a regular file", {}) }
         if file_size(path) > 67108864 { return make_result(false, "Comparison input exceeds 64 MiB", {}) }
         raw := read_file(path)
+        if byte_length(raw) > 67108864 { return make_result(false, "Comparison input exceeds 64 MiB", {}) }
         value := parse_json(raw)
         if type(value) != "dict" { return make_result(false, "Expected a result object", {}) }
         result := value
@@ -1065,8 +1081,10 @@ func read_comparison_input(path) {
             }
             result = value["result"]
         }
-        if dict_get_or(result, "ok", true) == false { return make_result(false, "Input is an execution error", {}) }
-        return make_result(true, "", {"result": result, "sha256": sha256(raw)})
+        if type(result) != "dict" || dict_get_or(result, "ok", true) != true {
+            return make_result(false, "Expected a successful result envelope or a run object", {})
+        }
+        return make_result(true, "", {"result": result, "sha256": sha256(raw), "raw": raw})
     } except err { return make_result(false, "Cannot read comparison input: " + path, {}) }
 }
 
@@ -1099,6 +1117,8 @@ func command_baseline(parsed) {
         print(to_json(make_result(false, "Baseline requires a result with a captured definition digest", {})))
         exit(2)
     }
+    cases := index_case_results(data)
+    if cases["ok"] == false { print(to_json(cases)); exit(2) }
     path := positions[2]
     lease := hold_publication_lease(path + ".lock")
     previous := normalize_string(dict_get_or(parsed["flags"], "previous-sha256", ""), "")
@@ -1110,7 +1130,12 @@ func command_baseline(parsed) {
             exit(2)
         }
         archive := path + "." + previous
-        if path_exists(archive) == false && write_file_replace(archive, read_file(path)) == false {
+        if path_exists(archive) == true {
+            if hash_artifact_file(archive) != previous {
+                print(to_json(make_result(false, "Prior baseline archive digest mismatch", {})))
+                exit(2)
+            }
+        } else if write_file_replace(archive, found["data"]["raw"]) == false {
             print(to_json(make_result(false, "Cannot archive prior baseline", {})))
             exit(2)
         }

@@ -2,7 +2,7 @@
 # are regular workspace-relative files and must pass the policy guard.
 from src.common import dict_get_or, make_result
 from src.checks import evidence_file_allowed
-from src.outcome import verdict_for, case_counts, exit_for
+from src.outcome import verdict_for, case_counts, exit_for, valid_case_outcome
 
 export func valid_digest(value) {
     if type(value) != "string" || len(value) != 64 { return false }
@@ -160,8 +160,7 @@ export func verify_receipt(receipt_path, expected_digest) {
         key := to_json([id, trial_number])
         if type(id) != "string" || id == "" || type(trial_number) != "int" || trial_number < 1 ||
             has_key(seen, key) == 1 ||
-            !contains(["passed", "failed", "skipped", "blocked", "not_executed", "evaluator_error",
-                "invalid_input", "timed_out", "cancelled", "inconclusive"], state) ||
+            !valid_case_outcome(state) ||
             row["passed"] != (state == "passed") || row["skipped"] != (state == "skipped") {
             return make_result(false, "Contradictory case result", {})
         }

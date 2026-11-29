@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Validate comparison input as run data and include seed and snapshot-update mode in comparison eligibility.
+- Verify an existing digest-named baseline archive before replacing the live baseline. Archive the same bytes checked under the lease.
+- Match failed cases by stable ID across display-name changes. Older results without case IDs still match by name.
 - Plan prerequisites before dependent cases, reject unknown or cyclic dependencies before execution, and support reproducible text seeds.
 - Bind `--only-failed` to the saved run for the same suite. Preserve blocked status and evidence validity across repeat cohorts.
 - Keep watch mode active through completed failed evaluations and return the most recent outcome at its polling limit.

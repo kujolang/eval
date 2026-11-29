@@ -31,7 +31,7 @@ For `run` and its summary channel:
 
 Case dependencies use case names. Eval plans prerequisites before dependents, including forward references. Unknown dependencies or cycles are execution errors detected before suite hooks. A text `--seed` makes scheduling reproducible and respects prerequisite ordering. Filters still apply to prerequisites. A dependent is blocked when any prerequisite does not pass in the current trial.
 
-`--only-failed` reads the prior saved result for the selected suite and verifies its result digest when a receipt is present. Legacy results can match by suite name. If no readable saved result is available, run the suite first. The separate `last_failures.json` file is a convenience projection. Watch mode continues after completed failed or inconclusive runs. At its polling limit, it returns the outcome of the latest attempted evaluation, or 0 if it observed no change.
+`--only-failed` reads the prior saved result for the selected suite and verifies its result digest when a receipt is present. It matches current cases by stable ID. Legacy results can match by suite and case name. If no readable saved result is available, run the suite first. The separate `last_failures.json` file is a convenience projection. Watch mode continues after completed failed or inconclusive runs. At its polling limit, it returns the outcome of the latest attempted evaluation, or 0 if it observed no change.
 
 ## Policies
 
@@ -64,16 +64,16 @@ kujo run /path/to/eval/main.kujo baseline before/last_run.json baseline.json
 kujo run /path/to/eval/main.kujo compare baseline.json after/last_run.json --json
 ```
 
-Baselines retain the recorded result and a digest. Replacement requires `--previous-sha256` and archives the previous bytes at a digest-suffixed sibling path. A POSIX publication lease serializes writes to the same baseline. Retain the digest-addressed prior version with its receipt. Compare reports per-case transitions and added, removed or changed definitions. Outcome-only changes can yield both improvement and regression with identical totals.
+Baselines retain the recorded result and a digest. Replacement requires `--previous-sha256` and archives the validated previous bytes at a digest-suffixed sibling path. If that path already exists, the archive bytes must match the requested digest before replacement can proceed. A POSIX publication lease serializes writes to the same baseline. Retain the digest-addressed prior version with its receipt. Compare reports per-case transitions and added, removed or changed definitions. Outcome-only changes can yield both improvement and regression with identical totals.
 
 | Eligibility | Interpretation |
 |---|---|
 | `strictly_comparable` | Matching suite bytes, selection, trial count and supplied comparison context for the same subject family. Candidate bytes can change. |
 | `compatible` | Matching suite and selection with no explicit environment/oracle context. Assess environment equivalence separately. |
-| `partially_comparable` | Changed suite, identity context, selection, or cohort size. Case observations are visible. No regression or improvement conclusion is issued. |
+| `partially_comparable` | Changed suite, identity context, selection, execution controls such as the seed or snapshot-update mode, or cohort size. Case observations are visible. No regression or improvement conclusion is issued. |
 | `incompatible` | Different stable suite or subject identity. |
 | `legacy_unverified` | Missing modern suite/definition identity. Aggregate counts and available rows are descriptive. |
 
-`compare` exits 0 when it successfully produces a comparison, including an incompatible comparison. Automation must inspect the eligibility and case transitions. Invalid comparison files exit 2. See the [migration guide](MIGRATION.md).
+`compare` exits 0 when it successfully produces a comparison, including an incompatible comparison. Automation must inspect the eligibility and case transitions. Files must contain saved run data, a baseline envelope, or recognizable legacy run counts. Portable projections and artifact manifests are separate formats. Malformed case results and invalid comparison files exit 2. See the [migration guide](MIGRATION.md).
 
 The CLI uses a POSIX publication lease for output directories and baseline updates. Readers must verify complete receipts. Shared or hostile filesystems require a controlled runner.

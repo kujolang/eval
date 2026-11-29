@@ -1,6 +1,11 @@
 # Canonical case, trial and gate semantics shared by execution and reports.
 from src.common import make_result, dict_get_or, normalize_string, contains_text
 
+export func valid_case_outcome(state) {
+    return contains(["passed", "failed", "skipped", "blocked", "not_executed", "evaluator_error",
+        "invalid_input", "timed_out", "cancelled", "inconclusive"], state)
+}
+
 export func case_outcome(row) {
     explicit := dict_get_or(row, "outcome", "")
     if explicit != "" { return explicit }

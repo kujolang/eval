@@ -564,6 +564,64 @@ def watch_resume(d):
             if process.poll() is None:
                 process.kill()
 
+def baseline_archive_integrity(d):
+    d.run([file_case("first")], "--output-dir", "out")
+    first = d.cli("baseline", "out/last_run.json", "baseline.json")
+    assert first.returncode == 0
+    baseline_file = d.cwd / "baseline.json"
+    original = baseline_file.read_bytes()
+    prior = digest(original)
+    archived = d.cwd / f"baseline.json.{prior}"
+    archived.write_text("unrelated archive bytes")
+    d.run([file_case("second")], "--output-dir", "out")
+    args = ("baseline", "out/last_run.json", "baseline.json", "--previous-sha256", prior)
+    assert d.cli(*args).returncode == 2
+    assert baseline_file.read_bytes() == original
+    assert archived.read_text() == "unrelated archive bytes"
+    archived.write_bytes(original)
+    assert d.cli(*args).returncode == 0
+    assert archived.read_bytes() == original
+
+def reject_non_run_inputs(d):
+    d.run([file_case("first")], "--output-dir", "out", "--artifact-checksums")
+    source = "out/last_run.json"
+    for artifact in ("out/artifact-manifest.json", "out/evaluation-result.json"):
+        assert d.cli("compare", source, artifact).returncode == 2
+    broken = json.loads(d.read("last_run.json"))
+    broken["data"]["test_results"] = [None]
+    (d.cwd / "broken.json").write_text(json.dumps(broken))
+    assert d.cli("compare", source, "broken.json").returncode == 2
+    assert d.cli("baseline", "broken.json", "baseline.json").returncode == 2
+    broken = json.loads(d.read("last_run.json"))
+    broken["data"]["test_results"][0]["outcome"] = "not-a-result"
+    (d.cwd / "broken.json").write_text(json.dumps(broken))
+    assert d.cli("compare", source, "broken.json").returncode == 2
+    legacy = {"suite_name": "legacy", "passed": 1, "failed": 0, "total": 1}
+    (d.cwd / "legacy.json").write_text(json.dumps(legacy))
+    result = d.cli("compare", source, "legacy.json")
+    assert result.returncode == 0 and json.loads(result.stdout)["data"]["eligibility"] == "legacy_unverified"
+
+def compare_execution_controls(d):
+    config = [file_case("A"), file_case("B")]
+    d.run(config, "--output-dir", "before", "--seed", "first")
+    (d.cwd / "present").unlink()
+    d.run(config, "--output-dir", "after", "--seed", "second")
+    result = d.cli("compare", "before/last_run.json", "after/last_run.json")
+    comparison = json.loads(result.stdout)["data"]
+    assert comparison["eligibility"] == "partially_comparable" and comparison["regression"] is False
+    d.run(config, "--output-dir", "matching", "--seed", "first")
+    result = d.cli("compare", "before/last_run.json", "matching/last_run.json")
+    assert json.loads(result.stdout)["data"]["regression"] is True
+
+def retry_case_identity(d):
+    run, _ = d.run([file_case("old display name", False, id="fixed-key")], "--output-dir", "out")
+    assert run.returncode == 1
+    checks = [file_case("renamed", id="fixed-key"), file_case("old display name", False, id="different-key")]
+    run, data = d.run(checks, "--output-dir", "out", "--only-failed")
+    assert run.returncode == 0
+    assert {item["id"]: item["outcome"] for item in data["test_results"]} == {
+        "fixed-key": "passed", "different-key": "skipped"}
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -571,7 +629,8 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           independent_release, interrupted_run, symlink_and_binary, missing_input, lifecycle_prefetch,
           file_path_parity, minimum_trials, strict_negative_absence, concurrent_publication, subjective_oracle,
           coherent_report_publication, safe_report_cache, manifest_completeness, frozen_cli_trials, receipt_semantics,
-          dependency_order, retry_suite_binding, cohort_projection, watch_resume]
+          dependency_order, retry_suite_binding, cohort_projection, watch_resume,
+          baseline_archive_integrity, reject_non_run_inputs, compare_execution_controls, retry_case_identity]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
