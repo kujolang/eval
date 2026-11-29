@@ -1,0 +1,348 @@
+{
+  "starting_revision": "f4d071a1a17b43f8c3cb48db8325a14d81fd99c0",
+  "verified_revision": "534813e56d13c04c0e7ac940dbafdd694d61d9d8",
+  "baseline_controls": {
+    "revision": "f4d071a1a17b43f8c3cb48db8325a14d81fd99c0",
+    "source_digest": "73ebf3a2bea1dd1d62dcb5a372ffeb5f8ed86c6b02bf89824590d79c9efd35a2",
+    "working_tree_dirty": false,
+    "runtime": "kujo 1.8.1",
+    "results": [
+      {
+        "fixture": "file_byte_thresholds",
+        "passed": false,
+        "diagnostic": "AssertionError "
+      },
+      {
+        "fixture": "invalid_file_threshold",
+        "passed": false,
+        "diagnostic": "AssertionError "
+      },
+      {
+        "fixture": "binary_file_comparison",
+        "passed": false,
+        "diagnostic": "AssertionError "
+      },
+      {
+        "fixture": "bounded_file_diagnostics",
+        "passed": false,
+        "diagnostic": "KeyError 'diagnostics_truncated'"
+      }
+    ]
+  },
+  "candidate_controls": [
+    {
+      "revision": "534813e56d13c04c0e7ac940dbafdd694d61d9d8",
+      "source_digest": "4637c3c8a2afb363bd4ef3b50b215004df90931fae4fb8622c1b26320dd4e19e",
+      "working_tree_dirty": false,
+      "runtime": "kujo 1.8.1",
+      "executed": 76,
+      "passed": 76,
+      "new_controls": [
+        {
+          "fixture": "file_byte_thresholds",
+          "passed": true
+        },
+        {
+          "fixture": "invalid_file_threshold",
+          "passed": true
+        },
+        {
+          "fixture": "binary_file_comparison",
+          "passed": true
+        },
+        {
+          "fixture": "bounded_file_diagnostics",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "revision": "534813e56d13c04c0e7ac940dbafdd694d61d9d8",
+      "source_digest": "4637c3c8a2afb363bd4ef3b50b215004df90931fae4fb8622c1b26320dd4e19e",
+      "working_tree_dirty": false,
+      "runtime": "kujo 1.9.0",
+      "executed": 76,
+      "passed": 76,
+      "new_controls": [
+        {
+          "fixture": "file_byte_thresholds",
+          "passed": true
+        },
+        {
+          "fixture": "invalid_file_threshold",
+          "passed": true
+        },
+        {
+          "fixture": "binary_file_comparison",
+          "passed": true
+        },
+        {
+          "fixture": "bounded_file_diagnostics",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "release_gate": {
+    "baseline_local_attempt_pass": false,
+    "baseline_local_timeout_fixtures": [
+      "command_length_limit_bytes"
+    ],
+    "baseline_timeout_targeted_rerun_passed": true,
+    "baseline_prior_qualification": "docs/qualification/release-command-evidence-hardening.json",
+    "candidate_pass": true,
+    "optional_human_signoff": "skipped"
+  },
+  "native": {
+    "passed": 399,
+    "suites": {
+      "benchmark": {
+        "total": 14,
+        "passed": 14,
+        "failed": 0
+      },
+      "cli_integration": {
+        "total": 41,
+        "passed": 41,
+        "failed": 0
+      },
+      "contract": {
+        "total": 149,
+        "passed": 149,
+        "failed": 0
+      },
+      "control_contract": {
+        "total": 3,
+        "passed": 3,
+        "failed": 0
+      },
+      "coverage": {
+        "total": 106,
+        "passed": 106,
+        "failed": 0
+      },
+      "quality": {
+        "total": 4,
+        "passed": 4,
+        "failed": 0
+      },
+      "security": {
+        "total": 75,
+        "passed": 75,
+        "failed": 0
+      },
+      "stress": {
+        "total": 6,
+        "passed": 6,
+        "failed": 0
+      },
+      "watchdog_telemetry": {
+        "total": 1,
+        "passed": 1,
+        "failed": 0
+      }
+    },
+    "initial_candidate_benchmark": {
+      "total": 14,
+      "passed": 11,
+      "failed": 3
+    },
+    "baseline_stress": {
+      "counts": {
+        "total": 6,
+        "passed": 6,
+        "failed": 0
+      },
+      "observations": [
+        "Stress test: 1000 tests in 14946ms",
+        "Parallel fastpath timing: serial=12721ms parallel=7440ms"
+      ]
+    },
+    "candidate_stress": {
+      "counts": {
+        "total": 6,
+        "passed": 6,
+        "failed": 0
+      },
+      "observations": [
+        "Stress test: 1000 tests in 12681ms",
+        "Parallel fastpath timing: serial=23025ms parallel=9171ms"
+      ]
+    },
+    "snapshot_vm": true,
+    "snapshot_interpreter": true
+  },
+  "artifact_contract": true,
+  "dispatch": {
+    "dispatch_revision": "18b5c737a73904ae942f0bd1c3baa1f77c2bfb40",
+    "results": [
+      {
+        "fixture": "assertion-pass",
+        "eval_exit": 0,
+        "dispatch_accepted": true,
+        "verdict": "pass",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "assertion-fail",
+        "eval_exit": 1,
+        "dispatch_accepted": true,
+        "verdict": "fail",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "selection-blocked",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "blocked"
+      },
+      {
+        "fixture": "setup-error",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "error"
+      }
+    ]
+  },
+  "paperclip": {
+    "revision": "8c2e1664b36cc5dde0171405c5277f2b69a663db",
+    "default_targeted": {
+      "counts": {
+        "failed": 1,
+        "passed": 17
+      },
+      "watchdog_expired": true,
+      "enospc": false
+    },
+    "diagnostic_watchdog_ms": 20000,
+    "baseline_isolated_default": {
+      "counts": {
+        "failed": 1,
+        "skipped": 9
+      },
+      "watchdog_expired": true,
+      "enospc": false
+    },
+    "candidate_isolated_default": {
+      "counts": {
+        "failed": 1,
+        "skipped": 9
+      },
+      "watchdog_expired": false,
+      "enospc": true
+    },
+    "diagnostic_targeted": {
+      "counts": {
+        "passed": 18
+      },
+      "watchdog_expired": false,
+      "enospc": false
+    }
+  },
+  "additional_controls": {
+    "sparse_size_observed": 268435456,
+    "basename_and_full_path_policy_parity": true
+  },
+  "benchmark": {
+    "method": "One warmup and three alternating trials per arm and scenario on the same host",
+    "observations": {
+      "file-existence": {
+        "cases": 250,
+        "samples": {
+          "base": [
+            {
+              "engine_ms": 1855,
+              "wall_ms": 7681.8
+            },
+            {
+              "engine_ms": 1691,
+              "wall_ms": 7488.7
+            },
+            {
+              "engine_ms": 2104,
+              "wall_ms": 7641.5
+            }
+          ],
+          "candidate": [
+            {
+              "engine_ms": 1668,
+              "wall_ms": 7434.3
+            },
+            {
+              "engine_ms": 2196,
+              "wall_ms": 8289.6
+            },
+            {
+              "engine_ms": 1852,
+              "wall_ms": 8187.2
+            }
+          ]
+        },
+        "median_engine_ms": {
+          "base": 1855,
+          "candidate": 1852
+        },
+        "median_wall_ms": {
+          "base": 7641.5,
+          "candidate": 8187.2
+        }
+      },
+      "file-size": {
+        "cases": 24,
+        "samples": {
+          "base": [
+            {
+              "engine_ms": 744,
+              "wall_ms": 2109.9
+            },
+            {
+              "engine_ms": 622,
+              "wall_ms": 1873.3
+            },
+            {
+              "engine_ms": 485,
+              "wall_ms": 1592.1
+            }
+          ],
+          "candidate": [
+            {
+              "engine_ms": 683,
+              "wall_ms": 2204.5
+            },
+            {
+              "engine_ms": 640,
+              "wall_ms": 1840.4
+            },
+            {
+              "engine_ms": 570,
+              "wall_ms": 1658.3
+            }
+          ]
+        },
+        "median_engine_ms": {
+          "base": 622,
+          "candidate": 640
+        },
+        "median_wall_ms": {
+          "base": 1873.3,
+          "candidate": 1840.4
+        }
+      }
+    }
+  },
+  "commands": [
+    "KUJO_BIN=<1.8.1> KUJO_EVAL_CHANGELOG_BASE_REF=<actual base ref> bash scripts/release_quality_gates.sh (clean baseline and candidate)",
+    "python3 tests/qualification/qualify.py --source-root <baseline checkout> --kujo <1.8.1> --only <each of the four baseline fixtures> --receipt <path>",
+    "python3 tests/qualification/qualify.py --kujo <1.9.0> --receipt <path>",
+    "kujo test-run tests/<suite>_tests.kujo -v (nine candidate suites, benchmark retried, same stress suite on the baseline)",
+    "kujo run tests/snapshot_storage_tests.kujo and kujo run --interpreter tests/snapshot_storage_tests.kujo",
+    "KUJO_BIN=<1.8.1> bash scripts/verify_artifact_contract.sh",
+    "python3 tests/qualification/dispatch.py <dispatch-checkout> --kujo <1.8.1> --output <path>",
+    "KUJO_EVAL_CANDIDATE_ROOT=<candidate checkout> npm test -- tests/eval-native.spec.ts tests/assurance.spec.ts",
+    "KUJO_EVAL_CANDIDATE_ROOT=<each checkout> npm test -- tests/eval-native.spec.ts -t 'qualifies all exit classes against the real Eval candidate'",
+    "KUJO_EVAL_CANDIDATE_ROOT=<candidate checkout> npm test -- --testTimeout 20000 tests/eval-native.spec.ts tests/assurance.spec.ts (diagnostic)",
+    "kujo run <checkout>/main.kujo run --output-dir out --json (250 flat existence cases, then 24 size cases over one 2 MiB file, three alternating timed pairs each)"
+  ]
+}
