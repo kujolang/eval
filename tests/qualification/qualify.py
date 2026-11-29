@@ -883,6 +883,75 @@ def snapshot_file_input(d):
     run, data = d.run([check], "--output-dir", "out")
     assert run.returncode == 2 and data["test_results"][0]["outcome"] == "evaluator_error"
 
+def process_case(check, command, **params):
+    return {"name": check, "check": check, "params": {"command": command, **params}}
+
+def command_unavailable_status(d):
+    unavailable = d.cwd / "fixture-unlaunchable"
+    unavailable.write_text("#!/bin/sh\nexit 0\n")
+    unavailable.chmod(0o600)
+    checks = [
+        process_case("command_fails", "./fixture-unlaunchable"),
+        process_case("exit_code_equals", "./fixture-unlaunchable", expected=126),
+        process_case("output_does_not_contain", "./fixture-unlaunchable", expected="marker"),
+        process_case("command_stdout_json_path_equals", "missing-qualification-program", json_path="value", expected=1),
+        process_case("command_timing_less_than", "missing-qualification-program", max_ms=10000),
+    ]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 2
+    assert [row["outcome"] for row in data["test_results"]] == ["evaluator_error"] * 5
+    assert [row["details"]["exit_code"] for row in data["test_results"]] == [126, 126, 126, 127, 127]
+
+def command_timing_requires_success(d):
+    run, data = d.run([process_case("command_timing_less_than", "exit 7", max_ms=10000)],
+                      "--output-dir", "out")
+    row = data["test_results"][0]
+    assert run.returncode == 1 and row["outcome"] == "failed"
+    assert row["details"]["exit_code"] == 7 and row["details"]["elapsed_ms"] >= 0
+    controls = [process_case("command_fails", "exit 7"),
+                process_case("output_contains", "printf expected; exit 7", expected="expected"),
+                process_case("exit_code_equals", "exit 7", expected=7),
+                process_case("command_timing_less_than", "exit 0", max_ms=10000)]
+    run, data = d.run(controls, "--output-dir", "out")
+    assert run.returncode == 0 and data["passed"] == 4
+
+def command_truncated_stdout(d):
+    producer = d.cwd / "producer.py"
+    producer.write_text("import sys\nsys.stdout.buffer.write(b'a' * (10 * 1024 * 1024) + b'forbidden')\n")
+    command = "python3 producer.py"
+    run, data = d.run([process_case("output_does_not_contain", command, expected="forbidden"),
+                       process_case("output_contains", command, expected="[TRUNCATED:")],
+                      "--output-dir", "out")
+    assert run.returncode == 2
+    assert [row["outcome"] for row in data["test_results"]] == ["evaluator_error"] * 2
+    assert all(row["details"]["stdout_truncated"] for row in data["test_results"])
+    run, data = d.run([process_case("output_contains", "printf '[TRUNCATED:'", expected="[TRUNCATED:")],
+                      "--output-dir", "out")
+    assert run.returncode == 0 and data["passed"] == 1
+
+def command_signal_state(d):
+    script = d.cwd / "stop.py"
+    script.write_text("import os, signal\nos.kill(os.getpid(), signal.SIGTERM)\n")
+    run, data = d.run([process_case("command_stdout_json_path_equals", "exec python3 stop.py",
+                                   json_path="value", expected=1)], "--output-dir", "out")
+    row = data["test_results"][0]
+    assert run.returncode == 2 and row["outcome"] == "cancelled"
+    assert row["details"]["exit_code"] < 0
+    run, data = d.run([file_case("blocked")], "--output-dir", "hook", setup="exec python3 stop.py")
+    assert run.returncode == 2 and data["test_results"][0]["outcome"] == "blocked"
+    assert data["lifecycle"][0]["outcome"] == "cancelled"
+
+def command_length_limit_bytes(d):
+    prefix = "printf '%s' '"
+    suffix = "'"
+    over_limit = prefix + "é" * 16384 + suffix
+    run, data = d.run([process_case("command_succeeds", over_limit)], "--output-dir", "out")
+    assert run.returncode == 2 and data["test_results"][0]["outcome"] == "invalid_input"
+    inside = prefix + "é" * ((32768 - len(prefix) - len(suffix)) // 2) + suffix
+    assert len(inside.encode()) <= 32768
+    run, data = d.run([process_case("command_succeeds", inside)], "--output-dir", "out")
+    assert run.returncode == 0 and data["test_results"][0]["outcome"] == "passed"
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -897,7 +966,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           cached_receipt_binding, receipt_aggregate_consistency, cached_machine_summary,
           cached_report_manifest_integrity, compact_execution_rate, snapshot_literal_bytes,
           snapshot_requires_successful_producer, strict_snapshot_update_modes, snapshot_empty_line_diff,
-          snapshot_missing_oracle, snapshot_file_input]
+          snapshot_missing_oracle, snapshot_file_input, command_unavailable_status,
+          command_timing_requires_success, command_truncated_stdout, command_signal_state,
+          command_length_limit_bytes]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

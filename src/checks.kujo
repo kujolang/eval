@@ -555,6 +555,8 @@ func run_shell_with_policy(command, command_policy) {
 	exit_val := -1
 	ok_flag := false
 	error_msg := ""
+	failure_outcome := "evaluator_error"
+	stdout_truncated := false
 
 	if type(command) != "string" || trim(command) == "" {
 		error_msg = "Empty or invalid command"
@@ -563,19 +565,21 @@ func run_shell_with_policy(command, command_policy) {
 			"stderr": stderr_val,
 			"exit_code": exit_val,
 			"ok": ok_flag,
-			"error": error_msg
+			"error": error_msg,
+			"failure_outcome": "invalid_input"
 		}
 	}
 
 	cmd := trim(command)
-	if len(cmd) > MAX_COMMAND_LENGTH {
+	if byte_length(cmd) > MAX_COMMAND_LENGTH {
 		error_msg = "Command rejected: exceeds maximum length of " + to_string(MAX_COMMAND_LENGTH) + " bytes"
 		return {
 			"stdout": stdout_val,
 			"stderr": stderr_val,
 			"exit_code": exit_val,
 			"ok": ok_flag,
-			"error": error_msg
+			"error": error_msg,
+			"failure_outcome": "invalid_input"
 		}
 	}
 
@@ -601,6 +605,7 @@ func run_shell_with_policy(command, command_policy) {
 			"exit_code": exit_val,
 			"ok": ok_flag,
 			"error": error_msg,
+			"failure_outcome": "invalid_input",
 			"redaction_hits": redaction_hits,
 			"redaction_patterns": redaction_patterns
 		}
@@ -657,7 +662,6 @@ func run_shell_with_policy(command, command_policy) {
 			timed_out = timed_out_raw
 		}
 
-		stdout_truncated := false
 		stdout_truncated_raw := proc.stdout_truncated
 		if type(stdout_truncated_raw) == "bool" {
 			stdout_truncated = stdout_truncated_raw
@@ -685,17 +689,25 @@ func run_shell_with_policy(command, command_policy) {
 		}
 
 		if timed_out {
-			ok_flag = false
+			failure_outcome = "timed_out"
 			if timeout_ms > 0 {
 				error_msg = "Command timed out after " + to_string(timeout_ms) + "ms and was terminated"
 			} else {
 				error_msg = "Command timed out and was terminated"
 			}
+		} else if type(exit_raw) != "int" {
+			error_msg = "Command did not report an exit status"
+		} else if exit_val == 126 || exit_val == 127 {
+			error_msg = "Command unavailable or could not be invoked (exit " + to_string(exit_val) + ")"
+		} else if exit_val < 0 {
+			failure_outcome = "cancelled"
+			error_msg = "Command was interrupted"
 		} else {
+			failure_outcome = ""
 			ok_flag = true
 		}
 	} except err {
-		error_msg = "Failed to execute command: " + cmd
+		error_msg = "Failed to execute command"
 	}
 
 	return {
@@ -704,11 +716,35 @@ func run_shell_with_policy(command, command_policy) {
 		"exit_code": exit_val,
 		"ok": ok_flag,
 		"error": error_msg,
+		"failure_outcome": failure_outcome,
+		"stdout_truncated": stdout_truncated,
 		"timeout_ms": timeout_ms,
 		"redaction_hits": redaction_hits,
 		"redaction_patterns": redaction_patterns,
 		"redaction_audit_enabled": redaction_audit_mode
 	}
+}
+
+# Output assertions consume a complete observation, never the capture diagnostic.
+func run_shell_for_stdout(command, command_policy) {
+	result := run_shell_with_policy(command, command_policy)
+	if result["ok"] && dict_get_or(result, "stdout_truncated", false) {
+		result["ok"] = false
+		result["failure_outcome"] = "evaluator_error"
+		result["error"] = "Command stdout exceeded the capture limit"
+		if len(result["stdout"]) > 2048 { result["stdout"] = substring(result["stdout"], 0, 2048) }
+	}
+	return result
+}
+
+func command_check_error(check, result, details) {
+	message := "Command execution failed: " + result["error"]
+	details["exit_code"] := result["exit_code"]
+	if dict_get_or(result, "stdout_truncated", false) { details["stdout_truncated"] := true }
+	return make_result(false, message, {
+		"check": check, "message": message, "details": details,
+		"outcome": result["failure_outcome"]
+	})
 }
 
 func maybe_add_redaction_audit(details, command_policy, shell_result) {
@@ -830,7 +866,7 @@ export func check_command_succeeds(params) {
 		return make_check_success("command_succeeds", "Command succeeded (exit 0)", details)
 	}
 	if result["ok"] == false {
-		return make_check_error("command_succeeds", "Command execution failed: " + result["error"], details)
+		return command_check_error("command_succeeds", result, details)
 	}
 	return make_check_error("command_succeeds", "Command failed with exit code " + to_string(result["exit_code"]), details)
 }
@@ -859,7 +895,7 @@ export func check_command_fails(params) {
 	details = maybe_add_redaction_audit(details, command_policy, result)
 
 	if result["ok"] == false {
-		return make_check_error("command_fails", "Command execution failed: " + result["error"], details)
+		return command_check_error("command_fails", result, details)
 	}
 
 	ok := result["exit_code"] != 0
@@ -896,7 +932,7 @@ export func check_exit_code_equals(params) {
 	details = maybe_add_redaction_audit(details, command_policy, result)
 
 	if result["ok"] == false {
-		return make_check_error("exit_code_equals", "Command execution failed: " + result["error"], details)
+		return command_check_error("exit_code_equals", result, details)
 	}
 
 	ok := result["exit_code"] == expected_code
@@ -1014,7 +1050,7 @@ export func check_output_contains(params) {
 	if command == "" { return make_check_error("output_contains", "No command specified", {"command": "", "expected": expected}) }
 	if expected == "" { return make_check_error("output_contains", "No expected text specified", {"command": command_for_evidence(command, params), "expected": ""}) }
 
-	result := run_shell_with_policy(command, command_policy)
+	result := run_shell_for_stdout(command, command_policy)
 	if result["ok"] == false {
 		details := {
 			"command": command_for_evidence(command, params),
@@ -1027,7 +1063,7 @@ export func check_output_contains(params) {
 			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
 		}
 		details = maybe_add_redaction_audit(details, command_policy, result)
-		return make_check_error("output_contains", "Command execution failed: " + result["error"], details)
+		return command_check_error("output_contains", result, details)
 	}
 
 	stdout := result["stdout"]
@@ -1056,7 +1092,7 @@ export func check_output_does_not_contain(params) {
 	if command == "" { return make_check_error("output_does_not_contain", "No command specified", {"command": "", "expected": unexpected}) }
 	if unexpected == "" { return make_check_error("output_does_not_contain", "No expected text specified", {"command": command_for_evidence(command, params), "expected": ""}) }
 
-	result := run_shell_with_policy(command, command_policy)
+	result := run_shell_for_stdout(command, command_policy)
 	if result["ok"] == false {
 		details := {
 			"command": command_for_evidence(command, params),
@@ -1069,7 +1105,7 @@ export func check_output_does_not_contain(params) {
 			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
 		}
 		details = maybe_add_redaction_audit(details, command_policy, result)
-		return make_check_error("output_does_not_contain", "Command execution failed: " + result["error"], details)
+		return command_check_error("output_does_not_contain", result, details)
 	}
 
 	stdout := result["stdout"]
@@ -1243,7 +1279,7 @@ export func check_snapshot_matches(params) {
 		}
 	} else if command != "" {
 		command_policy := command_policy_from_params(params)
-		result := run_shell_with_policy(command, command_policy)
+		result := run_shell_for_stdout(command, command_policy)
 		if result["ok"] == false {
 			failure_details := {
 				"name": name,
@@ -1254,7 +1290,7 @@ export func check_snapshot_matches(params) {
 				"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
 			}
 			failure_details = maybe_add_redaction_audit(failure_details, command_policy, result)
-			return make_check_error("snapshot_matches", "Command execution failed: " + result["error"], failure_details)
+			return command_check_error("snapshot_matches", result, failure_details)
 		}
 		if result["exit_code"] != 0 {
 			failure_details := {"name": name, "exit_code": result["exit_code"],
@@ -1483,7 +1519,7 @@ export func check_output_matches_glob(params) {
 		return make_check_error("output_matches_glob", "No pattern specified", {"command": command_for_evidence(command, params), "pattern": ""})
 	}
 
-	result := run_shell_with_policy(command, command_policy)
+	result := run_shell_for_stdout(command, command_policy)
 	if result["ok"] == false {
 		details := {
 			"command": command_for_evidence(command, params),
@@ -1495,7 +1531,7 @@ export func check_output_matches_glob(params) {
 			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
 		}
 		details = maybe_add_redaction_audit(details, command_policy, result)
-		return make_check_error("output_matches_glob", "Command execution failed: " + result["error"], details)
+		return command_check_error("output_matches_glob", result, details)
 	}
 
 	stdout := result["stdout"]
@@ -1814,7 +1850,7 @@ export func check_command_stdout_json_path_equals(params) {
 	if command == "" { return make_check_error("command_stdout_json_path_equals", "No command specified", {"json_path": json_path}) }
 	if json_path == "" { return make_check_error("command_stdout_json_path_equals", "No json_path specified", {"command": command_for_evidence(command, params)}) }
 
-	result := run_shell_with_policy(command, command_policy)
+	result := run_shell_for_stdout(command, command_policy)
 	if result["ok"] == false {
 		failure_details := {
 			"command": command_for_evidence(command, params),
@@ -1825,7 +1861,7 @@ export func check_command_stdout_json_path_equals(params) {
 			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
 		}
 		failure_details = maybe_add_redaction_audit(failure_details, command_policy, result)
-		return make_check_error("command_stdout_json_path_equals", "Command failed: " + result["error"], failure_details)
+		return command_check_error("command_stdout_json_path_equals", result, failure_details)
 	}
 
 	source := result["stdout"]
@@ -1943,13 +1979,14 @@ export func check_command_timing_less_than(params) {
 			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
 		}
 		details = maybe_add_redaction_audit(details, command_policy, result)
-		return make_check_error("command_timing_less_than", "Command failed: " + result["error"], details)
+		return command_check_error("command_timing_less_than", result, details)
 	}
 
 	details := {
 		"command": command_for_evidence(command, params),
 		"max_ms": max_ms,
 		"elapsed_ms": elapsed,
+		"exit_code": result["exit_code"],
 		"allowed_commands": dict_get_or(command_policy, "allowed_commands", []),
 		"allowed_command_patterns": dict_get_or(command_policy, "allowed_command_patterns", []),
 		"blocked_arg_patterns": dict_get_or(command_policy, "blocked_arg_patterns", []),
@@ -1957,6 +1994,10 @@ export func check_command_timing_less_than(params) {
 	}
 	details = maybe_add_redaction_audit(details, command_policy, result)
 
+	if result["exit_code"] != 0 {
+		return make_check_error("command_timing_less_than",
+			"Command failed with exit code " + to_string(result["exit_code"]), details)
+	}
 	if elapsed < max_ms {
 		return make_check_success("command_timing_less_than", "Command completed in " + to_string(elapsed) + "ms (under " + to_string(max_ms) + "ms)", details)
 	}
@@ -2108,7 +2149,7 @@ export func check_stdout_json_matches_shape(params) {
 	command_policy := command_policy_from_params(params)
 	if command == "" { return make_check_error("stdout_json_matches_shape", "No command specified", {}) }
 
-	result := run_shell_with_policy(command, command_policy)
+	result := run_shell_for_stdout(command, command_policy)
 	if result["ok"] == false {
 		details := {
 			"command": command_for_evidence(command, params),
@@ -2119,7 +2160,7 @@ export func check_stdout_json_matches_shape(params) {
 			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
 		}
 		details = maybe_add_redaction_audit(details, command_policy, result)
-		return make_check_error("stdout_json_matches_shape", "Command execution failed: " + result["error"], details)
+		return command_check_error("stdout_json_matches_shape", result, details)
 	}
 
 	stdout := result["stdout"]

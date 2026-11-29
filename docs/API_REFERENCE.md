@@ -47,7 +47,7 @@ Policy helpers normalize `policy_profile` and `path_policy_profile` values into 
 - `check_command_succeeds(params)` — Asserts command exits 0
 - `check_command_fails(params)` — Asserts command exits non-zero
 - `check_exit_code_equals(params)` — Asserts specific exit code
-- `check_command_timing_less_than(params)` — Asserts command under max_ms
+- `check_command_timing_less_than(params)` — Asserts a successful command completes under max_ms
 
 ### File Checks
 - `check_file_exists(params)` — Asserts file exists

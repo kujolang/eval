@@ -801,10 +801,9 @@ func run_hook(phase, command, policy, case_name, attempt) {
 	process := run_shell_with_command_policy(command, policy)
 	outcome := "passed"
 	code := dict_get_or(process, "exit_code", -1)
-	error := normalize_string(dict_get_or(process, "error", ""), "")
-	if contains_text(error, "Command timed out") { outcome = "timed_out" }
-	else if error == "" && code < 0 { outcome = "cancelled" }
-	else if dict_get_or(process, "ok", false) == false || code != 0 { outcome = "evaluator_error" }
+	failure := dict_get_or(process, "failure_outcome", "")
+	if failure == "timed_out" || failure == "cancelled" { outcome = failure }
+	else if !process["ok"] || code != 0 { outcome = "evaluator_error" }
 	return {"phase": phase, "case_name": case_name, "attempt": attempt, "outcome": outcome,
 		"exit_code": code, "duration_ms": time() - started,
 		"stderr": bounded_check_details({"stderr": dict_get_or(process, "stderr", "")})["stderr"]}
@@ -813,7 +812,7 @@ func run_hook(phase, command, policy, case_name, attempt) {
 func bounded_check_details(details) {
 	if type(details) != "dict" || len(to_json(details)) <= 8192 { return details }
 	bounded := {"diagnostics_truncated": true}
-	for key in ["exit_code", "status", "path", "stdout", "stderr", "error"] {
+	for key in ["exit_code", "status", "path", "stdout", "stderr", "error", "stdout_truncated"] {
 		if has_key(details, key) == 1 {
 			value := details[key]
 			if type(value) == "string" && len(value) > 2048 { value = substring(value, 0, 2048) }

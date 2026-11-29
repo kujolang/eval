@@ -87,6 +87,10 @@ Each test in the `tests` array:
 |-------|------|----------|-------------|
 | `command` | string | Yes | Shell command to execute |
 
+Shell commands are limited to 32 KiB of UTF-8 text after trimming. Eval interprets shell statuses 126 and 127 as evaluator errors. A signal interruption reported by the runtime is cancelled, and a deadline is timed out. Other nonzero statuses remain valid observations for failure, exit-code, and output assertions. Timing checks and command-backed snapshots require exit zero.
+
+Checks that inspect stdout require a complete capture. If stdout exceeds the 10 MiB capture limit, Eval returns an evaluator error and records that the capture was truncated. Diagnostic preview text does not participate in an assertion.
+
 ### `command_fails`
 
 ```json

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Classify unavailable commands, interruption, and timeout before evaluating assertions or lifecycle results.
+- Reject truncated stdout as assertion evidence, require a zero exit for timing checks, and measure the command length limit in UTF-8 bytes.
+
 - Support bounded workspace file inputs for snapshots, preserve exact snapshot text, and require a successful command before comparing or updating a snapshot.
 - Reject all supported snapshot-update forms in strict mode, distinguish missing or unreadable baselines from mismatches, and show added or removed empty lines in diffs.
 
