@@ -230,28 +230,28 @@ func prune_aux_backup_artifacts(output_dir, max_files) {
 }
 
 func make_summary_payload(results_data) {
-    passed := dict_get_or(results_data, "passed", 0)
-    failed := dict_get_or(results_data, "failed", 0)
-    skipped := dict_get_or(results_data, "skipped", 0)
-    total := dict_get_or(results_data, "total", 0)
+    passed := get(results_data, "passed", 0)
+    failed := get(results_data, "failed", 0)
+    skipped := get(results_data, "skipped", 0)
+    total := get(results_data, "total", 0)
     pass_rate := percent(passed, total)
     status := status_for(results_data)
     return {
-        "suite_name": dict_get_or(results_data, "suite_name", ""),
-        "suite_version": dict_get_or(results_data, "suite_version", ""),
-        "active_policy_stage": dict_get_or(results_data, "active_policy_stage", ""),
+        "suite_name": get(results_data, "suite_name", ""),
+        "suite_version": get(results_data, "suite_version", ""),
+        "active_policy_stage": get(results_data, "active_policy_stage", ""),
         "passed": passed,
         "failed": failed,
         "skipped": skipped,
         "total": total,
-        "duration_ms": dict_get_or(results_data, "duration_ms", 0),
+        "duration_ms": get(results_data, "duration_ms", 0),
         "pass_rate": pass_rate,
         "executed_pass_rate": percent(passed, passed + failed),
         "status": status,
-        "gate": dict_get_or(results_data, "gate", {}),
-        "coverage": dict_get_or(results_data, "coverage", {}),
-        "outcomes": dict_get_or(results_data, "outcomes", {}),
-        "trial_summary": dict_get_or(results_data, "trial_summary", {}),
+        "gate": get(results_data, "gate", {}),
+        "coverage": get(results_data, "coverage", {}),
+        "outcomes": get(results_data, "outcomes", {}),
+        "trial_summary": get(results_data, "trial_summary", {}),
         "exit_code": exit_for(results_data),
         "generated_at_ms": time()
     }
@@ -772,17 +772,17 @@ func command_run(parsed, as_report, config_load_result) {
     receipt := make_receipt(results_data, subject_data["subject"]["run_id"], last_run_json)
 
     history_entry := {
-        "suite_name": dict_get_or(results_data, "suite_name", ""),
-        "passed": dict_get_or(results_data, "passed", 0),
-        "failed": dict_get_or(results_data, "failed", 0),
-        "skipped": dict_get_or(results_data, "skipped", 0),
-        "total": dict_get_or(results_data, "total", 0),
-        "duration_ms": dict_get_or(results_data, "duration_ms", 0),
-        "gate": dict_get_or(results_data, "gate", {}),
-        "coverage": dict_get_or(results_data, "coverage", {}),
+        "suite_name": get(results_data, "suite_name", ""),
+        "passed": get(results_data, "passed", 0),
+        "failed": get(results_data, "failed", 0),
+        "skipped": get(results_data, "skipped", 0),
+        "total": get(results_data, "total", 0),
+        "duration_ms": get(results_data, "duration_ms", 0),
+        "gate": get(results_data, "gate", {}),
+        "coverage": get(results_data, "coverage", {}),
         "run_id": subject_data["subject"]["run_id"],
         "started_at_ms": run_started_ms,
-        "definition_sha256": dict_get_or(results_data, "definition_sha256", "")
+        "definition_sha256": get(results_data, "definition_sha256", "")
     }
     history := []
     history_path := output_dir + "/history.json"
@@ -807,7 +807,7 @@ func command_run(parsed, as_report, config_load_result) {
     badge := {
         "schemaVersion": 1,
         "label": "evals",
-        "message": to_string(dict_get_or(results_data, "passed", 0)) + "/" + to_string(dict_get_or(results_data, "total", 0)) + " passed",
+        "message": to_string(get(results_data, "passed", 0)) + "/" + to_string(get(results_data, "total", 0)) + " passed",
         "color": badge_color
     }
     badge_path := output_dir + "/badge.json"
@@ -818,17 +818,11 @@ func command_run(parsed, as_report, config_load_result) {
     artifact_entries = push(artifact_entries, make_artifact_entry("badge", badge_path))
 
     failed_names := []
-    fi := 0
-    test_results_arr := dict_get_or(results_data, "test_results", [])
-    if type(test_results_arr) == "array" {
-        while fi < len(test_results_arr) {
-            tr := test_results_arr[fi]
-            if type(tr) == "dict" {
-                if case_outcome(tr) == "failed" {
-                    failed_names := push(failed_names, dict_get_or(tr, "name", ""))
-                }
-            }
-            fi := fi + 1
+    for row in get(results_data, "test_results", []) {
+        if type(row) == "dict" {
+            state := get(row, "outcome", "")
+            if state == "" { state = case_outcome(row) }
+            if state == "failed" { failed_names = push(failed_names, get(row, "name", "")) }
         }
     }
     failures_path := output_dir + "/last_failures.json"
@@ -869,13 +863,13 @@ func command_run(parsed, as_report, config_load_result) {
         "pass_rate": summary_payload["pass_rate"],
         "executed_pass_rate": summary_payload["executed_pass_rate"],
         "status": dict_get_or(summary_payload, "status", ""),
-        "suite_name": dict_get_or(results_data, "suite_name", ""),
-        "active_policy_stage": dict_get_or(results_data, "active_policy_stage", ""),
-        "passed": dict_get_or(results_data, "passed", 0),
-        "failed": dict_get_or(results_data, "failed", 0),
-        "skipped": dict_get_or(results_data, "skipped", 0),
-        "total": dict_get_or(results_data, "total", 0),
-        "duration_ms": dict_get_or(results_data, "duration_ms", 0),
+        "suite_name": get(results_data, "suite_name", ""),
+        "active_policy_stage": get(results_data, "active_policy_stage", ""),
+        "passed": get(results_data, "passed", 0),
+        "failed": get(results_data, "failed", 0),
+        "skipped": get(results_data, "skipped", 0),
+        "total": get(results_data, "total", 0),
+        "duration_ms": get(results_data, "duration_ms", 0),
         "report_cached": bool_flag(dict_get_or(save_data, "cached", false), false),
         "report_path": report_path,
         "last_run_path": last_run_path,
@@ -915,7 +909,7 @@ func command_run(parsed, as_report, config_load_result) {
         show_rendered_report(flags, results, save_data, report_format, false, summary_channel_path)
         return 0
     }
-    if is_json { print(to_json(results)) }
+    if is_json { print(last_run_json) }
     else if summary_only_mode { print_compact_summary(results) }
     else { print_saved_report(save_data["report"], report_format) }
     file_unlock(lease)

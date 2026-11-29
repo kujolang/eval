@@ -85,7 +85,8 @@ export func make_evidence_ref(id, kind, path, media_type, subject, created_at) {
 }
 
 export func build_evaluation_result(results_data, config_path, subject_data, started_ms, finished_ms, evidence_refs) {
-    failed := dict_get_or(results_data, "failed", 0)
+    if type(results_data) != "dict" { results_data = {} }
+    failed := get(results_data, "failed", 0)
     verdict := verdict_for(results_data)
     severity := "info"
     if verdict == "fail" {severity = "error"}
@@ -94,15 +95,15 @@ export func build_evaluation_result(results_data, config_path, subject_data, sta
         verdict = "indeterminate"
         severity = "error"
         execution_status = "blocked"
-        if dict_get_or(results_data, "execution_errors", 0) > 0 {execution_status = "error"}
+        if get(results_data, "execution_errors", 0) > 0 {execution_status = "error"}
     }
-    config_sha256 := dict_get_or(results_data, "definition_sha256", "")
+    config_sha256 := get(results_data, "definition_sha256", "")
     if config_sha256 == "" && path_exists(config_path) == true {
         try { config_sha256 = sha256(read_selected_text(config_path, 1048576)) } except err { config_sha256 = "" }
     }
     evaluator := {"name": "eval", "version": "2.0.0"}
     if config_sha256 != "" { evaluator["configuration_sha256"] := config_sha256 }
-    gate_failures := dict_get_or(results_data, "gate_failures", failed)
+    gate_failures := get(results_data, "gate_failures", failed)
 
     subject := dict_get_or(subject_data, "subject", {})
     run_id := normalize_string(dict_get_or(subject, "run_id", ""), "")
@@ -129,10 +130,10 @@ export func build_evaluation_result(results_data, config_path, subject_data, sta
         "evaluation_status": execution_status,
         "severity": severity,
         "checks": {
-            "passed": dict_get_or(results_data, "passed", 0),
+            "passed": get(results_data, "passed", 0),
             "failed": gate_failures,
             "warned": failed - gate_failures,
-            "skipped": dict_get_or(results_data, "skipped", 0)
+            "skipped": get(results_data, "skipped", 0)
         },
         "started_at": iso_at_ms(started_ms),
         "finished_at": iso_at_ms(finished_ms),

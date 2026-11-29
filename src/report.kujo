@@ -14,7 +14,23 @@ func single_line(text) {
 }
 
 func markdown_cell(text) {
+	if !regex_match(text, "[\\r\\n\\\\|]") { return text }
 	return replace(replace(single_line(text), "\\", "\\\\"), "|", "\\|")
+}
+
+func report_case_state(row) {
+	state := get(row, "outcome", "")
+	if state == "" { return case_outcome(row) }
+	return state
+}
+
+func report_text(row, key, fallback) {
+	value := get(row, key, "")
+	if type(value) == "string" {
+		value = trim(value)
+		if value != "" { return value }
+	}
+	return fallback
 }
 
 func render_rate(rate) {
@@ -136,22 +152,25 @@ export func generate_markdown_report(results) {
 		report = report + "| # | Status | Test | Check | Message |\n"
 		report = report + "|---|--------|------|-------|---------|\n"
 
+		lines := range(0, len(test_results_raw))
 		ti := 0
 		while ti < len(test_results_raw) {
 			tr := test_results_raw[ti]
 			if type(tr) == "dict" {
 				num := to_string(ti + 1)
-				status := case_outcome(tr)
-				name := normalize_string(dict_get_or(tr, "name", ""), "unnamed")
-				check := normalize_string(dict_get_or(tr, "check", ""), "")
-				message := normalize_string(dict_get_or(tr, "message", ""), "")
+				status := report_case_state(tr)
+				name := report_text(tr, "name", "unnamed")
+				check := report_text(tr, "check", "")
+				message := report_text(tr, "message", "")
 
-				report = report + "| " + num + " | " + markdown_cell(status) + " | " + markdown_cell(name) + " | " + markdown_cell(check) + " | " + markdown_cell(message) + " |\n"
+				lines[ti] = "| " + num + " | " + markdown_cell(status) + " | " + markdown_cell(name) + " | " + markdown_cell(check) + " | " + markdown_cell(message) + " |\n"
+			} else {
+				lines[ti] = ""
 			}
 			ti := ti + 1
 		}
 
-		report = report + "\n"
+		report = report + join(lines, "") + "\n"
 	}
 
 	report = report + "## Failed Test Details\n"
@@ -162,11 +181,12 @@ export func generate_markdown_report(results) {
 	while fi < len(test_results_raw) {
 		tr := test_results_raw[fi]
 		if type(tr) == "dict" {
-			if case_outcome(tr) != "passed" && case_outcome(tr) != "skipped" {
+			state := report_case_state(tr)
+			if state != "passed" && state != "skipped" {
 				has_failures := true
-				name := normalize_string(dict_get_or(tr, "name", ""), "unnamed")
-				check := normalize_string(dict_get_or(tr, "check", ""), "")
-				message := normalize_string(dict_get_or(tr, "message", ""), "")
+				name := report_text(tr, "name", "unnamed")
+				check := report_text(tr, "check", "")
+				message := report_text(tr, "message", "")
 				details := dict_get_or(tr, "details", {})
 
 				report = report + "### " + single_line(name) + "\n"

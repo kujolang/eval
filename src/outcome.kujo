@@ -200,11 +200,12 @@ export func finalize_trial(data, config, digest) {
 }
 
 export func verdict_for(data) {
-    gate := dict_get_or(data, "gate", {})
+    if type(data) != "dict" { return "inconclusive" }
+    gate := get(data, "gate", {})
     verdict := dict_get_or(gate, "verdict", "")
     if verdict != "" { return verdict }
-    if dict_get_or(data, "failed", 0) > 0 { return "fail" }
-    if dict_get_or(data, "passed", 0) > 0 { return "pass" }
+    if get(data, "failed", 0) > 0 { return "fail" }
+    if get(data, "passed", 0) > 0 { return "pass" }
     return "inconclusive"
 }
 
