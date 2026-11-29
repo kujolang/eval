@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve checksummed manifests during cached reporting and verify retained files before republishing.
+- Share receipt binding checks with cached reporting and failed-case selection. Verify receipt aggregates against canonical case outcomes.
+- Keep fresh and cached machine summaries aligned and show the executed assertion rate in compact output.
+
 - Emit clean JUnit, TAP, and NDJSON on the CLI. Reject unsupported report formats before execution.
 - Preserve valid Unicode and attribute whitespace in JUnit, isolate TAP directives from case labels, and flag missing case evidence in both formats.
 - Preserve Markdown table boundaries and invalidate incremental caches when the report renderer changes.

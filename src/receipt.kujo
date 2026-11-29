@@ -110,9 +110,31 @@ export func make_receipt(data, run_id, run_json) {
         "resources": {"wall_ms": data["duration_ms"], "input_tokens": null, "output_tokens": null, "cost": null}}
 }
 
+export func check_receipt_binding(receipt, data, run_json) {
+    if dict_get_or(receipt, "schema", "") != "kujo.eval-receipt/v1" {
+        return make_result(false, "Unsupported receipt schema", {})
+    }
+    if sha256(run_json) != dict_get_or(receipt, "result_sha256", "") {
+        return make_result(false, "Result digest mismatch", {})
+    }
+    identity := dict_get_or(receipt, "identity", {})
+    if type(data) != "dict" || type(identity) != "dict" ||
+        valid_digest(dict_get_or(receipt, "definition_sha256", "")) == false ||
+        dict_get_or(receipt, "run_id", "") == "" || dict_get_or(receipt, "run_id", null) != dict_get_or(data, "run_id", "") ||
+        dict_get_or(receipt, "suite_id", null) != dict_get_or(data, "suite_id", "") ||
+        dict_get_or(receipt, "definition_sha256", null) != dict_get_or(data, "definition_sha256", "") ||
+        to_json(dict_get_or(receipt, "gate", null)) != to_json(dict_get_or(data, "gate", {})) ||
+        to_json(dict_get_or(receipt, "coverage", null)) != to_json(dict_get_or(data, "coverage", {})) ||
+        to_json(identity) != to_json(dict_get_or(data, "identity", {})) {
+        return make_result(false, "Receipt and result identities or verdict disagree", {})
+    }
+    return make_result(true, "", {})
+}
+
 export func verify_receipt(receipt_path, expected_digest) {
     receipt := {}
     result := {}
+    run_json := ""
     try {
         receipt_dir := dirname(receipt_path)
         if receipt_dir == "" { receipt_dir = "." }
@@ -121,28 +143,17 @@ export func verify_receipt(receipt_path, expected_digest) {
             return make_result(false, "Receipt digest mismatch", {})
         }
         receipt = parse_json(text)
-        if dict_get_or(receipt, "schema", "") != "kujo.eval-receipt/v1" {
-            return make_result(false, "Unsupported receipt schema", {})
-        }
-        run_json := read_file_beneath(receipt_dir, "last_run.json", 8388608)
-        if sha256(run_json) != dict_get_or(receipt, "result_sha256", "") {
-            return make_result(false, "Result digest mismatch", {})
-        }
+        run_json = read_file_beneath(receipt_dir, "last_run.json", 8388608)
         result = parse_json(run_json)
     } except err { return make_result(false, "Receipt or result is missing or malformed", {}) }
 
     data := dict_get_or(result, "data", {})
-    identity := dict_get_or(receipt, "identity", {})
-    if dict_get_or(result, "ok", false) != true || type(identity) != "dict" ||
-        valid_digest(dict_get_or(receipt, "definition_sha256", "")) == false ||
-        dict_get_or(receipt, "run_id", "") == "" || receipt["run_id"] != dict_get_or(data, "run_id", "") ||
-        receipt["suite_id"] != dict_get_or(data, "suite_id", "") ||
-        receipt["definition_sha256"] != dict_get_or(data, "definition_sha256", "") ||
-        to_json(receipt["gate"]) != to_json(dict_get_or(data, "gate", {})) ||
-        to_json(receipt["coverage"]) != to_json(dict_get_or(data, "coverage", {})) ||
-        to_json(identity) != to_json(dict_get_or(data, "identity", {})) {
-        return make_result(false, "Receipt and result identities or verdict disagree", {})
+    binding := check_receipt_binding(receipt, data, run_json)
+    if binding["ok"] == false { return binding }
+    if dict_get_or(result, "ok", false) != true {
+        return make_result(false, "Receipt does not reference a completed result", {})
     }
+    identity := dict_get_or(receipt, "identity", {})
     policy := dict_get_or(data, "policy", {})
     gate := receipt["gate"]
     verdict := dict_get_or(gate, "verdict", "")
@@ -152,6 +163,9 @@ export func verify_receipt(receipt_path, expected_digest) {
         return make_result(false, "Receipt gate is inconsistent with its outcome policy", {})
     }
     rows := dict_get_or(data, "test_results", [])
+    if type(rows) != "array" {
+        return make_result(false, "Receipt case results must be an array", {})
+    }
     seen := {}
     for row in rows {
         state := dict_get_or(row, "outcome", "")
@@ -170,6 +184,14 @@ export func verify_receipt(receipt_path, expected_digest) {
     if to_json(coverage_check["coverage"]) != to_json(receipt["coverage"]) ||
         to_json(coverage_check["outcomes"]) != to_json(dict_get_or(data, "outcomes", {})) {
         return make_result(false, "Case results do not support receipt coverage or outcomes", {})
+    }
+    for field in ["passed", "failed", "skipped"] {
+        if dict_get_or(data, field, null) != coverage_check["outcomes"][field] {
+            return make_result(false, "Case results do not support receipt aggregates", {})
+        }
+    }
+    if dict_get_or(data, "total", null) != len(rows) {
+        return make_result(false, "Case results do not support receipt aggregates", {})
     }
     trials := dict_get_or(data, "trials", [])
     if type(trials) != "array" || (len(trials) == 0 && verdict_for(coverage_check) != verdict) {

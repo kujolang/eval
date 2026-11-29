@@ -724,6 +724,79 @@ def incremental_renderer_version(d):
     hit = d.cli(*args)
     assert hit.returncode == 0 and json.loads(hit.stdout)["data"]["report_incremental_cache_hit"]
 
+def cached_receipt_binding(d):
+    run, _ = d.run([file_case("bad", False)], "--output-dir", "out")
+    assert run.returncode == 1
+    path = d.output / "eval-receipt.json"
+    receipt = json.loads(path.read_text())
+    receipt["run_id"] = "another-run"
+    path.write_text(json.dumps(receipt))
+    d.path.write_text(json.dumps({"name": "qualification", "setup": "touch marker",
+                                 "tests": [file_case("bad", False)]}))
+    for action, flags in (("report", ()), ("run", ("--only-failed",))):
+        process = d.cli(action, str(d.path), "--output-dir", "out", "--json", *flags)
+        assert process.returncode == (1 if action == "report" else 2)
+        assert "identities or verdict disagree" in json.loads(process.stdout)["error"]
+        assert not (d.cwd / "marker").exists()
+
+def receipt_aggregate_consistency(d):
+    run, _ = d.run([file_case("pass"), file_case("skip", skip=True)], "--output-dir", "out")
+    assert run.returncode == 0
+    saved = json.loads(d.read("last_run.json"))
+    receipt = json.loads(d.read("eval-receipt.json"))
+    saved["data"]["passed"] = 2
+    encoded = json.dumps(saved).encode()
+    receipt["result_sha256"] = digest(encoded)
+    (d.output / "last_run.json").write_bytes(encoded)
+    (d.output / "eval-receipt.json").write_text(json.dumps(receipt))
+    check = d.cli("verify-receipt", "out/eval-receipt.json")
+    assert check.returncode == 2 and "aggregates" in json.loads(check.stdout)["error"]
+
+def cached_machine_summary(d):
+    run, _ = d.run([file_case("pass"), file_case("skip", skip=True)],
+                   "--output-dir", "out", "--repeat", "2")
+    assert run.returncode == 0
+    original = json.loads(d.read("cli-summary.json"))
+    report = d.cli("report", "--output-dir", "out", "--json")
+    assert report.returncode == 0
+    cached = json.loads(d.read("cli-summary.json"))
+    for field in ("outcomes", "trial_summary", "exit_code", "coverage", "gate",
+                  "pass_rate", "executed_pass_rate", "receipt_path", "last_run_path"):
+        assert field in cached and cached[field] == original[field], field
+    assert cached["from_cache"]
+
+def cached_report_manifest_integrity(d):
+    run, _ = d.run([file_case("pass")], "--output-dir", "out", "--artifact-checksums")
+    assert run.returncode == 0
+    args = ("report", "--output-dir", str(d.output), "--json")
+    report = d.cli(*args)
+    assert report.returncode == 0
+    manifest = d.output / "artifact-manifest.json"
+    expected = manifest.read_bytes()
+    assert json.loads(expected)["checksums"]["algorithm"] == "sha256"
+    assert d.cli("verify-manifest", "--output-dir", "out", "--json").returncode == 0
+    borrowed = d.output / "history.json"
+    original = borrowed.read_bytes()
+    borrowed.write_bytes(original + b" ")
+    report = d.cli(*args, "--artifact-checksums")
+    assert report.returncode == 1 and json.loads(report.stdout)["ok"] is False
+    assert manifest.read_bytes() == expected
+    borrowed.unlink()
+    missing = d.cli(*args)
+    assert missing.returncode == 1 and manifest.read_bytes() == expected
+    borrowed.write_bytes(original)
+    assert d.cli(*args).returncode == 0
+
+def compact_execution_rate(d):
+    d.path.write_text(json.dumps({"name": "selection", "tests": [file_case("present")]}))
+    args = ("run", str(d.path), "--output-dir", "out", "--summary-only")
+    process = d.cli(*args, "--filter", "absent")
+    assert process.returncode == 2
+    assert "pass_rate_planned=0% | pass_rate_executed=n/a |" in process.stdout
+    assert d.summary()["pass_rate"] == 0 and d.summary()["executed_pass_rate"] is None
+    complete = d.cli(*args)
+    assert complete.returncode == 0 and "pass_rate_executed=100% |" in complete.stdout
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -734,7 +807,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           dependency_order, retry_suite_binding, cohort_projection, watch_resume,
           baseline_archive_integrity, reject_non_run_inputs, compare_execution_controls, retry_case_identity,
           junit_character_roundtrip, tap_case_labels, interchange_missing_case_evidence,
-          markdown_table_boundaries, report_format_validation, clean_machine_report_stdout, incremental_renderer_version]
+          markdown_table_boundaries, report_format_validation, clean_machine_report_stdout, incremental_renderer_version,
+          cached_receipt_binding, receipt_aggregate_consistency, cached_machine_summary,
+          cached_report_manifest_integrity, compact_execution_rate]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

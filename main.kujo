@@ -29,7 +29,7 @@ from src.common import dict_get_or, normalize_string, normalize_int, make_result
 from src.cli import parse_cli_flags, print_help
 from src.control_contracts import load_subject_context, make_evidence_ref, build_evaluation_result
 from src.outcome import percent, case_outcome, exit_for, status_for, trials_result
-from src.receipt import make_receipt, verify_receipt, valid_digest
+from src.receipt import make_receipt, verify_receipt, valid_digest, check_receipt_binding
 
 func write_file_replace(path, content) {
     pending := path + ".pending-" + uuid_v4()
@@ -322,12 +322,13 @@ func write_summary_channel(summary_channel_path, payload) {
     return make_result(true, "", {"path": summary_channel_path})
 }
 
-func build_artifact_checksums(artifact_entries) {
+func build_artifact_checksums(artifact_entries, retained_digests) {
     checksum_entries := []
     seen := {}
     for entry in artifact_entries {
         path := entry["path"]
-        checksum := hash_artifact_file(path)
+        checksum := dict_get_or(retained_digests, path, "")
+        if checksum == "" { checksum = hash_artifact_file(path) }
         if checksum == "" || has_key(seen, path) == 1 {
             return make_result(false, "Cannot checksum an unreadable or duplicate artifact: " + path, {})
         }
@@ -337,7 +338,7 @@ func build_artifact_checksums(artifact_entries) {
     return make_result(true, "", {"algorithm": "sha256", "entries": checksum_entries, "generated_at_ms": time()})
 }
 
-func write_artifact_manifest(output_dir, results_data, command_name, artifact_entries, include_checksums) {
+func write_artifact_manifest(output_dir, results_data, command_name, artifact_entries, include_checksums, retained_digests) {
     manifest_path := output_dir + "/artifact-manifest.json"
     manifest := {
         "suite_name": dict_get_or(results_data, "suite_name", ""),
@@ -347,7 +348,7 @@ func write_artifact_manifest(output_dir, results_data, command_name, artifact_en
         "artifacts": artifact_entries
     }
     if include_checksums {
-        checksums := build_artifact_checksums(artifact_entries)
+        checksums := build_artifact_checksums(artifact_entries, retained_digests)
         if checksums["ok"] == false { return checksums }
         manifest["checksums"] := checksums["data"]
     }
@@ -357,7 +358,15 @@ func write_artifact_manifest(output_dir, results_data, command_name, artifact_en
     return make_result(true, "", {"path": manifest_path})
 }
 
-func verify_artifact_manifest_payload(manifest_path) {
+func manifest_entry_path(path) {
+    parent := dirname(path)
+    if parent == "" { parent = "." }
+    # Resolve the directory even when the artifact itself has gone missing.
+    if !path_exists(parent) { return "" }
+    return path_absolute(parent) + "/" + basename(path)
+}
+
+func verify_artifact_manifest_payload(manifest_path, retained_paths) {
     if path_exists(manifest_path) == false {
         return make_result(false, "Manifest file not found: " + manifest_path, {"path": manifest_path})
     }
@@ -371,6 +380,10 @@ func verify_artifact_manifest_payload(manifest_path) {
         return make_result(false, "Failed to read or parse manifest: " + manifest_path, {"path": manifest_path})
     }
 
+    retained_only := retained_paths != null
+    if retained_only && type(manifest) == "dict" && has_key(manifest, "checksums") == 0 {
+        return make_result(true, "", {"checksummed": false, "retained_digests": {}})
+    }
     checksums := dict_get_or(manifest, "checksums", {})
     algorithm := dict_get_or(checksums, "algorithm", "")
     entries := dict_get_or(checksums, "entries", [])
@@ -389,6 +402,7 @@ func verify_artifact_manifest_payload(manifest_path) {
         declared[path] := true
     }
     seen := {}
+    retained_digests := {}
     failed_paths := []
     for entry in entries {
         path := dict_get_or(entry, "path", "")
@@ -398,7 +412,22 @@ func verify_artifact_manifest_payload(manifest_path) {
             return make_result(false, "Malformed, duplicate or undeclared manifest checksum", {"path": manifest_path})
         }
         seen[path] := true
-        if hash_artifact_file(path) != expected { failed_paths = push(failed_paths, path) }
+        verify_path := path
+        if retained_only {
+            absolute := manifest_entry_path(path)
+            if has_key(retained_paths, absolute) == 0 { continue }
+            verify_path = retained_paths[absolute]
+            retained_digests[verify_path] := expected
+        }
+        if hash_artifact_file(verify_path) != expected { failed_paths = push(failed_paths, path) }
+    }
+    if retained_only {
+        for absolute in keys(retained_paths) {
+            path := retained_paths[absolute]
+            if has_key(retained_digests, path) == 0 && path_exists(path) {
+                failed_paths = push(failed_paths, path)
+            }
+        }
     }
 
     if len(failed_paths) > 0 {
@@ -408,6 +437,7 @@ func verify_artifact_manifest_payload(manifest_path) {
         })
     }
 
+    if retained_only { return make_result(true, "", {"checksummed": true, "retained_digests": retained_digests}) }
     return make_result(true, "", {
         "path": manifest_path,
         "verified_count": len(entries),
@@ -427,7 +457,12 @@ func print_compact_summary(results) {
     status := status_for(results_data)
     summary_line := "Summary: " + status + " | suite=" + suite_name + " | passed=" + to_string(passed)
     summary_line = summary_line + " | failed=" + to_string(failed) + " | skipped=" + to_string(skipped) + " | total=" + to_string(total)
-    summary_line = summary_line + " | pass_rate_planned=" + to_string(pass_rate) + "% | duration_ms=" + to_string(duration_ms)
+    execution_rate := percent(passed, passed + failed)
+    executed_text := "n/a"
+    if execution_rate != null { executed_text = to_string(execution_rate) + "%" }
+    rate_text := "n/a"
+    if pass_rate != null { rate_text = to_string(pass_rate) + "%" }
+    summary_line = summary_line + " | pass_rate_planned=" + rate_text + " | pass_rate_executed=" + executed_text + " | duration_ms=" + to_string(duration_ms)
     print(summary_line)
 }
 
@@ -488,15 +523,15 @@ func read_identity_option(flags) {
 func load_saved_run(output_dir) {
     try {
         raw := read_file_beneath(output_dir, "last_run.json", 8388608)
+        result := parse_json(raw)
+        data := dict_get_or(result, "data", null)
+        if dict_get_or(result, "ok", false) != true || type(data) != "dict" {
+            return make_result(false, "Saved run must contain a completed result object", {})
+        }
         if path_exists(output_dir + "/eval-receipt.json") {
             receipt := parse_json(read_file_beneath(output_dir, "eval-receipt.json", 1048576))
-            if dict_get_or(receipt, "result_sha256", "") != sha256(raw) {
-                return make_result(false, "Saved run digest disagrees with its receipt", {})
-            }
-        }
-        result := parse_json(raw)
-        if dict_get_or(result, "ok", false) != true || type(dict_get_or(result, "data", null)) != "dict" {
-            return make_result(false, "Saved run must contain a completed result object", {})
+            binding := check_receipt_binding(receipt, data, raw)
+            if binding["ok"] == false { return binding }
         }
         return make_result(true, "", result)
     } except err {
@@ -863,7 +898,7 @@ func command_run(parsed, as_report, config_load_result) {
     }
     artifact_entries = push(artifact_entries, make_artifact_entry("cli_summary_channel", summary_channel_path))
 
-    manifest_result := write_artifact_manifest(output_dir, results_data, artifact_command, artifact_entries, manifest_checksums_enabled)
+    manifest_result := write_artifact_manifest(output_dir, results_data, artifact_command, artifact_entries, manifest_checksums_enabled, {})
     if manifest_result["ok"] == false {
         print(to_json(manifest_result))
         exit(2)
@@ -969,6 +1004,24 @@ func command_report(parsed) {
     }
     results := saved["data"]
 
+    history_path := output_dir + "/history.json"
+    evaluation_result_path := output_dir + "/evaluation-result.json"
+    manifest_path_target := output_dir + "/artifact-manifest.json"
+    retained_digests := {}
+    if path_exists(manifest_path_target) {
+        retained_paths := {}
+        for path in [last_run_path, history_path, evaluation_result_path] {
+            retained_paths[manifest_entry_path(path)] := path
+        }
+        previous := verify_artifact_manifest_payload(manifest_path_target, retained_paths)
+        if previous["ok"] == false {
+            print(to_json(previous))
+            exit(1)
+        }
+        manifest_checksums_enabled = manifest_checksums_enabled || previous["data"]["checksummed"]
+        retained_digests = previous["data"]["retained_digests"]
+    }
+
     save_result := save_report_with_options(results, output_dir, "eval-report", report_format, {
         "incremental_mode": incremental_report
     })
@@ -995,24 +1048,27 @@ func command_report(parsed) {
 
     artifact_entries = push(artifact_entries, make_artifact_entry("last_run", last_run_path))
 
-    history_path := output_dir + "/history.json"
     if path_exists(history_path) == true {
         artifact_entries = push(artifact_entries, make_artifact_entry("history", history_path))
     }
 
-    evaluation_result_path := output_dir + "/evaluation-result.json"
     if path_exists(evaluation_result_path) == true {
         artifact_entries = push(artifact_entries, make_artifact_entry("evaluation_result", evaluation_result_path))
     }
 
     summary_channel_path := resolve_summary_channel_path(flags, output_dir)
-    manifest_path_target := output_dir + "/artifact-manifest.json"
+    receipt_path := output_dir + "/eval-receipt.json"
+    if !path_exists(receipt_path) { receipt_path = "" }
     summary_channel_payload := {
         "ok": true,
         "command": "report",
         "exit_code": summary_payload["exit_code"],
         "gate": summary_payload["gate"],
         "coverage": summary_payload["coverage"],
+        "outcomes": summary_payload["outcomes"],
+        "trial_summary": summary_payload["trial_summary"],
+        "pass_rate": summary_payload["pass_rate"],
+        "executed_pass_rate": summary_payload["executed_pass_rate"],
         "status": dict_get_or(summary_payload, "status", ""),
         "suite_name": dict_get_or(results_data, "suite_name", ""),
         "active_policy_stage": dict_get_or(results_data, "active_policy_stage", ""),
@@ -1028,6 +1084,8 @@ func command_report(parsed) {
         "report_incremental_unchanged_sections": dict_get_or(save_data, "unchanged_sections", []),
         "report_path": report_path,
         "summary_path": summary_path,
+        "last_run_path": last_run_path,
+        "receipt_path": receipt_path,
         "evaluation_result_path": evaluation_result_path,
         "manifest_path": manifest_path_target,
         "generated_at_ms": time()
@@ -1039,7 +1097,7 @@ func command_report(parsed) {
     }
     artifact_entries = push(artifact_entries, make_artifact_entry("cli_summary_channel", summary_channel_path))
 
-    manifest_result := write_artifact_manifest(output_dir, results_data, "report", artifact_entries, manifest_checksums_enabled)
+    manifest_result := write_artifact_manifest(output_dir, results_data, "report", artifact_entries, manifest_checksums_enabled, retained_digests)
     if manifest_result["ok"] == false {
         print(to_json(manifest_result))
         exit(1)
@@ -1273,7 +1331,7 @@ func command_verify_manifest(parsed) {
     output_dir := normalize_string(dict_get_or(flags, "output-dir", ""), "./eval_results")
     manifest_path := normalize_string(dict_get_or(flags, "manifest", ""), output_dir + "/artifact-manifest.json")
 
-    result := verify_artifact_manifest_payload(manifest_path)
+    result := verify_artifact_manifest_payload(manifest_path, null)
     json_output := bool_flag(dict_get_or(flags, "json_output", false), false)
     if json_output {
         print(to_json(result))
