@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Emit clean JUnit, TAP, and NDJSON on the CLI. Reject unsupported report formats before execution.
+- Preserve valid Unicode and attribute whitespace in JUnit, isolate TAP directives from case labels, and flag missing case evidence in both formats.
+- Preserve Markdown table boundaries and invalidate incremental caches when the report renderer changes.
+
 - Validate comparison input as run data and include seed and snapshot-update mode in comparison eligibility.
 - Verify an existing digest-named baseline archive before replacing the live baseline. Archive the same bytes checked under the lease.
 - Match failed cases by stable ID across display-name changes. Older results without case IDs still match by name.

@@ -23,7 +23,7 @@
 
 from src.eval_core import run_loaded_suite, compare_runs, index_case_results, contract_version
 from src.config import init_config, load_config, load_config_text, default_config_path, KNOWN_CHECKS, lint_config_file, policy_explain_config
-from src.report import save_report_with_options, print_report
+from src.report import save_report_with_options
 from src.snapshot import list_snapshots, delete_snapshot
 from src.common import dict_get_or, normalize_string, normalize_int, make_result, read_selected_text, hash_artifact_file
 from src.cli import parse_cli_flags, print_help
@@ -545,10 +545,31 @@ func load_retry_selection(output_dir, config) {
     return make_result(true, "", {"names": names})
 }
 
+func require_report_format(flags) {
+    format := dict_get_or(flags, "format", "md")
+    if contains(["md", "html", "junit", "tap", "ndjson"], format) { return format }
+    print(to_json(make_result(false, "--format must be one of md, html, junit, tap, ndjson", {})))
+    exit(2)
+}
+
+func machine_report_format(format) {
+    return contains(["junit", "tap", "ndjson"], format)
+}
+
+func print_saved_report(report, format) {
+    if machine_report_format(format) {
+        # print adds a newline. Preserve the saved document's trailing newline exactly.
+        if report != "" { print(regex_replace(report, "\\n\\z", "")) }
+    } else {
+        print(report)
+    }
+}
+
 func command_run(parsed, as_report, config_load_result) {
     flags := parsed["flags"]
     positionals := parsed["positionals"]
     run_started_ms := time()
+    report_format := require_report_format(flags)
 
     config_path := default_config_path()
     if len(positionals) > 1 {
@@ -593,7 +614,9 @@ func command_run(parsed, as_report, config_load_result) {
         is_json = true
     }
 
-    if is_json == false && as_report == false {
+    dry_run_mode := dict_get_or(flags, "dry_run", false) == true
+    machine_report := machine_report_format(report_format) && dry_run_mode == false
+    if is_json == false && as_report == false && machine_report == false {
         print_lines(["Running eval suite: " + config_path, ""])
     }
 
@@ -605,10 +628,9 @@ func command_run(parsed, as_report, config_load_result) {
     only_failed := dict_get_or(flags, "only_failed", false)
     quiet_mode := dict_get_or(flags, "quiet", false) == true
     verbose_mode := dict_get_or(flags, "verbose", false) == true
-    dry_run_mode := dict_get_or(flags, "dry_run", false) == true
     no_color_mode := dict_get_or(flags, "no_color", false) == true
     summary_only_mode := dict_get_or(flags, "summary-only", false) == true
-    if summary_only_mode || is_json {
+    if summary_only_mode || is_json || machine_report {
         quiet_mode = true
     }
     repeat_count := normalize_int(dict_get_or(flags, "repeat", "1"), 0)
@@ -692,7 +714,6 @@ func command_run(parsed, as_report, config_load_result) {
         exit(2)
     }
 
-    report_format := dict_get_or(flags, "format", "md")
     incremental := as_report && (bool_flag(dict_get_or(flags, "incremental", false), false) ||
         bool_flag(dict_get_or(flags, "incremental-report", false), false))
     save_result := save_report_with_options(results, output_dir, "eval-report", report_format, {"incremental_mode": incremental})
@@ -790,7 +811,7 @@ func command_run(parsed, as_report, config_load_result) {
     }
     artifact_entries = push(artifact_entries, make_artifact_entry("summary", summary_path))
 
-    evaluation_result_write := write_evaluation_result_artifact(output_dir, results_data, config_path, subject_data, run_started_ms, time(), report_path, last_run_path, summary_path, dict_get_or(flags, "format", "md"))
+    evaluation_result_write := write_evaluation_result_artifact(output_dir, results_data, config_path, subject_data, run_started_ms, time(), report_path, last_run_path, summary_path, report_format)
     if evaluation_result_write["ok"] == false {
         print(to_json(evaluation_result_write))
         exit(2)
@@ -856,12 +877,12 @@ func command_run(parsed, as_report, config_load_result) {
     }
     if as_report {
         file_unlock(lease)
-        show_rendered_report(flags, results, save_data, false, summary_channel_path)
+        show_rendered_report(flags, results, save_data, report_format, false, summary_channel_path)
         return 0
     }
     if is_json { print(to_json(results)) }
     else if summary_only_mode { print_compact_summary(results) }
-    else { print_report(results, dict_get_or(flags, "format", "md")) }
+    else { print_saved_report(save_data["report"], report_format) }
     file_unlock(lease)
     return exit_for(results_data)
 }
@@ -925,6 +946,7 @@ func command_report(parsed) {
         return
     }
 
+    report_format := require_report_format(flags)
     if dict_get_or(flags, "rerun", false) == true {
         exit(command_run(parsed, true, config_load_result))
     }
@@ -947,7 +969,7 @@ func command_report(parsed) {
     }
     results := saved["data"]
 
-    save_result := save_report_with_options(results, output_dir, "eval-report", dict_get_or(flags, "format", "md"), {
+    save_result := save_report_with_options(results, output_dir, "eval-report", report_format, {
         "incremental_mode": incremental_report
     })
     if save_result["ok"] == false {
@@ -1026,10 +1048,10 @@ func command_report(parsed) {
     prune_aux_backup_artifacts(output_dir, aux_artifact_retention_files)
     file_unlock(lease)
 
-    show_rendered_report(flags, results, save_data, true, summary_channel_path)
+    show_rendered_report(flags, results, save_data, report_format, true, summary_channel_path)
 }
 
-func show_rendered_report(flags, results, save_data, loaded_from_cache, summary_channel_path) {
+func show_rendered_report(flags, results, save_data, report_format, loaded_from_cache, summary_channel_path) {
     json_output := dict_get_or(flags, "json_output", false)
     json_output_flag := dict_get_or(flags, "json", false)
     is_json := false
@@ -1050,7 +1072,8 @@ func show_rendered_report(flags, results, save_data, loaded_from_cache, summary_
         }
         print(to_json(make_result(true, "", payload)))
     } else {
-        print_report(results, dict_get_or(flags, "format", "md"))
+        print_saved_report(save_data["report"], report_format)
+        if machine_report_format(report_format) { return }
         report_lines := [""]
         if loaded_from_cache {
             report_lines = push(report_lines, "(Report generated from cached results. Use --rerun to re-execute.)")

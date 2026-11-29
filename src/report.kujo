@@ -6,14 +6,15 @@
 from src.common import dict_get_or, normalize_string, contains_text, make_result
 from src.outcome import case_outcome, percent, status_for, exit_for
 
-func pad_right(s, width) {
-	result := s
-	i := len(s)
-	while i < width {
-		result = result + " "
-		i := i + 1
-	}
-	return result
+# Bump when changes to a renderer can invalidate previously cached bytes.
+REPORT_RENDERER_VERSION := 2
+
+func single_line(text) {
+	return replace(replace(replace(text, "\r\n", " "), "\r", " "), "\n", " ")
+}
+
+func markdown_cell(text) {
+	return replace(replace(single_line(text), "\\", "\\\\"), "|", "\\|")
 }
 
 func render_rate(rate) {
@@ -52,7 +53,7 @@ export func generate_markdown_report(results) {
 
 	report := ""
 
-	report = report + "# Eval Report: " + suite_name + "\n"
+	report = report + "# Eval Report: " + single_line(suite_name) + "\n"
 	report = report + "\n"
 
 	if suite_description != "" {
@@ -64,9 +65,9 @@ export func generate_markdown_report(results) {
 	report = report + "\n"
 	report = report + "| Metric | Value |\n"
 	report = report + "|--------|-------|\n"
-	report = report + "| Suite | " + suite_name + " |\n"
+	report = report + "| Suite | " + markdown_cell(suite_name) + " |\n"
 	if suite_version != "" {
-		report = report + "| Version | " + suite_version + " |\n"
+		report = report + "| Version | " + markdown_cell(suite_version) + " |\n"
 	}
 	report = report + "| Total Tests | " + to_string(total_count) + " |\n"
 	report = report + "| Passed | " + to_string(passed_count) + " |\n"
@@ -86,7 +87,7 @@ export func generate_markdown_report(results) {
 		}
 		report = report + "| Parallel Requested | " + parallel_requested_text + " |\n"
 		report = report + "| Parallel Used | " + parallel_used_text + " |\n"
-		report = report + "| Parallel Mode | " + parallel_mode + " |\n"
+		report = report + "| Parallel Mode | " + markdown_cell(parallel_mode) + " |\n"
 		report = report + "| Parallel Workers | " + to_string(parallel_workers) + " |\n"
 		if parallel_prefetched_files > 0 {
 			report = report + "| Parallel Prefetched Files | " + to_string(parallel_prefetched_files) + " |\n"
@@ -99,12 +100,12 @@ export func generate_markdown_report(results) {
 			report = report + "| Cache Bytes Reused | " + to_string(cache_metric_bytes_reused) + " |\n"
 		}
 		if parallel_fallback_reason != "" {
-			report = report + "| Parallel Fallback | " + parallel_fallback_reason + " |\n"
+			report = report + "| Parallel Fallback | " + markdown_cell(parallel_fallback_reason) + " |\n"
 		}
 	}
 
 	if timestamp != "" {
-		report = report + "| Timestamp | " + timestamp + " |\n"
+		report = report + "| Timestamp | " + markdown_cell(timestamp) + " |\n"
 	}
 
 	report = report + "| Pass Rate (planned) | " + render_rate(percent(passed_count, total_count)) + " |\n"
@@ -145,7 +146,7 @@ export func generate_markdown_report(results) {
 				check := normalize_string(dict_get_or(tr, "check", ""), "")
 				message := normalize_string(dict_get_or(tr, "message", ""), "")
 
-				report = report + "| " + num + " | " + status + " | " + name + " | " + check + " | " + message + " |\n"
+				report = report + "| " + num + " | " + markdown_cell(status) + " | " + markdown_cell(name) + " | " + markdown_cell(check) + " | " + markdown_cell(message) + " |\n"
 			}
 			ti := ti + 1
 		}
@@ -168,7 +169,7 @@ export func generate_markdown_report(results) {
 				message := normalize_string(dict_get_or(tr, "message", ""), "")
 				details := dict_get_or(tr, "details", {})
 
-				report = report + "### " + name + "\n"
+				report = report + "### " + single_line(name) + "\n"
 				report = report + "\n"
 				report = report + "- **Check**: `" + check + "`\n"
 				report = report + "- **Message**: " + message + "\n"
@@ -332,6 +333,7 @@ func all_report_sections_unchanged(current_signatures, previous_signatures) {
 func write_report_incremental_cache(cache_path, fmt, section_signatures, report) {
 	cache_payload := {
 		"format": fmt,
+		"renderer_version": REPORT_RENDERER_VERSION,
 		"section_signatures": section_signatures,
 		"report_sha256": sha256(report),
 		"updated_at_ms": time()
@@ -374,7 +376,9 @@ export func save_report_with_options(results, output_dir, report_name, format, o
 			try {
 				cache_raw := read_file_beneath(dir, filename + ".cache.json", 1048576)
 				cache_payload := parse_json(cache_raw)
-				if type(cache_payload) == "dict" {
+				if type(cache_payload) == "dict" &&
+					dict_get_or(cache_payload, "format", "") == fmt &&
+					dict_get_or(cache_payload, "renderer_version", 0) == REPORT_RENDERER_VERSION {
 					previous_signatures = dict_get_or(cache_payload, "section_signatures", {})
 					cached_report_digest = dict_get_or(cache_payload, "report_sha256", "")
 					if type(previous_signatures) != "dict" {
@@ -404,18 +408,7 @@ export func save_report_with_options(results, output_dir, report_name, format, o
 		}
 	}
 
-	report := ""
-	if fmt == "html" {
-		report = generate_html_report(results_data)
-	} else if fmt == "junit" {
-		report = generate_junit_report(results_data)
-	} else if fmt == "tap" {
-		report = generate_tap_report(results_data)
-	} else if fmt == "ndjson" {
-		report = generate_ndjson_report(results_data)
-	} else {
-		report = generate_markdown_report(results_data)
-	}
+	report := render_report(results_data, fmt)
 	if type(existing_report) == "string" {
 		if existing_report == report {
 			if incremental_mode {
@@ -469,39 +462,27 @@ export func save_report_with_options(results, output_dir, report_name, format, o
 	})
 }
 
+func render_report(results_data, fmt) {
+	if fmt == "html" { return generate_html_report(results_data) }
+	if fmt == "junit" { return generate_junit_report(results_data) }
+	if fmt == "tap" { return generate_tap_report(results_data) }
+	if fmt == "ndjson" { return generate_ndjson_report(results_data) }
+	return generate_markdown_report(results_data)
+}
+
 export func print_report(results, format) {
 	results_data := dict_get_or(results, "data", results)
-	fmt := normalize_string(format, "md")
-	report := ""
-	if fmt == "html" {
-		report = generate_html_report(results_data)
-	} else if fmt == "junit" {
-		report = generate_junit_report(results_data)
-	} else if fmt == "tap" {
-		report = generate_tap_report(results_data)
-	} else if fmt == "ndjson" {
-		report = generate_ndjson_report(results_data)
-	} else {
-		report = generate_markdown_report(results_data)
-	}
-	print(report)
+	print(render_report(results_data, normalize_string(format, "md")))
 	return make_result(true, "", {"message": "Report printed to stdout"})
 }
 
 func xml_escape_attribute(text) {
-	result := ""
-	i := 0
-	while i < len(text) {
-		ch := text[i]
-		if ch == "&" { result = result + "&amp;" }
-		else if ch == "<" { result = result + "&lt;" }
-		else if ch == ">" { result = result + "&gt;" }
-		else if ch == "\"" { result = result + "&quot;" }
-		else if ch == "'" { result = result + "&apos;" }
-		else { result = result + ch }
-		i := i + 1
-	}
-	return result
+	# XML 1.0 forbids these scalars even as numeric character references.
+	safe := regex_replace(text, "[^\\x{9}\\x{A}\\x{D}\\x{20}-\\x{D7FF}\\x{E000}-\\x{FFFD}\\x{10000}-\\x{10FFFF}]", "�")
+	escaped := replace(replace(replace(safe, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
+	escaped = replace(replace(escaped, "\"", "&quot;"), "'", "&apos;")
+	# Preserve attribute whitespace through XML parser normalization.
+	return replace(replace(replace(escaped, "\t", "&#9;"), "\n", "&#10;"), "\r", "&#13;")
 }
 
 func interchange_outcome(row) {
@@ -522,6 +503,15 @@ func interchange_counts(rows) {
 	return counts
 }
 
+# An aggregate cannot stand in for absent testcase records in interchange reports.
+func interchange_gate_error(results, rows, errors) {
+	if dict_get_or(results, "total", len(rows)) != len(rows) {
+		return "Missing or inconsistent case evidence"
+	}
+	if exit_for(results) == 2 && errors == 0 { return "Evaluation inconclusive" }
+	return ""
+}
+
 export func generate_junit_report(results) {
 	suite_name := xml_escape_attribute(normalize_string(dict_get_or(results, "suite_name", ""), "Eval Suite"))
 	rows := dict_get_or(results, "test_results", [])
@@ -529,9 +519,9 @@ export func generate_junit_report(results) {
 	failures := counts["failures"]
 	skips := counts["skipped"]
 	errors := counts["errors"]
-	gate_error := exit_for(results) == 2 && errors == 0
+	gate_error := interchange_gate_error(results, rows, errors)
 	total := len(rows)
-	if gate_error { total = total + 1; errors = errors + 1 }
+	if gate_error != "" { total = total + 1; errors = errors + 1 }
 	xml := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
 	xml = xml + "<testsuite name=\"" + suite_name + "\" tests=\"" + to_string(total) + "\" failures=\"" +
 		to_string(failures) + "\" skipped=\"" + to_string(skips) + "\" errors=\"" + to_string(errors) + "\">\n"
@@ -546,22 +536,24 @@ export func generate_junit_report(results) {
 		} else if state != "passed" { xml = xml + "    <error type=\"" + state + "\" message=\"" + message + "\"/>\n" }
 		xml = xml + "  </testcase>\n"
 	}
-	if gate_error { xml = xml + "  <testcase name=\"Eval acceptance gate\"><error message=\"Evaluation inconclusive\"/></testcase>\n" }
+	if gate_error != "" {
+		xml = xml + "  <testcase name=\"Eval acceptance gate\"><error message=\"" + xml_escape_attribute(gate_error) + "\"/></testcase>\n"
+	}
 	return xml + "</testsuite>\n"
 }
 
 export func generate_tap_report(results) {
 	rows := dict_get_or(results, "test_results", [])
 	counts := interchange_counts(rows)
-	total := dict_get_or(results, "total", dict_get_or(results, "passed", 0) +
-		dict_get_or(results, "failed", 0) + dict_get_or(results, "skipped", 0))
-	gate_error := exit_for(results) == 2 && counts["errors"] == 0
-	if gate_error { total = total + 1 }
+	total := len(rows)
+	gate_error := interchange_gate_error(results, rows, counts["errors"])
+	if gate_error != "" { total = total + 1 }
 	tap := "1.." + to_string(total) + "\n"
 	index := 0
 	for row in rows {
 		index = index + 1
-		name := replace(replace(normalize_string(dict_get_or(row, "name", ""), "unnamed"), "\n", " "), "\r", " ")
+		# A literal hash in the label can be parsed as a TAP directive.
+		name := replace(single_line(normalize_string(dict_get_or(row, "name", ""), "unnamed")), "#", "\\u0023")
 		state := interchange_outcome(row)
 		if state == "passed" { tap = tap + "ok " + to_string(index) + " - " + name + "\n" }
 		else if state == "skipped" || state == "blocked" || state == "not_executed" {
@@ -572,7 +564,7 @@ export func generate_tap_report(results) {
 			tap = tap + "  ---\n  message: " + to_json(message) + "\n  outcome: " + state + "\n  ...\n"
 		}
 	}
-	if gate_error { tap = tap + "not ok " + to_string(index + 1) + " - Eval acceptance gate inconclusive\n" }
+	if gate_error != "" { tap = tap + "not ok " + to_string(index + 1) + " - Eval acceptance gate: " + gate_error + "\n" }
 	return tap
 }
 

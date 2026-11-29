@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ import signal
 import sys
 import time
 import tempfile
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -626,6 +628,102 @@ def retry_case_identity(d):
     assert {item["id"]: item["outcome"] for item in data["test_results"]} == {
         "fixed-key": "passed", "different-key": "skipped"}
 
+
+def junit_character_roundtrip(d):
+    name = "jalapeño 世界 😀 & < > \" '\t\n\r"
+    run, data = d.run([file_case("case " + name + "\x0b\ufffe", False)],
+                      "--output-dir", "out", "--format=junit", name="suite " + name + "end")
+    assert run.returncode == 1 and data["test_results"][0]["outcome"] == "failed"
+    report = ElementTree.fromstring(d.read("eval-report.xml"))
+    assert report.attrib["name"] == "suite " + name + "end"
+    case = report.find("testcase")
+    assert case.attrib["name"] == "case " + name + "\ufffd\ufffd"
+    assert case.find("failure") is not None
+
+def tap_case_labels(d):
+    checks = [file_case("hash # TODO review\nsecond line", False),
+              file_case("open # SKIP note", skip=True)]
+    run, data = d.run(checks, "--output-dir", "out", "--format=tap")
+    assert run.returncode == 1 and data["failed"] == data["skipped"] == 1
+    lines = d.read("eval-report.tap").splitlines()
+    assert lines[0] == "1..2"
+    rows = [line for line in lines if re.match(r"^(?:not )?ok ", line)]
+    assert len(rows) == 2 and rows[0].startswith("not ok 1 - ")
+    assert "#" not in rows[0] and "TODO review second line" in rows[0]
+    assert rows[1].count("#") == 1 and rows[1].endswith(" # SKIP skipped")
+
+def interchange_missing_case_evidence(d):
+    d.output.mkdir()
+    legacy = {"ok": True, "error": "", "data": {
+        "suite_name": "aggregate", "total": 2, "passed": 2, "failed": 0, "skipped": 0,
+        "test_results": [{"name": "retained", "passed": True}]}}
+    original = json.dumps(legacy)
+    (d.output / "last_run.json").write_text(original)
+    for fmt in ("tap", "junit"):
+        report = d.cli("report", "--output-dir", "out", "--format", fmt, "--json")
+        assert report.returncode == 0, report.stdout
+    tap = d.read("eval-report.tap").splitlines()
+    rows = [line for line in tap if re.match(r"^(?:not )?ok ", line)]
+    assert tap[0] == "1..2" and len(rows) == 2
+    assert rows[1].startswith("not ok 2") and "case evidence" in rows[1]
+    xml = ElementTree.fromstring(d.read("eval-report.xml"))
+    assert xml.attrib["tests"] == "2" and xml.attrib["errors"] == "1"
+    assert xml.find("testcase/error") is not None
+    assert "case evidence" in xml.find("testcase/error").attrib["message"]
+    assert d.read("last_run.json") == original
+
+def markdown_table_boundaries(d):
+    check = file_case("verify | record\nsecond line", False)
+    run, data = d.run([check], "--output-dir", "out", name="suite | café\r\nnext line")
+    assert run.returncode == 1 and data["test_results"][0]["name"] == check["name"]
+    report = d.read("eval-report.md").splitlines()
+    assert report[0] == "# Eval Report: suite | café next line"
+    suite_row = next(line for line in report if line.startswith("| Suite | "))
+    case_row = next(line for line in report if line.startswith("| 1 | "))
+    assert r"suite \| café next line" in suite_row
+    assert r"verify \| record second line" in case_row
+    assert len(re.split(r"(?<!\\)\|", case_row)) == 7
+
+def report_format_validation(d):
+    d.path.write_text(json.dumps({"name": "format", "setup": "touch observer", "tests": [file_case("pass")]}))
+    for args in (("run", "--format", "unknown"), ("report", "--rerun", "--format="),
+                 ("report", "--format")):
+        verb, *flags = args
+        bad = d.cli(verb, str(d.path), "--output-dir", "out", "--json", *flags)
+        assert bad.returncode == 2 and "--format" in json.loads(bad.stdout)["error"]
+        assert not (d.cwd / "observer").exists() and not d.output.exists()
+    good = d.cli("run", str(d.path), "--output-dir", "out", "--format=tap")
+    assert good.returncode == 0 and (d.cwd / "observer").exists()
+
+def clean_machine_report_stdout(d):
+    d.path.write_text(json.dumps({"name": "machine output", "tests": [file_case("case")]}))
+    for fmt, extension in (("junit", "xml"), ("tap", "tap"), ("ndjson", "ndjson")):
+        options = (str(d.path), "--output-dir", "out", "--format", fmt)
+        for args in (("run", *options), ("report", *options), ("report", *options, "--rerun")):
+            completed = d.cli(*args)
+            assert completed.returncode == 0, (fmt, args[0], completed.stderr)
+            assert completed.stdout == d.read("eval-report." + extension), (fmt, args[0], "--rerun" in args)
+
+def incremental_renderer_version(d):
+    run, _ = d.run([file_case("pass")], "--output-dir", "out")
+    assert run.returncode == 0
+    args = ("report", str(d.path), "--output-dir", "out", "--incremental", "--json")
+    assert d.cli(*args).returncode == 0
+    report = d.output / "eval-report.md"
+    expected = report.read_bytes()
+    cache = d.output / "eval-report.md.cache.json"
+    metadata = json.loads(cache.read_text())
+    metadata.pop("renderer_version", None)
+    obsolete = b"previous renderer bytes\n"
+    report.write_bytes(obsolete)
+    metadata["report_sha256"] = digest(obsolete)
+    cache.write_text(json.dumps(metadata))
+    miss = d.cli(*args)
+    assert miss.returncode == 0 and report.read_bytes() == expected
+    assert not json.loads(miss.stdout)["data"]["report_incremental_cache_hit"]
+    hit = d.cli(*args)
+    assert hit.returncode == 0 and json.loads(hit.stdout)["data"]["report_incremental_cache_hit"]
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -634,7 +732,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           file_path_parity, minimum_trials, strict_negative_absence, concurrent_publication, subjective_oracle,
           coherent_report_publication, safe_report_cache, manifest_completeness, frozen_cli_trials, receipt_semantics,
           dependency_order, retry_suite_binding, cohort_projection, watch_resume,
-          baseline_archive_integrity, reject_non_run_inputs, compare_execution_controls, retry_case_identity]
+          baseline_archive_integrity, reject_non_run_inputs, compare_execution_controls, retry_case_identity,
+          junit_character_roundtrip, tap_case_labels, interchange_missing_case_evidence,
+          markdown_table_boundaries, report_format_validation, clean_machine_report_stdout, incremental_renderer_version]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -654,7 +754,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="eval-qualify-") as directory:
             try:
                 check(Driver(runtime, Path(directory), source))
-            except (AssertionError, LookupError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+            except (AssertionError, LookupError, ValueError, OSError, subprocess.TimeoutExpired, ElementTree.ParseError) as exc:
                 results.append({"fixture": check.__name__, "passed": False,
                                 "diagnostic": type(exc).__name__ + " " + str(exc)})
             else:
