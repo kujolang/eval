@@ -39,6 +39,7 @@ export func save_snapshot(snapshot_dir, name, content) {
 	details := {"path": file_path, "name": safe_name}
 
 	if type(content) != "string" || byte_length(content) > MAX_SNAPSHOT_BYTES {
+		details["outcome"] := "invalid_input"
 		return make_result(false, "Snapshot content must be text within 8 MiB", details)
 	}
 	if unsafe_directory(dir) || is_link(file_path) || (path_exists(file_path) == true && !path_is_file(file_path)) {
@@ -60,9 +61,10 @@ export func compare_snapshot(snapshot_dir, name, actual_content) {
 	safe_name := sanitize_snapshot_name(normalize_string(name, "unnamed"))
 	leaf := safe_name + ".snap"
 	file_path := path_join(dir, leaf)
-	details := {"match": 0, "snapshot_path": file_path, "name": safe_name, "diff": "Read error"}
+	details := {"match": 0, "snapshot_path": file_path, "name": safe_name, "diff": "Read error", "outcome": "evaluator_error"}
 
 	if type(actual_content) != "string" || byte_length(actual_content) > MAX_SNAPSHOT_BYTES {
+		details["outcome"] = "invalid_input"
 		return make_result(false, "Snapshot comparison input must be text within 8 MiB", details)
 	}
 	if unsafe_directory(dir) || is_link(file_path) || (path_exists(file_path) == true && !path_is_file(file_path)) {
@@ -80,6 +82,7 @@ export func compare_snapshot(snapshot_dir, name, actual_content) {
 	if expected == actual_content {
 		return make_result(true, "", {"match": 1, "snapshot_path": file_path, "name": safe_name, "message": "Snapshot matches", "diff": ""})
 	}
+	details["outcome"] = "failed"
 	details["diff"] = generate_diff(expected, actual_content)
 	return make_result(false, "Snapshot does not match", details)
 }
@@ -97,15 +100,17 @@ func generate_diff(expected, actual) {
 	while i < max_lines {
 		exp_line := ""
 		act_line := ""
-		if i < len(expected_lines) { exp_line = expected_lines[i] }
-		if i < len(actual_lines) { act_line = actual_lines[i] }
+		has_expected := i < len(expected_lines)
+		has_actual := i < len(actual_lines)
+		if has_expected { exp_line = expected_lines[i] }
+		if has_actual { act_line = actual_lines[i] }
 
 		part := ""
-		if exp_line == act_line {
+		if has_expected && has_actual && exp_line == act_line {
 			part = "  " + exp_line + "\n"
 		} else {
-			if i < len(expected_lines) { part = "- " + exp_line + "\n" }
-			if i < len(actual_lines) { part = part + "+ " + act_line + "\n" }
+			if has_expected { part = "- " + exp_line + "\n" }
+			if has_actual { part = part + "+ " + act_line + "\n" }
 		}
 		bytes = bytes + byte_length(part)
 		parts[i + 1] = part

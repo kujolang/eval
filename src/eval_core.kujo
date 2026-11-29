@@ -9,7 +9,7 @@
 #   compare_runs(results_a, results_b) - Compare two run results
 
 from src.config import load_config, KNOWN_CHECKS
-from src.checks import run_check, run_shell_with_command_policy, evidence_file_allowed
+from src.checks import run_check, run_shell_with_command_policy, evidence_file_allowed, snapshot_update_requested
 from src.common import make_result, normalize_int, dict_get_or, normalize_string, contains_text
 from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, finalize_trial, valid_case_outcome
 from src.receipt import validate_identity, strict_identity_ready, identity_evidence_matches, valid_digest
@@ -1353,7 +1353,7 @@ export func run_loaded_suite(result, options) {
 				}
 				if config["acceptance"]["mode"] == "strict" && check_type == "snapshot_matches" {
 					update_value := dict_get_or(params, "update", false)
-					if update_snapshots || update_value == true || update_value == "true" {
+					if update_snapshots || snapshot_update_requested(update_value) {
 						params["strict_snapshot_update"] := true
 					}
 				}

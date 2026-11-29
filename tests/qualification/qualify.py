@@ -797,6 +797,71 @@ def compact_execution_rate(d):
     complete = d.cli(*args)
     assert complete.returncode == 0 and "pass_rate_executed=100% |" in complete.stdout
 
+def snapshot_case(**params):
+    return {"name": "snapshot probe", "check": "snapshot_matches", "params": {
+        "name": "oracle", "snapshot_dir": "snapshots", **params}}
+
+def snapshot_literal_bytes(d):
+    directory = d.cwd / "snapshots"
+    directory.mkdir()
+    oracle = directory / "oracle.snap"
+    for content in ("  exact spacing \t\n", "", " \t\n"):
+        oracle.write_bytes(content.encode())
+        run, data = d.run([snapshot_case(content=content)], "--output-dir", "out")
+        assert run.returncode == 0 and data["test_results"][0]["outcome"] == "passed"
+    oracle.write_bytes(b"exact")
+    run, data = d.run([snapshot_case(content=" exact ")], "--output-dir", "out")
+    assert run.returncode == 1 and data["test_results"][0]["outcome"] == "failed"
+
+def snapshot_requires_successful_producer(d):
+    directory = d.cwd / "snapshots"
+    directory.mkdir()
+    oracle = directory / "oracle.snap"
+    oracle.write_bytes(b"expected")
+    for check in (snapshot_case(command="printf expected; exit 7"),
+                  snapshot_case(command="printf different; exit 7", update="true")):
+        run, data = d.run([check], "--output-dir", "out")
+        row = data["test_results"][0]
+        assert run.returncode == 1 and row["outcome"] == "failed"
+        assert row["details"]["exit_code"] == 7 and oracle.read_bytes() == b"expected"
+    run, data = d.run([snapshot_case(command="printf expected")], "--output-dir", "out")
+    assert run.returncode == 0 and data["test_results"][0]["outcome"] == "passed"
+
+def strict_snapshot_update_modes(d):
+    directory = d.cwd / "snapshots"
+    directory.mkdir()
+    oracle = directory / "oracle.snap"
+    oracle.write_bytes(b"original")
+    strict = identity(d)
+    for index, (params, flags) in enumerate([
+        ({"update": "1"}, ()), ({"update": " true "}, ()), ({"update": True}, ()), ({}, ("--update-snapshots",))
+    ]):
+        run, data = d.run([snapshot_case(content="replacement", **params)], "--output-dir", f"strict-{index}",
+                          *strict, *flags, acceptance={"mode": "strict"})
+        assert run.returncode == 2 and data["test_results"][0]["outcome"] == "invalid_input"
+        assert oracle.read_bytes() == b"original"
+    run, _ = d.run([snapshot_case(content="replacement", update="1")], "--output-dir", "standard")
+    assert run.returncode == 0 and oracle.read_bytes() == b"replacement"
+
+def snapshot_empty_line_diff(d):
+    directory = d.cwd / "snapshots"
+    directory.mkdir()
+    oracle = directory / "oracle.snap"
+    for expected, actual, marker in (("line", "line\n", "+ \n"), ("line\n", "line", "- \n")):
+        oracle.write_bytes(expected.encode())
+        run, data = d.run([snapshot_case(command="printf 'line\\n'" if actual.endswith("\n") else "printf line")],
+                          "--output-dir", "out")
+        assert run.returncode == 1
+        delta = data["test_results"][0]["details"]["diff"]
+        assert delta == "--- expected\n+++ actual\n  line\n" + marker
+
+def snapshot_missing_oracle(d):
+    run, data = d.run([snapshot_case(content="observation")], "--output-dir", "out")
+    row = data["test_results"][0]
+    assert run.returncode == 2 and row["outcome"] == "evaluator_error"
+    assert "No snapshot found" in row["message"]
+    assert not (d.cwd / "snapshots/oracle.snap").exists()
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -809,7 +874,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           junit_character_roundtrip, tap_case_labels, interchange_missing_case_evidence,
           markdown_table_boundaries, report_format_validation, clean_machine_report_stdout, incremental_renderer_version,
           cached_receipt_binding, receipt_aggregate_consistency, cached_machine_summary,
-          cached_report_manifest_integrity, compact_execution_rate]
+          cached_report_manifest_integrity, compact_execution_rate, snapshot_literal_bytes,
+          snapshot_requires_successful_producer, strict_snapshot_update_modes, snapshot_empty_line_diff,
+          snapshot_missing_oracle]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

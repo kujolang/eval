@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve exact snapshot text and require a successful command before comparing or updating a snapshot.
+- Reject all supported snapshot-update forms in strict mode, distinguish missing or unreadable baselines from mismatches, and show added or removed empty lines in diffs.
+
 - Preserve checksummed manifests during cached reporting and verify retained files before republishing.
 - Share receipt binding checks with cached reporting and failed-case selection. Verify receipt aggregates against canonical case outcomes.
 - Keep fresh and cached machine summaries aligned and show the executed assertion rate in compact output.

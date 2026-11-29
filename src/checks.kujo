@@ -1205,20 +1205,33 @@ export func check_json_matches_shape(params) {
 	})
 }
 
+export func snapshot_update_requested(value) {
+    update := normalize_string(value, "")
+    return value == true || update == "true" || update == "1"
+}
+
+func snapshot_error(message, details, outcome) {
+    return make_result(false, message, {
+        "check": "snapshot_matches", "message": message, "details": details, "outcome": outcome
+    })
+}
+
 export func check_snapshot_matches(params) {
 	from src.snapshot import save_snapshot, compare_snapshot
 
 	name := normalize_string(dict_get_or(params, "name", ""), "")
-	content := normalize_string(dict_get_or(params, "content", ""), "")
 	command := normalize_string(dict_get_or(params, "command", ""), "")
-	command_policy := command_policy_from_params(params)
 	snapshot_dir := normalize_string(dict_get_or(params, "snapshot_dir", ""), "./snapshots")
-	update := normalize_string(dict_get_or(params, "update", ""), "")
+	if name == "" { return snapshot_error("No snapshot name specified", {}, "invalid_input") }
 
-	if name == "" { return make_check_error("snapshot_matches", "No snapshot name specified", {}) }
-
-	actual_content := content
-	if actual_content == "" && command != "" {
+	actual_content := ""
+	if has_key(params, "content") == 1 {
+		actual_content = params["content"]
+		if type(actual_content) != "string" {
+			return snapshot_error("Snapshot content must be text", {"name": name}, "invalid_input")
+		}
+	} else if command != "" {
+		command_policy := command_policy_from_params(params)
 		result := run_shell_with_policy(command, command_policy)
 		if result["ok"] == false {
 			failure_details := {
@@ -1232,31 +1245,37 @@ export func check_snapshot_matches(params) {
 			failure_details = maybe_add_redaction_audit(failure_details, command_policy, result)
 			return make_check_error("snapshot_matches", "Command execution failed: " + result["error"], failure_details)
 		}
+		if result["exit_code"] != 0 {
+			failure_details := {"name": name, "exit_code": result["exit_code"],
+				"command": command_for_evidence(command, params)}
+			failure_details = maybe_add_redaction_audit(failure_details, command_policy, result)
+			return make_check_error("snapshot_matches",
+				"Snapshot command exited with status " + to_string(result["exit_code"]), failure_details)
+		}
 		actual_content = result["stdout"]
+	} else {
+		return snapshot_error("No content or command specified", {"name": name}, "invalid_input")
 	}
 
-	if actual_content == "" && command == "" { return make_check_error("snapshot_matches", "No content or command specified", {"name": name}) }
-
-	if update == "true" || update == "1" {
+	if snapshot_update_requested(dict_get_or(params, "update", false)) {
 		save_result := save_snapshot(snapshot_dir, name, actual_content)
 		save_data := dict_get_or(save_result, "data", {})
-		if dict_get_or(save_result, "ok", false) == false {
-			return make_check_error("snapshot_matches", dict_get_or(save_result, "error", "Failed to update snapshot"), {
-				"name": name,
-				"updated": false,
-				"path": dict_get_or(save_data, "path", "")
-			})
+		if save_result["ok"] == false {
+			return snapshot_error(save_result["error"], {
+				"name": name, "updated": false, "path": dict_get_or(save_data, "path", "")
+			}, dict_get_or(save_data, "outcome", "evaluator_error"))
 		}
 		return make_check_success("snapshot_matches", "Snapshot updated: " + name, {"name": name, "updated": true, "path": dict_get_or(save_data, "path", "")})
 	}
 
 	compare_result := compare_snapshot(snapshot_dir, name, actual_content)
-	compare_data := dict_get_or(compare_result, "data", {})
-	ok := dict_get_or(compare_data, "match", 0) == 1
-	if ok {
-		return make_check_success("snapshot_matches", "Snapshot matches: " + name, {"name": name, "match": true, "diff": "", "snapshot_path": dict_get_or(compare_data, "snapshot_path", "")})
+	compare_data := compare_result["data"]
+	if compare_result["ok"] {
+		return make_check_success("snapshot_matches", "Snapshot matches: " + name, {"name": name, "match": true, "diff": "", "snapshot_path": compare_data["snapshot_path"]})
 	}
-	return make_check_error("snapshot_matches", dict_get_or(compare_data, "message", "Snapshot does not match"), {"name": name, "match": false, "diff": dict_get_or(compare_data, "diff", ""), "snapshot_path": dict_get_or(compare_data, "snapshot_path", "")})
+	return snapshot_error(compare_result["error"], {
+		"name": name, "match": false, "diff": compare_data["diff"], "snapshot_path": compare_data["snapshot_path"]
+	}, compare_data["outcome"])
 }
 
 export func check_directory_diff(params) {

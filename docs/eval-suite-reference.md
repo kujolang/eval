@@ -253,10 +253,12 @@ Each test in the `tests` array:
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
 | `name` | string | Yes | Snapshot identifier |
-| `content` | string | Conditionally | Direct content to compare (or use `command`) |
-| `command` | string | Conditionally | Command whose output to snapshot (or use `content`) |
+| `content` | string | Conditionally | Exact text to compare, including empty text and whitespace (or use `command`) |
+| `command` | string | Conditionally | Capture redacted standard output from a successful command (or use `content`) |
 | `snapshot_dir` | string | No | Snapshot storage directory |
-| `update` | string | No | Set `"true"` to create/update snapshot |
+| `update` | boolean or string | No | Set `true`, `"true"`, or `"1"` to create or update a snapshot in standard mode |
+
+The presence of `content` selects literal comparison, even when the value is empty. Snapshot commands must exit zero before Eval compares or writes their output. Missing or unreadable snapshots are evaluation errors. Differences against a readable snapshot are assertion failures. Strict evaluation rejects updates through either the case parameter or `--update-snapshots`.
 
 ### `directory_diff`
 
