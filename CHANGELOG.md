@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Preserve exact snapshot text and require a successful command before comparing or updating a snapshot.
+- Support bounded workspace file inputs for snapshots, preserve exact snapshot text, and require a successful command before comparing or updating a snapshot.
 - Reject all supported snapshot-update forms in strict mode, distinguish missing or unreadable baselines from mismatches, and show added or removed empty lines in diffs.
 
 - Preserve checksummed manifests during cached reporting and verify retained files before republishing.

@@ -1217,7 +1217,7 @@ func snapshot_error(message, details, outcome) {
 }
 
 export func check_snapshot_matches(params) {
-	from src.snapshot import save_snapshot, compare_snapshot
+	from src.snapshot import save_snapshot, compare_snapshot, read_snapshot_input
 
 	name := normalize_string(dict_get_or(params, "name", ""), "")
 	command := normalize_string(dict_get_or(params, "command", ""), "")
@@ -1229,6 +1229,17 @@ export func check_snapshot_matches(params) {
 		actual_content = params["content"]
 		if type(actual_content) != "string" {
 			return snapshot_error("Snapshot content must be text", {"name": name}, "invalid_input")
+		}
+	} else if has_key(params, "path") == 1 {
+		path := normalize_path_for_policy(params["path"])
+		details := {"name": name}
+		if path == "" || path == "." || starts_with(path, "/") || contains_text(path, ":") ||
+			!is_path_safe(path, resolve_allowed_paths(params))["safe"] {
+			return snapshot_error("Snapshot input path rejected", details, "invalid_input")
+		}
+		details["path"] := path
+		try { actual_content = read_snapshot_input(path) } except err {
+			return snapshot_error("Snapshot input file is missing, unreadable, or exceeds 8 MiB", details, "evaluator_error")
 		}
 	} else if command != "" {
 		command_policy := command_policy_from_params(params)
@@ -1254,7 +1265,7 @@ export func check_snapshot_matches(params) {
 		}
 		actual_content = result["stdout"]
 	} else {
-		return snapshot_error("No content or command specified", {"name": name}, "invalid_input")
+		return snapshot_error("No snapshot content, path, or command specified", {"name": name}, "invalid_input")
 	}
 
 	if snapshot_update_requested(dict_get_or(params, "update", false)) {

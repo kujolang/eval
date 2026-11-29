@@ -312,7 +312,7 @@ func check_uses_command_execution(check_type, params) {
 		return true
 	}
 
-	if check_type == "snapshot_matches" {
+	if check_type == "snapshot_matches" && has_key(params, "content") == 0 && has_key(params, "path") == 0 {
 		cmd := normalize_string(dict_get_or(params, "command", ""), "")
 		if cmd != "" {
 			return true
@@ -327,7 +327,7 @@ func check_uses_path_guardrails(check_type, params) {
 		return true
 	}
 
-	if check_type == "snapshot_matches" {
+	if check_type == "snapshot_matches" && has_key(params, "content") == 0 {
 		path := normalize_string(dict_get_or(params, "path", ""), "")
 		if path != "" {
 			return true

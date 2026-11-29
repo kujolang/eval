@@ -862,6 +862,27 @@ def snapshot_missing_oracle(d):
     assert "No snapshot found" in row["message"]
     assert not (d.cwd / "snapshots/oracle.snap").exists()
 
+def snapshot_file_input(d):
+    oracle = d.cwd / "snapshots"
+    oracle.mkdir()
+    content = "known artifact \t\n".encode()
+    (oracle / "oracle.snap").write_bytes(content)
+    folder = d.cwd / "artifacts"
+    folder.mkdir()
+    source = folder / "observed.txt"
+    source.write_bytes(content)
+    check = snapshot_case(path="./artifacts/observed.txt")
+    run, data = d.run([check], "--output-dir", "out", allowed_paths=["./artifacts"])
+    assert run.returncode == 0 and data["test_results"][0]["outcome"] == "passed"
+    run, data = d.run([check], "--output-dir", "out", allowed_paths=["./different"])
+    assert run.returncode == 2 and data["test_results"][0]["outcome"] == "invalid_input"
+    (folder / "alias.txt").symlink_to(source.name)
+    run, data = d.run([snapshot_case(path="artifacts/alias.txt")], "--output-dir", "out")
+    assert run.returncode == 2 and data["test_results"][0]["outcome"] == "evaluator_error"
+    source.unlink()
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 2 and data["test_results"][0]["outcome"] == "evaluator_error"
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -876,7 +897,7 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           cached_receipt_binding, receipt_aggregate_consistency, cached_machine_summary,
           cached_report_manifest_integrity, compact_execution_rate, snapshot_literal_bytes,
           snapshot_requires_successful_producer, strict_snapshot_update_modes, snapshot_empty_line_diff,
-          snapshot_missing_oracle]
+          snapshot_missing_oracle, snapshot_file_input]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

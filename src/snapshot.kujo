@@ -32,6 +32,11 @@ func clipped_diff(text) {
 	return substring(text, 0, low) + DIFF_TRUNCATION
 }
 
+# The caller validates the workspace-relative artifact against its path policy.
+export func read_snapshot_input(path) {
+	return read_file_beneath(".", path, MAX_SNAPSHOT_BYTES)
+}
+
 export func save_snapshot(snapshot_dir, name, content) {
 	dir := normalize_string(snapshot_dir, "./snapshots")
 	safe_name := sanitize_snapshot_name(normalize_string(name, "unnamed"))

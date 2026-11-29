@@ -253,12 +253,13 @@ Each test in the `tests` array:
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
 | `name` | string | Yes | Snapshot identifier |
-| `content` | string | Conditionally | Exact text to compare, including empty text and whitespace (or use `command`) |
-| `command` | string | Conditionally | Capture redacted standard output from a successful command (or use `content`) |
+| `content` | string | Conditionally | Exact text to compare, including empty text and whitespace |
+| `path` | string | Conditionally | Workspace-relative UTF-8 input file. Read limit is 8 MiB. |
+| `command` | string | Conditionally | Capture redacted standard output from a successful command |
 | `snapshot_dir` | string | No | Snapshot storage directory |
 | `update` | boolean or string | No | Set `true`, `"true"`, or `"1"` to create or update a snapshot in standard mode |
 
-The presence of `content` selects literal comparison, even when the value is empty. Snapshot commands must exit zero before Eval compares or writes their output. Missing or unreadable snapshots are evaluation errors. Differences against a readable snapshot are assertion failures. Strict evaluation rejects updates through either the case parameter or `--update-snapshots`.
+Choose one observation source. Eval selects `content`, then `path`, then `command` when multiple sources are present. Empty literal content is valid. File inputs obey the path allowlist and require a regular file within the workspace. Snapshot commands must exit zero before Eval compares or writes their output. Missing or unreadable snapshots are evaluation errors. Differences against a readable snapshot are assertion failures. Strict evaluation rejects updates through either the case parameter or `--update-snapshots`.
 
 ### `directory_diff`
 

@@ -141,7 +141,7 @@ stage('Eval') {
     {"name": "valid JSON", "check": "json_matches_shape", "params": {"path": "./agent_output/result.json", "required_keys": ["answer", "sources"]}},
     {"name": "has answer", "check": "file_line_count", "params": {"path": "./agent_output/result.json", "expected": 4, "comparison": "greater_than"}},
     {"name": "no error keywords", "check": "file_does_not_contain", "params": {"path": "./agent_output/result.json", "expected": "error"}},
-    {"name": "matches baseline", "check": "snapshot_matches", "params": {"name": "agent-baseline", "command": "cat ./agent_output/result.json"}}
+    {"name": "matches baseline", "check": "snapshot_matches", "params": {"name": "agent-baseline", "path": "./agent_output/result.json"}}
   ]
 }
 ```
