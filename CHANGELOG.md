@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Measure file size from byte metadata, reject malformed thresholds, and compare files as binary data.
+- Apply the same diagnostic size policy to content checks on the file fast path and the general path.
+
 - Classify unavailable commands, interruption, and timeout before evaluating assertions or lifecycle results.
 - Reject truncated stdout as assertion evidence, require a zero exit for timing checks, and measure the command length limit in UTF-8 bytes.
 

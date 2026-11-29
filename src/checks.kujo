@@ -291,6 +291,13 @@ export func is_command_safe(command, allowed_commands, allowed_command_patterns,
 }
 
 func is_path_safe(path, allowed_paths) {
+	# A bare name without an allowlist has no parent or system path to inspect.
+	if len(allowed_paths) == 0 {
+		name := normalize_string(path, "")
+		if name != "" && name != ".." && contains(name, "/") == 0 && contains(name, "\\") == 0 {
+			return {"safe": true, "reason": ""}
+		}
+	}
 	normalized_path := normalize_path_for_policy(path)
 	if normalized_path == "" {
 		return {
@@ -2077,13 +2084,13 @@ export func check_two_files_equal(params) {
 	if safety_a["safe"] == false { return make_check_error("two_files_equal", "Path A rejected", {"path_a": path_a, "path_b": path_b}) }
 	if safety_b["safe"] == false { return make_check_error("two_files_equal", "Path B rejected", {"path_a": path_a, "path_b": path_b}) }
 
-	if path_exists(path_a) == false { return make_check_error("two_files_equal", "File A not found: " + path_a, {"path_a": path_a, "path_b": path_b}) }
-	if path_exists(path_b) == false { return make_check_error("two_files_equal", "File B not found: " + path_b, {"path_a": path_a, "path_b": path_b}) }
+	if !path_is_file(path_a) { return make_check_error("two_files_equal", "Failed to read file A: expected a regular file", {"path_a": path_a, "path_b": path_b}) }
+	if !path_is_file(path_b) { return make_check_error("two_files_equal", "Failed to read file B: expected a regular file", {"path_a": path_a, "path_b": path_b}) }
 
 	content_a := ""
 	content_b := ""
-	try { content_a = read_file(path_a) } except err { return make_check_error("two_files_equal", "Failed to read file A", {"path_a": path_a, "path_b": path_b}) }
-	try { content_b = read_file(path_b) } except err { return make_check_error("two_files_equal", "Failed to read file B", {"path_a": path_a, "path_b": path_b}) }
+	try { content_a = read_binary_file(path_a) } except err { return make_check_error("two_files_equal", "Failed to read file A", {"path_a": path_a, "path_b": path_b}) }
+	try { content_b = read_binary_file(path_b) } except err { return make_check_error("two_files_equal", "Failed to read file B", {"path_a": path_a, "path_b": path_b}) }
 
 	if content_a == content_b {
 		return make_check_success("two_files_equal", "Files are identical", {"path_a": path_a, "path_b": path_b, "size_a": len(content_a), "size_b": len(content_b)})
@@ -2091,32 +2098,46 @@ export func check_two_files_equal(params) {
 	return make_check_error("two_files_equal", "Files differ (size A=" + to_string(len(content_a)) + ", B=" + to_string(len(content_b)) + ")", {"path_a": path_a, "path_b": path_b, "size_a": len(content_a), "size_b": len(content_b)})
 }
 
-export func check_file_size_greater_than(params) {
+func check_file_size_threshold(params, greater) {
+	check := "file_size_less_than"
+	operator := " < "
+	if greater {
+		check = "file_size_greater_than"
+		operator = " > "
+	}
 	path := normalize_string(dict_get_or(params, "path", ""), "")
-	bytes := normalize_int(dict_get_or(params, "bytes", 0), 0)
-	if path == "" { return make_check_error("file_size_greater_than", "No path specified", {"path": ""}) }
-	safety := is_path_safe(path, resolve_allowed_paths(params))
-	if safety["safe"] == false { return make_check_error("file_size_greater_than", "Path rejected", {"path": path}) }
-	if path_exists(path) == false { return make_check_error("file_size_greater_than", "File not found: " + path, {"path": path}) }
-	content := ""
-	try { content = read_file(path) } except err { return make_check_error("file_size_greater_than", "Failed to read file", {"path": path}) }
-	size := len(content)
-	if size > bytes { return make_check_success("file_size_greater_than", "File size " + to_string(size) + " > " + to_string(bytes), {"path": path, "size": size, "threshold": bytes}) }
-	return make_check_error("file_size_greater_than", "File size " + to_string(size) + " <= " + to_string(bytes), {"path": path, "size": size, "threshold": bytes})
+	bytes := normalize_int(dict_get_or(params, "bytes", 0), null)
+	if bytes == null || bytes < 0 {
+		message := "File size threshold requires a nonnegative integer byte count"
+		return make_result(false, message, {"check": check, "message": message,
+			"details": {"path": path}, "outcome": "invalid_input"})
+	}
+	if path == "" { return make_check_error(check, "No path specified", {"path": ""}) }
+	if !is_path_safe(path, resolve_allowed_paths(params))["safe"] {
+		return make_check_error(check, "Path rejected", {"path": path})
+	}
+	if !path_is_file(path) {
+		return make_check_error(check, "Failed to read file size: expected a regular file", {"path": path})
+	}
+	size := 0
+	try { size = file_size(path) } except err {
+		return make_check_error(check, "Failed to read file size", {"path": path})
+	}
+	details := {"path": path, "size": size, "threshold": bytes}
+	if (greater && size > bytes) || (!greater && size < bytes) {
+		return make_check_success(check, "File size " + to_string(size) + operator + to_string(bytes), details)
+	}
+	if greater { operator = " <= " }
+	else { operator = " >= " }
+	return make_check_error(check, "File size " + to_string(size) + operator + to_string(bytes), details)
+}
+
+export func check_file_size_greater_than(params) {
+	return check_file_size_threshold(params, true)
 }
 
 export func check_file_size_less_than(params) {
-	path := normalize_string(dict_get_or(params, "path", ""), "")
-	bytes := normalize_int(dict_get_or(params, "bytes", 0), 0)
-	if path == "" { return make_check_error("file_size_less_than", "No path specified", {"path": ""}) }
-	safety := is_path_safe(path, resolve_allowed_paths(params))
-	if safety["safe"] == false { return make_check_error("file_size_less_than", "Path rejected", {"path": path}) }
-	if path_exists(path) == false { return make_check_error("file_size_less_than", "File not found: " + path, {"path": path}) }
-	content := ""
-	try { content = read_file(path) } except err { return make_check_error("file_size_less_than", "Failed to read file", {"path": path}) }
-	size := len(content)
-	if size < bytes { return make_check_success("file_size_less_than", "File size " + to_string(size) + " < " + to_string(bytes), {"path": path, "size": size, "threshold": bytes}) }
-	return make_check_error("file_size_less_than", "File size " + to_string(size) + " >= " + to_string(bytes), {"path": path, "size": size, "threshold": bytes})
+	return check_file_size_threshold(params, false)
 }
 
 export func check_env_var_equals(params) {

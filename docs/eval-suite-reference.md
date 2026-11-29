@@ -153,6 +153,12 @@ Checks that inspect stdout require a complete capture. If stdout exceeds the 10 
 |-------|------|----------|-------------|
 | `path` | string | Yes | File path that should NOT exist |
 
+### File size and equality
+
+Use `file_size_greater_than` or `file_size_less_than` with `path` and a nonnegative `bytes` threshold. Eval compares the file's metadata byte count, including for binary artifacts. Equality at the threshold fails either strict inequality. The default threshold is zero when omitted. A malformed or negative explicit threshold is invalid input.
+
+Use `two_files_equal` with `path_a` and `path_b` for exact byte equality. A missing, unreadable, or non-regular input is an evaluation error. The runtime's file-read limits apply to equality checks.
+
 ### `file_contains`
 
 ```json

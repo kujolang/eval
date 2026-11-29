@@ -735,6 +735,11 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		check_data := result["data"]
 		check_msg := check_data["message"]
 		check_details := check_data["details"]
+		// Existence checks only emit a path and a flag. A short path leaves
+		// ample room for JSON escaping without serializing every probe.
+		if content_check || byte_length(path) > 1024 {
+			check_details = bounded_check_details(check_details)
+		}
 		// These are read-only file assertions. Their successful messages can
 		// include arbitrary filenames and must not be parsed as command errors.
 		state := "passed"
@@ -810,7 +815,7 @@ func run_hook(phase, command, policy, case_name, attempt) {
 }
 
 func bounded_check_details(details) {
-	if type(details) != "dict" || len(to_json(details)) <= 8192 { return details }
+	if type(details) != "dict" || byte_length(to_json(details)) <= 8192 { return details }
 	bounded := {"diagnostics_truncated": true}
 	for key in ["exit_code", "status", "path", "stdout", "stderr", "error", "stdout_truncated"] {
 		if has_key(details, key) == 1 {

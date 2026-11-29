@@ -952,6 +952,56 @@ def command_length_limit_bytes(d):
     run, data = d.run([process_case("command_succeeds", inside)], "--output-dir", "out")
     assert run.returncode == 0 and data["test_results"][0]["outcome"] == "passed"
 
+def file_byte_thresholds(d):
+    (d.cwd / "utf8").write_bytes("é世".encode())
+    (d.cwd / "raw").write_bytes(bytes([255, 0, 128]))
+    checks = [
+        {"name": "UTF-8 exceeds 4", "check": "file_size_greater_than", "params": {"path": "utf8", "bytes": 4}},
+        {"name": "binary under 4", "check": "file_size_less_than", "params": {"path": "raw", "bytes": 4}},
+        {"name": "binary equals threshold", "check": "file_size_less_than", "params": {"path": "raw", "bytes": 3}},
+    ]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 1
+    assert [r["outcome"] for r in data["test_results"]] == ["passed", "passed", "failed"]
+    assert [r["details"]["size"] for r in data["test_results"]] == [5, 3, 3]
+
+def invalid_file_threshold(d):
+    checks = [{"name": str(i), "check": "file_size_greater_than",
+               "params": {"path": "present", "bytes": value}}
+              for i, value in enumerate(("typo", -1, 1.5, None))]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == len(checks)
+    del checks[0]["params"]["bytes"]
+    run, data = d.run(checks[:1], "--output-dir", "out")
+    assert run.returncode == 0 and data["test_results"][0]["details"]["threshold"] == 0
+
+def binary_file_comparison(d):
+    for path, payload in (("first", b"\xff\x00"), ("second", b"\xff\x00"), ("third", b"\xfe\x00")):
+        (d.cwd / path).write_bytes(payload)
+    checks = [{"name": path, "check": "two_files_equal", "params": {"path_a": "first", "path_b": path}}
+              for path in ("second", "third")]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 1
+    assert [r["outcome"] for r in data["test_results"]] == ["passed", "failed"]
+    assert all(r["details"]["size_a"] == r["details"]["size_b"] == 2 for r in data["test_results"])
+    (d.cwd / "second").unlink()
+    run, data = d.run(checks[:1], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["evaluator_error"] == 1
+
+def bounded_file_diagnostics(d):
+    content = "é" * 6500
+    (d.cwd / "large").write_text(content)
+    check = {"name": "large detail", "check": "file_contains", "params": {"path": "large", "expected": content}}
+    observations = []
+    for options, settings in [((), {}), (("--parallel-workers", "4"), {}), ((), {"setup": "true"})]:
+        run, data = d.run([check], "--output-dir", "out", *options, **settings)
+        assert run.returncode == 0
+        row = data["test_results"][0]
+        assert row["details"]["diagnostics_truncated"] and "expected" not in row["details"]
+        assert row["details"] == row["attempts"][0]["details"]
+        observations.append(row["details"])
+    assert observations[0] == observations[1] == observations[2]
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -968,7 +1018,8 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           snapshot_requires_successful_producer, strict_snapshot_update_modes, snapshot_empty_line_diff,
           snapshot_missing_oracle, snapshot_file_input, command_unavailable_status,
           command_timing_requires_success, command_truncated_stdout, command_signal_state,
-          command_length_limit_bytes]
+          command_length_limit_bytes, file_byte_thresholds, invalid_file_threshold,
+          binary_file_comparison, bounded_file_diagnostics]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

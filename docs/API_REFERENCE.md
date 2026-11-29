@@ -61,7 +61,7 @@ Policy helpers normalize `policy_profile` and `path_policy_profile` values into 
 - `check_file_line_count(params)` — Asserts file line count
 - `check_file_sha256(params)` — Compares a bounded workspace artifact with an expected digest
 - `check_external_result(params)` — Verifies and consumes a typed external observation
-- `check_two_files_equal(params)` — Asserts two files identical
+- `check_two_files_equal(params)` — Asserts two regular files contain identical bytes
 
 ### Output Checks
 - `check_output_contains(params)` — Asserts command stdout contains text
