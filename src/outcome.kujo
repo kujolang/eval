@@ -12,6 +12,7 @@ export func case_outcome(row) {
     if dict_get_or(row, "skipped", false) == true { return "skipped" }
     details := dict_get_or(row, "details", {})
     exit_code := dict_get_or(details, "exit_code", 0)
+    if type(exit_code) != "int" { exit_code = 0 }
     if dict_get_or(row, "passed", false) == true {
         if exit_code == 127 { return "evaluator_error" }
         if exit_code < 0 { return "cancelled" }

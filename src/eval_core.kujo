@@ -1522,6 +1522,9 @@ export func index_case_results(data) {
 	if type(suite) != "string" || (digest != "" && !valid_digest(digest)) {
 		return make_result(false, "Invalid comparison run identity", {})
 	}
+	if type(get(data, "comparison_context", {})) != "dict" {
+		return make_result(false, "Comparison context must be an object", {})
+	}
 	modern := suite != "" && digest != ""
 	rows := get(data, "test_results", [])
 	if type(rows) != "array" || (modern && (has_key(data, "test_results") == 0 || get(data, "total", -1) != len(rows))) {

@@ -596,6 +596,10 @@ def reject_non_run_inputs(d):
     broken["data"]["test_results"][0]["outcome"] = "not-a-result"
     (d.cwd / "broken.json").write_text(json.dumps(broken))
     assert d.cli("compare", source, "broken.json").returncode == 2
+    broken = json.loads(d.read("last_run.json"))
+    broken["data"]["comparison_context"] = "not-an-object"
+    (d.cwd / "broken.json").write_text(json.dumps(broken))
+    assert d.cli("compare", "broken.json", source).returncode == 2
     legacy = {"suite_name": "legacy", "passed": 1, "failed": 0, "total": 1}
     (d.cwd / "legacy.json").write_text(json.dumps(legacy))
     result = d.cli("compare", source, "legacy.json")
