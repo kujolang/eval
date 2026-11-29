@@ -293,7 +293,8 @@ export func is_command_safe(command, allowed_commands, allowed_command_patterns,
 func is_path_safe(path, allowed_paths) {
 	# A bare name without an allowlist has no parent or system path to inspect.
 	if len(allowed_paths) == 0 {
-		name := normalize_string(path, "")
+		name := ""
+		if type(path) == "string" { name = trim(path) }
 		if name != "" && name != ".." && contains(name, "/") == 0 && contains(name, "\\") == 0 {
 			return {"safe": true, "reason": ""}
 		}
@@ -950,40 +951,66 @@ export func check_exit_code_equals(params) {
 	return make_check_error("exit_code_equals", "Expected exit code " + to_string(expected_code) + " but got " + to_string(result["exit_code"]), details)
 }
 
+// Keep the regular check and the suite batch on the same path policy and probe.
+func file_existence_result(check, params, expected) {
+	path := ""
+	allowed := []
+	if type(params) == "dict" {
+		raw_path := get(params, "path", "")
+		if type(raw_path) == "string" { path = trim(raw_path) }
+		if has_key(params, "allowed_paths") == 1 { allowed = resolve_allowed_paths(params) }
+	}
+	details := {"path": path}
+	message := "No path specified in params.path"
+	passed := false
+	if path != "" {
+		safety := is_path_safe(path, allowed)
+		if safety["safe"] {
+			exists := path_exists(path) == true
+			details["exists"] := exists
+			passed = (exists == expected)
+			if expected {
+				if exists { message = "File exists: " + path }
+				else { message = "File does not exist: " + path }
+			} else {
+				if exists { message = "File exists unexpectedly: " + path }
+				else { message = "File does not exist (as expected): " + path }
+			}
+		} else {
+			message = "Path rejected: " + safety["reason"]
+		}
+	}
+	error := ""
+	if !passed { error = message }
+	return {"ok": passed, "error": error, "data": {"check": check, "message": message, "details": details}}
+}
+
 export func check_file_exists(params) {
-	path := normalize_string(dict_get_or(params, "path", ""), "")
-	if path == "" {
-		return make_check_error("file_exists", "No path specified in params.path", {"path": ""})
-	}
-
-	safety := is_path_safe(path, resolve_allowed_paths(params))
-	if safety["safe"] == false {
-		return make_check_error("file_exists", "Path rejected: " + safety["reason"], {"path": path})
-	}
-
-	exists := path_exists(path) == true
-	if exists {
-		return make_check_success("file_exists", "File exists: " + path, {"path": path, "exists": true})
-	}
-	return make_check_error("file_exists", "File does not exist: " + path, {"path": path, "exists": false})
+	return file_existence_result("file_exists", params, true)
 }
 
 export func check_file_does_not_exist(params) {
-	path := normalize_string(dict_get_or(params, "path", ""), "")
-	if path == "" {
-		return make_check_error("file_does_not_exist", "No path specified in params.path", {"path": ""})
-	}
+	return file_existence_result("file_does_not_exist", params, false)
+}
 
-	safety := is_path_safe(path, resolve_allowed_paths(params))
-	if safety["safe"] == false {
-		return make_check_error("file_does_not_exist", "Path rejected: " + safety["reason"], {"path": path})
+export func run_file_existence_batch(definitions) {
+	observations := range(0, len(definitions))
+	i := 0
+	for definition in definitions {
+		if !definition["skip"] {
+			check := definition["check"]
+			started := time()
+			result := {}
+			try { result = file_existence_result(check, definition["params"], check == "file_exists") } except err {
+				result = {"ok": false, "error": "Check could not finish", "data": {
+					"outcome": "evaluator_error", "message": "Evaluator raised an error", "details": {}
+				}}
+			}
+			observations[i] = {"result": result, "duration_ms": time() - started}
+		}
+		i = i + 1
 	}
-
-	exists := path_exists(path) == true
-	if exists == false {
-		return make_check_success("file_does_not_exist", "File does not exist (as expected): " + path, {"path": path, "exists": false})
-	}
-	return make_check_error("file_does_not_exist", "File exists unexpectedly: " + path, {"path": path, "exists": true})
+	return observations
 }
 
 export func check_file_contains(params) {

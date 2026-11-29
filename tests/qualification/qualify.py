@@ -1002,6 +1002,36 @@ def bounded_file_diagnostics(d):
         observations.append(row["details"])
     assert observations[0] == observations[1] == observations[2]
 
+def existence_batch_parity(d):
+    checks = [
+        {"name": "parity present", "id": "keep-id", "check": " file_exists ",
+         "params": {"path": " ./present "}, "description": " keep description ",
+         "retry": "0", "timeout_seconds": "7", "tags": ["one"], "groups": ["default"]},
+        {"name": "parity missing", "check": "file_exists", "params": {"path": "absent"}},
+        {"name": "parity expected absence", "check": "file_does_not_exist", "params": {"path": "absent"}},
+        {"name": "parity unexpected presence", "check": "file_does_not_exist", "params": {"path": "present"}},
+        {"name": "parity unread path", "check": "file_exists", "params": {"path": " .. "}},
+        {"name": "parity absent path", "check": "file_exists", "params": {"path": True}},
+        {"name": "parity skipped", "check": "file_exists", "params": {"path": "present"},
+         "skip": True, "skip_reason": " deferred "},
+        {"name": "parity tolerated types", "check": "file_exists", "params": {"path": "present"},
+         "skip": "true", "tags": {}, "description": 7, "depends_on": False},
+    ]
+    observed = []
+    for options in ((), ("--parallel-workers", "4"), ("--filter", "parity")):
+        run, data = d.run(checks, "--output-dir", "out", *options)
+        assert run.returncode == 2
+        for case in data["test_results"]:
+            for attempt in case["attempts"]:
+                attempt.pop("duration_ms")
+        observed.append({key: data[key] for key in ("gate", "coverage", "outcomes", "test_results")})
+    assert observed[0] == observed[1] == observed[2]
+    rows = observed[0]["test_results"]
+    assert [case["outcome"] for case in rows] == [
+        "passed", "failed", "passed", "failed", "invalid_input", "failed", "skipped", "passed"]
+    assert rows[0]["id"] == "keep-id" and rows[0]["description"] == "keep description"
+    assert rows[6]["message"] == "deferred"
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -1019,7 +1049,7 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           snapshot_missing_oracle, snapshot_file_input, command_unavailable_status,
           command_timing_requires_success, command_truncated_stdout, command_signal_state,
           command_length_limit_bytes, file_byte_thresholds, invalid_file_threshold,
-          binary_file_comparison, bounded_file_diagnostics]
+          binary_file_comparison, bounded_file_diagnostics, existence_batch_parity]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

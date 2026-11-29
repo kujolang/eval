@@ -9,9 +9,9 @@
 #   compare_runs(results_a, results_b) - Compare two run results
 
 from src.config import load_config, KNOWN_CHECKS
-from src.checks import run_check, run_shell_with_command_policy, evidence_file_allowed, snapshot_update_requested
+from src.checks import run_check, run_shell_with_command_policy, evidence_file_allowed, snapshot_update_requested, run_file_existence_batch
 from src.common import make_result, normalize_int, dict_get_or, normalize_string, contains_text
-from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, finalize_trial, valid_case_outcome
+from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, attach_case_identities, finalize_trial, valid_case_outcome
 from src.receipt import validate_identity, strict_identity_ready, identity_evidence_matches, valid_digest
 
 # ---------------------------------------------------------------------------
@@ -629,6 +629,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		len(runtime_opts["tags_list"]) > 0 || len(runtime_opts["skip_tags_list"]) > 0 ||
 		len(runtime_opts["only_failed_list"]) > 0 || runtime_opts["only_failed_requested"]
 
+	batch_existence := quiet_mode && !filtered
 	cache_paths := []
 	seen_paths := {}
 	for test_def in tests {
@@ -643,6 +644,10 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 			return {"used": false, "reason": "unsupported check type in parallel fast path: " + check_type}
 		}
 		params := test_def["params"]
+		if batch_existence && ((check_type != "file_exists" && check_type != "file_does_not_exist") ||
+			get(params, "strict_snapshot_update", false) == true || get(params, "strict_evidence_missing", false) == true) {
+			batch_existence = false
+		}
 		test_allowed_paths := get(params, "allowed_paths", [])
 		if type(test_allowed_paths) == "array" && len(test_allowed_paths) > 0 {
 			return {"used": false, "reason": "test-level allowed_paths policy present"}
@@ -687,6 +692,8 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		prefetch_duration_ms = time() - prefetch_start
 	}
 
+	observations := []
+	if batch_existence { observations = run_file_existence_batch(tests) }
 	test_results := range(0, len(tests))
 	cache_metric_candidates := 0
 	cache_metric_hits := 0
@@ -703,33 +710,42 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		else if filtered { reason = skip_reason(definition, runtime_opts) }
 		if reason != "" {
 			row := case_row(definition, "skipped", reason)
-			test_results[ri] = attach_case_identity(row, definition)
+			test_results[ri] = row
 			ri = ri + 1
 			continue
 		}
-		path := normalize_string(get(params, "path", ""), "")
-		content_check := check_uses_cached_file_content(check_type)
-		cached := content_check && has_key(file_cache, path) == 1
-		if content_check && path != "" {
-			cache_metric_candidates = cache_metric_candidates + 1
-			if cached {
-				cache_metric_hits = cache_metric_hits + 1
-				cache_metric_bytes_reused = cache_metric_bytes_reused + file_sizes[path]
-			} else { cache_metric_misses = cache_metric_misses + 1 }
-		}
-		started := time()
+		content_check := false
 		result := {}
-		if cached {
-			key := to_json([check_type, params])
-			if has_key(assertion_cache, key) == 1 {
-				result = assertion_cache[key]
-			} else {
-				params["cached_file_content"] := file_cache[path]
-				result = safe_assertion(check_type, params)
-				assertion_cache[key] := result
-			}
+		elapsed := 0
+		if batch_existence {
+			observation := observations[ri]
+			result = observation["result"]
+			elapsed = observation["duration_ms"]
 		} else {
-			result = safe_assertion(check_type, params)
+			path := normalize_string(get(params, "path", ""), "")
+			content_check = check_uses_cached_file_content(check_type)
+			cached := content_check && has_key(file_cache, path) == 1
+			if content_check && path != "" {
+				cache_metric_candidates = cache_metric_candidates + 1
+				if cached {
+					cache_metric_hits = cache_metric_hits + 1
+					cache_metric_bytes_reused = cache_metric_bytes_reused + file_sizes[path]
+				} else { cache_metric_misses = cache_metric_misses + 1 }
+			}
+			started := time()
+			if cached {
+				key := to_json([check_type, params])
+				if has_key(assertion_cache, key) == 1 {
+					result = assertion_cache[key]
+				} else {
+					params["cached_file_content"] := file_cache[path]
+					result = safe_assertion(check_type, params)
+					assertion_cache[key] := result
+				}
+			} else {
+				result = safe_assertion(check_type, params)
+			}
+			elapsed = time() - started
 		}
 
 		check_data := result["data"]
@@ -737,7 +753,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		check_details := check_data["details"]
 		// Existence checks only emit a path and a flag. A short path leaves
 		// ample room for JSON escaping without serializing every probe.
-		if content_check || byte_length(path) > 1024 {
+		if content_check || byte_length(get(check_details, "path", "")) > 1024 {
 			check_details = bounded_check_details(check_details)
 		}
 		// These are read-only file assertions. Their successful messages can
@@ -746,7 +762,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		if result["ok"] == false { state = assertion_outcome(result) }
 		test_passed := state == "passed"
 
-		attempt := {"attempt": 1, "outcome": state, "duration_ms": time() - started,
+		attempt := {"attempt": 1, "outcome": state, "duration_ms": elapsed,
 			"message": check_msg, "details": check_details, "retry_reason": ""}
 		row := {
 			"attempts": [attempt],
@@ -759,7 +775,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 			"message": check_msg,
 			"details": check_details
 		}
-		test_results[ri] = attach_case_identity(row, definition)
+		test_results[ri] = row
 
 		if quiet_mode == false {
 			print_test_status(test_passed, test_name, check_msg, no_color)
@@ -783,7 +799,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 			"suite_description": normalize_string(dict_get_or(config, "description", ""), ""),
 			"active_policy_stage": normalize_string(dict_get_or(config, "active_policy_stage", ""), ""),
 			"duration_ms": 0,
-			"test_results": test_results,
+			"test_results": attach_case_identities(test_results, tests),
 			"timestamp": "",
 			"parallel_requested": parallel,
 			"parallel_used": parallel,

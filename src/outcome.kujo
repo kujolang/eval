@@ -7,18 +7,19 @@ export func valid_case_outcome(state) {
 }
 
 export func case_outcome(row) {
-    explicit := dict_get_or(row, "outcome", "")
+    if type(row) != "dict" { return "failed" }
+    explicit := get(row, "outcome", "")
     if explicit != "" { return explicit }
-    if dict_get_or(row, "skipped", false) == true { return "skipped" }
-    details := dict_get_or(row, "details", {})
+    if get(row, "skipped", false) == true { return "skipped" }
+    details := get(row, "details", {})
     exit_code := dict_get_or(details, "exit_code", 0)
     if type(exit_code) != "int" { exit_code = 0 }
-    if dict_get_or(row, "passed", false) == true {
+    if get(row, "passed", false) == true {
         if exit_code == 127 { return "evaluator_error" }
         if exit_code < 0 { return "cancelled" }
         return "passed"
     }
-    message := normalize_string(dict_get_or(row, "message", ""), "")
+    message := normalize_string(get(row, "message", ""), "")
     if contains_text(message, "Command timed out") { return "timed_out" }
     if contains_text(message, " rejected") || contains_text(message, "No command specified") {
         return "invalid_input"
@@ -77,7 +78,11 @@ export func case_counts(rows, lifecycle, policy) {
         state := case_outcome(row)
         if has_key(counts, state) == 0 { state = "inconclusive" }
         counts[state] = counts[state] + 1
-        requirement := dict_get_or(row, "requirement", "mandatory")
+        requirement := "mandatory"
+        if type(row) == "dict" {
+            requirement = get(row, "requirement", "mandatory")
+            if get(row, "recovered_after_retry", false) { recovered = recovered + 1 }
+        }
         if requirement == "mandatory" {
             required = required + 1
             if state == "passed" { required_passed = required_passed + 1 }
@@ -87,7 +92,6 @@ export func case_counts(rows, lifecycle, policy) {
         if state == "evaluator_error" || state == "invalid_input" || state == "timed_out" || state == "cancelled" || state == "inconclusive" {
             errors = errors + 1
         }
-        if dict_get_or(row, "recovered_after_retry", false) { recovered = recovered + 1 }
     }
     for operation in lifecycle {
         if dict_get_or(operation, "outcome", "") != "passed" { errors = errors + 1 }
@@ -164,6 +168,17 @@ export func attach_case_identity(row, definition) {
     return {...row, "outcome": state, "passed": state == "passed", "skipped": state == "skipped",
         "id": definition["id"], "definition_sha256": sha256(to_json(definition)), "requirement": definition["requirement"],
         "requirements": definition["requirements"], "groups": definition["groups"], "attempts": attempts}
+}
+
+// Bind ordered rows at once so one module call serves the entire batch.
+export func attach_case_identities(rows, definitions) {
+    bound := range(0, len(rows))
+    i := 0
+    while i < len(rows) {
+        bound[i] = attach_case_identity(rows[i], definitions[i])
+        i = i + 1
+    }
+    return bound
 }
 
 export func finalize_trial(data, config, digest) {

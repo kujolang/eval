@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Batch quiet file-existence runs and reduce per-case admission and result processing overhead. Keep one filesystem probe and one evidence row per executed case.
+
 - Measure file size from byte metadata, reject malformed thresholds, and compare files as binary data.
 - Apply the same diagnostic size policy to content checks on the file fast path and the general path.
 

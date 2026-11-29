@@ -799,13 +799,16 @@ export func validate_config(cfg) {
 	for kind in KNOWN_CHECKS() { known[kind] := true }
 	i := 0
 	for definition in tests {
-		tdef := normalize_dict(definition)
-		test_name := normalize_string(get(tdef, "name", ""), "")
+		tdef := definition
+		if type(tdef) != "dict" { tdef = {} }
+		test_name := get(tdef, "name", "")
+		if type(test_name) == "string" { test_name = trim(test_name) } else { test_name = "" }
 		if test_name == "" { test_name = "test_" + to_string(i) }
 
 		if len(test_name) > MAX_STRING_LENGTH { return make_result(false, "Test name exceeds maximum length of " + to_string(MAX_STRING_LENGTH), {}) }
 
-		check_type := normalize_string(get(tdef, "check", ""), "")
+		check_type := get(tdef, "check", "")
+		if type(check_type) == "string" { check_type = trim(check_type) } else { check_type = "" }
 		if check_type == "" { return make_result(false, "Test '" + test_name + "' missing required 'check' field", {}) }
 
 		if has_key(known, check_type) == 0 {
@@ -832,27 +835,42 @@ export func validate_config(cfg) {
 				return make_result(false, "requirements must contain non-empty references", {})
 			}
 		}
-		retries := normalize_int(get(tdef, "retry", null), 0)
+		retries := get(tdef, "retry", 0)
+		if type(retries) != "int" { retries = normalize_int(retries, 0) }
 		if retries < 0 || retries > 10 { return make_result(false, "retry must be between 0 and 10", {}) }
 		groups := get(tdef, "groups", [])
 		if type(groups) != "array" { return make_result(false, "groups must be an array", {}) }
 		for group in groups {
 			if type(group) != "string" || trim(group) == "" { return make_result(false, "Invalid case group", {}) }
 		}
+		skip_reason := get(tdef, "skip_reason", "Case explicitly skipped")
+		if skip_reason != "Case explicitly skipped" { skip_reason = normalize_string(skip_reason, "Case explicitly skipped") }
+		description := get(tdef, "description", "")
+		if description != "" { description = normalize_string(description, "") }
+		params := get(tdef, "params", {})
+		if type(params) != "dict" { params = {} }
+		tags := get(tdef, "tags", [])
+		if type(tags) != "array" { tags = [] }
+		dependencies := get(tdef, "depends_on", [])
+		if type(dependencies) != "array" { dependencies = [] }
+		timeout := get(tdef, "timeout_seconds", 0)
+		if type(timeout) != "int" { timeout = normalize_int(timeout, 0) }
+
+		skip := get(tdef, "skip", false)
 		vt_entry := {
 			"id": id,
 			"groups": groups,
-			"skip_reason": normalize_string(get(tdef, "skip_reason", null), "Case explicitly skipped"),
+			"skip_reason": skip_reason,
 			"requirement": requirement,
 			"requirements": requirements,
 			"name": test_name,
-			"description": normalize_string(get(tdef, "description", null), ""),
+			"description": description,
 			"check": check_type,
-			"params": normalize_dict(get(tdef, "params", null)),
-			"skip": normalize_bool(get(tdef, "skip", null), false),
-			"tags": normalize_array(get(tdef, "tags", null)),
-			"depends_on": normalize_array(get(tdef, "depends_on", null)),
-			"timeout_seconds": normalize_int(get(tdef, "timeout_seconds", null), 0),
+			"params": params,
+			"skip": (type(skip) == "bool" && skip),
+			"tags": tags,
+			"depends_on": dependencies,
+			"timeout_seconds": timeout,
 			"retry": retries
 		}
 		validated_tests[i] = vt_entry
