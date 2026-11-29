@@ -1,0 +1,691 @@
+{
+  "starting_revision": "8b9647cbe359747779aaf8a23d6e75784dad5b6e",
+  "verified_revision": "883c1e2eb4373560b46241cfdfedb304d5c58319",
+  "baseline_controls": {
+    "revision": "8b9647cbe359747779aaf8a23d6e75784dad5b6e",
+    "source_digest": "45185844abe05251726101a7ce2e2289d5b879244bdad8c42b670c7c9d8e651d",
+    "working_tree_dirty": false,
+    "runtime": "kujo 1.8.1",
+    "results": [
+      {
+        "fixture": "junit_character_roundtrip",
+        "passed": false,
+        "diagnostic": "ParseError not well-formed (invalid token): line 7, column 0"
+      },
+      {
+        "fixture": "tap_case_labels",
+        "passed": false,
+        "diagnostic": "AssertionError "
+      },
+      {
+        "fixture": "interchange_missing_case_evidence",
+        "passed": false,
+        "diagnostic": "AssertionError "
+      },
+      {
+        "fixture": "markdown_table_boundaries",
+        "passed": false,
+        "diagnostic": "AssertionError "
+      },
+      {
+        "fixture": "report_format_validation",
+        "passed": false,
+        "diagnostic": "AssertionError "
+      },
+      {
+        "fixture": "clean_machine_report_stdout",
+        "passed": false,
+        "diagnostic": "AssertionError: JUnit run stdout differed from saved report"
+      },
+      {
+        "fixture": "incremental_renderer_version",
+        "passed": false,
+        "diagnostic": "AssertionError "
+      }
+    ]
+  },
+  "candidate_controls": [
+    {
+      "revision": "883c1e2eb4373560b46241cfdfedb304d5c58319",
+      "source_digest": "6c5014648e921cfe121a69ace41a8ef836e0d0b3b42a145a7bd9e3927e7e4329",
+      "working_tree_dirty": false,
+      "runtime": "kujo 1.8.1",
+      "results": [
+        {
+          "fixture": "passing",
+          "passed": true
+        },
+        {
+          "fixture": "mixed",
+          "passed": true
+        },
+        {
+          "fixture": "mixed_skip",
+          "passed": true
+        },
+        {
+          "fixture": "all_skip",
+          "passed": true
+        },
+        {
+          "fixture": "filtered",
+          "passed": true
+        },
+        {
+          "fixture": "empty",
+          "passed": true
+        },
+        {
+          "fixture": "setup",
+          "passed": true
+        },
+        {
+          "fixture": "teardown",
+          "passed": true
+        },
+        {
+          "fixture": "stopped",
+          "passed": true
+        },
+        {
+          "fixture": "repeats",
+          "passed": true
+        },
+        {
+          "fixture": "retries",
+          "passed": true
+        },
+        {
+          "fixture": "swapped",
+          "passed": true
+        },
+        {
+          "fixture": "all_fail",
+          "passed": true
+        },
+        {
+          "fixture": "dry_plan",
+          "passed": true
+        },
+        {
+          "fixture": "missing_executable",
+          "passed": true
+        },
+        {
+          "fixture": "interrupted_command",
+          "passed": true
+        },
+        {
+          "fixture": "duplicate",
+          "passed": true
+        },
+        {
+          "fixture": "strict_exclusions",
+          "passed": true
+        },
+        {
+          "fixture": "missing_group",
+          "passed": true
+        },
+        {
+          "fixture": "freshness",
+          "passed": true
+        },
+        {
+          "fixture": "signed_digest",
+          "passed": true
+        },
+        {
+          "fixture": "external_report",
+          "passed": true
+        },
+        {
+          "fixture": "model_output",
+          "passed": true
+        },
+        {
+          "fixture": "baseline",
+          "passed": true
+        },
+        {
+          "fixture": "incompatible_subjects",
+          "passed": true
+        },
+        {
+          "fixture": "non_kujo_behavior",
+          "passed": true
+        },
+        {
+          "fixture": "independent_release",
+          "passed": true
+        },
+        {
+          "fixture": "interrupted_run",
+          "passed": true
+        },
+        {
+          "fixture": "symlink_and_binary",
+          "passed": true
+        },
+        {
+          "fixture": "missing_input",
+          "passed": true
+        },
+        {
+          "fixture": "lifecycle_prefetch",
+          "passed": true
+        },
+        {
+          "fixture": "file_path_parity",
+          "passed": true
+        },
+        {
+          "fixture": "minimum_trials",
+          "passed": true
+        },
+        {
+          "fixture": "strict_negative_absence",
+          "passed": true
+        },
+        {
+          "fixture": "concurrent_publication",
+          "passed": true
+        },
+        {
+          "fixture": "subjective_oracle",
+          "passed": true
+        },
+        {
+          "fixture": "coherent_report_publication",
+          "passed": true
+        },
+        {
+          "fixture": "safe_report_cache",
+          "passed": true
+        },
+        {
+          "fixture": "manifest_completeness",
+          "passed": true
+        },
+        {
+          "fixture": "frozen_cli_trials",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_semantics",
+          "passed": true
+        },
+        {
+          "fixture": "dependency_order",
+          "passed": true
+        },
+        {
+          "fixture": "retry_suite_binding",
+          "passed": true
+        },
+        {
+          "fixture": "cohort_projection",
+          "passed": true
+        },
+        {
+          "fixture": "watch_resume",
+          "passed": true
+        },
+        {
+          "fixture": "baseline_archive_integrity",
+          "passed": true
+        },
+        {
+          "fixture": "reject_non_run_inputs",
+          "passed": true
+        },
+        {
+          "fixture": "compare_execution_controls",
+          "passed": true
+        },
+        {
+          "fixture": "retry_case_identity",
+          "passed": true
+        },
+        {
+          "fixture": "junit_character_roundtrip",
+          "passed": true
+        },
+        {
+          "fixture": "tap_case_labels",
+          "passed": true
+        },
+        {
+          "fixture": "interchange_missing_case_evidence",
+          "passed": true
+        },
+        {
+          "fixture": "markdown_table_boundaries",
+          "passed": true
+        },
+        {
+          "fixture": "report_format_validation",
+          "passed": true
+        },
+        {
+          "fixture": "clean_machine_report_stdout",
+          "passed": true
+        },
+        {
+          "fixture": "incremental_renderer_version",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "revision": "883c1e2eb4373560b46241cfdfedb304d5c58319",
+      "source_digest": "6c5014648e921cfe121a69ace41a8ef836e0d0b3b42a145a7bd9e3927e7e4329",
+      "working_tree_dirty": false,
+      "runtime": "kujo 1.9.0",
+      "results": [
+        {
+          "fixture": "passing",
+          "passed": true
+        },
+        {
+          "fixture": "mixed",
+          "passed": true
+        },
+        {
+          "fixture": "mixed_skip",
+          "passed": true
+        },
+        {
+          "fixture": "all_skip",
+          "passed": true
+        },
+        {
+          "fixture": "filtered",
+          "passed": true
+        },
+        {
+          "fixture": "empty",
+          "passed": true
+        },
+        {
+          "fixture": "setup",
+          "passed": true
+        },
+        {
+          "fixture": "teardown",
+          "passed": true
+        },
+        {
+          "fixture": "stopped",
+          "passed": true
+        },
+        {
+          "fixture": "repeats",
+          "passed": true
+        },
+        {
+          "fixture": "retries",
+          "passed": true
+        },
+        {
+          "fixture": "swapped",
+          "passed": true
+        },
+        {
+          "fixture": "all_fail",
+          "passed": true
+        },
+        {
+          "fixture": "dry_plan",
+          "passed": true
+        },
+        {
+          "fixture": "missing_executable",
+          "passed": true
+        },
+        {
+          "fixture": "interrupted_command",
+          "passed": true
+        },
+        {
+          "fixture": "duplicate",
+          "passed": true
+        },
+        {
+          "fixture": "strict_exclusions",
+          "passed": true
+        },
+        {
+          "fixture": "missing_group",
+          "passed": true
+        },
+        {
+          "fixture": "freshness",
+          "passed": true
+        },
+        {
+          "fixture": "signed_digest",
+          "passed": true
+        },
+        {
+          "fixture": "external_report",
+          "passed": true
+        },
+        {
+          "fixture": "model_output",
+          "passed": true
+        },
+        {
+          "fixture": "baseline",
+          "passed": true
+        },
+        {
+          "fixture": "incompatible_subjects",
+          "passed": true
+        },
+        {
+          "fixture": "non_kujo_behavior",
+          "passed": true
+        },
+        {
+          "fixture": "independent_release",
+          "passed": true
+        },
+        {
+          "fixture": "interrupted_run",
+          "passed": true
+        },
+        {
+          "fixture": "symlink_and_binary",
+          "passed": true
+        },
+        {
+          "fixture": "missing_input",
+          "passed": true
+        },
+        {
+          "fixture": "lifecycle_prefetch",
+          "passed": true
+        },
+        {
+          "fixture": "file_path_parity",
+          "passed": true
+        },
+        {
+          "fixture": "minimum_trials",
+          "passed": true
+        },
+        {
+          "fixture": "strict_negative_absence",
+          "passed": true
+        },
+        {
+          "fixture": "concurrent_publication",
+          "passed": true
+        },
+        {
+          "fixture": "subjective_oracle",
+          "passed": true
+        },
+        {
+          "fixture": "coherent_report_publication",
+          "passed": true
+        },
+        {
+          "fixture": "safe_report_cache",
+          "passed": true
+        },
+        {
+          "fixture": "manifest_completeness",
+          "passed": true
+        },
+        {
+          "fixture": "frozen_cli_trials",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_semantics",
+          "passed": true
+        },
+        {
+          "fixture": "dependency_order",
+          "passed": true
+        },
+        {
+          "fixture": "retry_suite_binding",
+          "passed": true
+        },
+        {
+          "fixture": "cohort_projection",
+          "passed": true
+        },
+        {
+          "fixture": "watch_resume",
+          "passed": true
+        },
+        {
+          "fixture": "baseline_archive_integrity",
+          "passed": true
+        },
+        {
+          "fixture": "reject_non_run_inputs",
+          "passed": true
+        },
+        {
+          "fixture": "compare_execution_controls",
+          "passed": true
+        },
+        {
+          "fixture": "retry_case_identity",
+          "passed": true
+        },
+        {
+          "fixture": "junit_character_roundtrip",
+          "passed": true
+        },
+        {
+          "fixture": "tap_case_labels",
+          "passed": true
+        },
+        {
+          "fixture": "interchange_missing_case_evidence",
+          "passed": true
+        },
+        {
+          "fixture": "markdown_table_boundaries",
+          "passed": true
+        },
+        {
+          "fixture": "report_format_validation",
+          "passed": true
+        },
+        {
+          "fixture": "clean_machine_report_stdout",
+          "passed": true
+        },
+        {
+          "fixture": "incremental_renderer_version",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "release_shell": {
+    "baseline_pass": true,
+    "candidate_pass": true,
+    "baseline_budgets": [
+      "PASS: Benchmark suite duration 19.66ms within 600ms budget",
+      "PASS: Medium suite 95ms (budget 3000ms), large suite 466ms (budget 8000ms), I/O-heavy suite 420ms (budget 12000ms)"
+    ],
+    "candidate_budgets": [
+      "PASS: Benchmark suite duration 25.04ms within 600ms budget",
+      "PASS: Medium suite 148ms (budget 3000ms), large suite 509ms (budget 8000ms), I/O-heavy suite 655ms (budget 12000ms)"
+    ],
+    "optional_human_signoff_executed": false
+  },
+  "native": {
+    "passed": 399,
+    "suites": {
+      "benchmark": {
+        "total": 14,
+        "passed": 14,
+        "failed": 0
+      },
+      "cli_integration": {
+        "total": 41,
+        "passed": 41,
+        "failed": 0
+      },
+      "contract": {
+        "total": 149,
+        "passed": 149,
+        "failed": 0
+      },
+      "control_contract": {
+        "total": 3,
+        "passed": 3,
+        "failed": 0
+      },
+      "coverage": {
+        "total": 106,
+        "passed": 106,
+        "failed": 0
+      },
+      "quality": {
+        "total": 4,
+        "passed": 4,
+        "failed": 0
+      },
+      "security": {
+        "total": 75,
+        "passed": 75,
+        "failed": 0
+      },
+      "stress": {
+        "total": 6,
+        "passed": 6,
+        "failed": 0
+      },
+      "watchdog_telemetry": {
+        "total": 1,
+        "passed": 1,
+        "failed": 0
+      }
+    },
+    "standalone_snapshot": {
+      "vm": true,
+      "interpreter": true
+    },
+    "stress_timings": [
+      "Stress test: 1000 tests in 10173ms",
+      "Parallel fastpath timing: serial=11123ms parallel=6218ms"
+    ]
+  },
+  "artifact_contract": true,
+  "dispatch": {
+    "dispatch_revision": "18b5c737a73904ae942f0bd1c3baa1f77c2bfb40",
+    "results": [
+      {
+        "fixture": "assertion-pass",
+        "eval_exit": 0,
+        "dispatch_accepted": true,
+        "verdict": "pass",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "assertion-fail",
+        "eval_exit": 1,
+        "dispatch_accepted": true,
+        "verdict": "fail",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "selection-blocked",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "blocked"
+      },
+      {
+        "fixture": "setup-error",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "error"
+      }
+    ]
+  },
+  "mutations": [
+    {
+      "mutation": "empty-is-success",
+      "fixture": "all_skip",
+      "detected": true,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "mutation": "discard-late-failure",
+      "fixture": "repeats",
+      "detected": true,
+      "diagnostic": "AssertionError "
+    },
+    {
+      "mutation": "ignore-case-regression",
+      "fixture": "swapped",
+      "detected": true,
+      "diagnostic": "AssertionError "
+    }
+  ],
+  "paperclip": {
+    "revision": "8c2e1664b36cc5dde0171405c5277f2b69a663db",
+    "counts": [
+      "2 passed (2)",
+      "18 passed (18)"
+    ]
+  },
+  "benchmark": {
+    "case_rows": 500,
+    "format": "junit",
+    "method": "same cached case input, alternate arms, one warm-up and five timed runs each",
+    "samples_ms": {
+      "base": [
+        8451.9,
+        8175.8,
+        8631.1,
+        7764.9,
+        6048.3
+      ],
+      "candidate": [
+        4489.3,
+        4061.0,
+        4139.0,
+        3361.0,
+        3071.5
+      ]
+    },
+    "median_ms": {
+      "base": 8175.8,
+      "candidate": 4061.0
+    },
+    "artifact_sha256": "154c5a4874adbbfda220167632fa7be5d1704e1512565830160a3fb832ea91a1",
+    "artifact_bytes": {
+      "base": 34526,
+      "candidate": 34526
+    },
+    "stdout_bytes": {
+      "base": 34731,
+      "candidate": 34526
+    }
+  },
+  "commands": [
+    "KUJO_BIN=<1.8.1> KUJO_EVAL_CHANGELOG_BASE_REF=<base-of-revision> bash scripts/release_quality_gates.sh (clean baseline and candidate)",
+    "python3 tests/qualification/qualify.py --source-root <baseline> --kujo <1.8.1> --only <each of the seven new fixtures> --receipt <path>",
+    "python3 tests/qualification/qualify.py --kujo <1.9.0> --receipt <path>",
+    "kujo test-run tests/<suite>_tests.kujo -v (each of the nine listed suites, Kujo 1.8.1)",
+    "kujo run [--interpreter] tests/snapshot_storage_tests.kujo (both modes)",
+    "KUJO_BIN=<1.8.1> bash scripts/verify_artifact_contract.sh",
+    "python3 tests/qualification/mutations.py --kujo <1.8.1> --output <path>",
+    "python3 tests/qualification/dispatch.py <dispatch-checkout> --kujo <1.8.1> --output <path>",
+    "KUJO_EVAL_CANDIDATE_ROOT=<candidate> npm test -- tests/eval-native.spec.ts tests/assurance.spec.ts",
+    "kujo run <arm>/main.kujo report --output-dir <isolated-arm-result-directory> --format junit (interleaved)"
+  ]
+}
