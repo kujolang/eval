@@ -177,6 +177,7 @@ export func generate_markdown_report(results) {
 	report = report + "\n"
 
 	has_failures := false
+	failure_lines := []
 	fi := 0
 	while fi < len(test_results_raw) {
 		tr := test_results_raw[fi]
@@ -189,37 +190,39 @@ export func generate_markdown_report(results) {
 				message := report_text(tr, "message", "")
 				details := dict_get_or(tr, "details", {})
 
-				report = report + "### " + single_line(name) + "\n"
-				report = report + "\n"
-				report = report + "- **Check**: `" + check + "`\n"
-				report = report + "- **Message**: " + message + "\n"
+				failure_lines = push(failure_lines, "### " + single_line(name) + "\n")
+				failure_lines = push(failure_lines, "\n")
+				failure_lines = push(failure_lines, "- **Check**: `" + check + "`\n")
+				failure_lines = push(failure_lines, "- **Message**: " + message + "\n")
 
 				if type(details) == "dict" {
 					for key in keys(details) {
 						val := details[key]
-						report = report + "- **" + key + "**: "
+						failure_lines = push(failure_lines, "- **" + key + "**: ")
 						if type(val) == "string" {
-							report = report + val
+							failure_lines = push(failure_lines, val)
 						} else if type(val) == "bool" {
 							if val {
-								report = report + "true"
+								failure_lines = push(failure_lines, "true")
 							} else {
-								report = report + "false"
+								failure_lines = push(failure_lines, "false")
 							}
 						} else if type(val) == "int" || type(val) == "float" {
-							report = report + to_string(val)
+							failure_lines = push(failure_lines, to_string(val))
 						} else {
-							report = report + to_json(val)
+							failure_lines = push(failure_lines, to_json(val))
 						}
-						report = report + "\n"
+						failure_lines = push(failure_lines, "\n")
 					}
 				}
 
-				report = report + "\n"
+				failure_lines = push(failure_lines, "\n")
 			}
 		}
 		fi := fi + 1
 	}
+
+	report = report + join(failure_lines, "")
 
 	if has_failures == false {
 		report = report + "No failures! 🎉\n"
