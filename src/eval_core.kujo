@@ -11,7 +11,7 @@
 from src.config import load_config, KNOWN_CHECKS
 from src.checks import run_check, run_shell_with_command_policy, evidence_file_allowed, snapshot_update_requested, run_file_existence_batch
 from src.common import make_result, normalize_int, dict_get_or, normalize_string, contains_text
-from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, attach_case_identities, finalize_trial, valid_case_outcome
+from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, attach_case_identities, finalize_trial, case_outcome_states
 from src.receipt import validate_identity, strict_identity_ready, identity_evidence_matches, valid_digest
 
 # ---------------------------------------------------------------------------
@@ -82,25 +82,25 @@ func normalize_filter_values(values) {
 }
 
 func skip_reason(definition, selection) {
-	if dict_get_or(definition, "skip", false) == true {
-		return dict_get_or(definition, "skip_reason", "Case explicitly skipped")
+	if get(definition, "skip", false) == true {
+		return get(definition, "skip_reason", "Case explicitly skipped")
 	}
 	name := definition["name"]
-	include := dict_get_or(selection, "filter_pattern", "")
-	exclude := dict_get_or(selection, "exclude_pattern", "")
+	include := get(selection, "filter_pattern", "")
+	exclude := get(selection, "exclude_pattern", "")
 	if include != "" && contains_text(name, include) == false { return "Excluded by filter" }
 	if exclude != "" && contains_text(name, exclude) { return "Excluded by exclusion filter" }
 
-	required_tags := dict_get_or(selection, "tags_list", [])
-	skipped_tags := dict_get_or(selection, "skip_tags_list", [])
+	required_tags := get(selection, "tags_list", [])
+	skipped_tags := get(selection, "skip_tags_list", [])
 	if len(required_tags) > 0 || len(skipped_tags) > 0 {
-		tags := normalize_filter_values(dict_get_or(definition, "tags", []))
+		tags := normalize_filter_values(get(definition, "tags", []))
 		if len(required_tags) > 0 && has_matching_tag(tags, required_tags) == false { return "Required tag absent" }
 		if has_matching_tag(tags, skipped_tags) { return "Excluded by skip tag" }
 	}
 
-	failed := dict_get_or(selection, "only_failed_list", [])
-	if dict_get_or(selection, "only_failed_requested", false) == true || len(failed) > 0 {
+	failed := get(selection, "only_failed_list", [])
+	if get(selection, "only_failed_requested", false) == true || len(failed) > 0 {
 		for item in failed { if name == item { return "" } }
 		return "Case did not fail in the prior result"
 	}
@@ -955,16 +955,20 @@ export func run_loaded_suite(result, options) {
 	tests = dependency_plan["data"]["tests"]
 
 	if dry_run {
-		names := []
-		ti := 0
-		while ti < len(tests) {
-			td := tests[ti]
-			if type(td) == "dict" {
-				tn := normalize_string(dict_get_or(td, "name", ""), "test_" + to_string(ti))
-				if skip_reason(td, selection) == "" { names = push(names, tn) }
+		names := range(0, len(tests))
+		count := 0
+		ordinal := 0
+		for definition in tests {
+			if type(definition) == "dict" && skip_reason(definition, selection) == "" {
+				name := get(definition, "name", "")
+				if type(name) == "string" { name = trim(name) }
+				if type(name) != "string" || name == "" { name = "test_" + to_string(ordinal) }
+				names[count] = name
+				count = count + 1
 			}
-			ti := ti + 1
+			ordinal = ordinal + 1
 		}
+		names = slice(names, 0, count)
 		if quiet_mode == false {
 			print_bullet_items(names)
 			print("Dry run: " + to_string(len(names)) + " tests would be executed")
@@ -1558,12 +1562,13 @@ export func index_case_results(data) {
 			}
 		}
 	}
+	states := case_outcome_states()
 	index := {}
 	for row in rows {
 		if type(row) != "dict" { return make_result(false, "Comparison input contains a malformed case result", {}) }
 		explicit := get(row, "outcome", "")
 		if modern || explicit != "" {
-			if !valid_case_outcome(explicit) { return make_result(false, "Invalid case outcome", {}) }
+			if !contains(states, explicit) { return make_result(false, "Invalid case outcome", {}) }
 		} else if type(get(row, "passed", null)) != "bool" && get(row, "skipped", false) != true {
 			return make_result(false, "Legacy case result lacks an outcome", {})
 		}
@@ -1588,19 +1593,19 @@ export func compare_runs(results_a, results_b) {
 	if right_index["ok"] == false { return right_index }
 	left := left_index["data"]
 	right := right_index["data"]
-	left_suite := dict_get_or(a, "suite_id", "")
-	right_suite := dict_get_or(b, "suite_id", "")
-	left_digest := dict_get_or(a, "definition_sha256", "")
-	right_digest := dict_get_or(b, "definition_sha256", "")
-	left_context := dict_get_or(a, "comparison_context", {})
-	right_context := dict_get_or(b, "comparison_context", {})
+	left_suite := get(a, "suite_id", "")
+	right_suite := get(b, "suite_id", "")
+	left_digest := get(a, "definition_sha256", "")
+	right_digest := get(b, "definition_sha256", "")
+	left_context := get(a, "comparison_context", {})
+	right_context := get(b, "comparison_context", {})
 	context_changed := to_json(left_context) != to_json(right_context)
-	selection_changed := to_json(dict_get_or(a, "selection", {})) != to_json(dict_get_or(b, "selection", {})) ||
-		dict_get_or(a, "active_policy_stage", "") != dict_get_or(b, "active_policy_stage", "")
-	trial_count_a := dict_get_or(dict_get_or(a, "trial_summary", {}), "planned", 1)
-	trial_count_b := dict_get_or(dict_get_or(b, "trial_summary", {}), "planned", 1)
-	left_subject := dict_get_or(dict_get_or(a, "identity", {}), "subject", {})
-	right_subject := dict_get_or(dict_get_or(b, "identity", {}), "subject", {})
+	selection_changed := to_json(get(a, "selection", {})) != to_json(get(b, "selection", {})) ||
+		get(a, "active_policy_stage", "") != get(b, "active_policy_stage", "")
+	trial_count_a := dict_get_or(get(a, "trial_summary", {}), "planned", 1)
+	trial_count_b := dict_get_or(get(b, "trial_summary", {}), "planned", 1)
+	left_subject := dict_get_or(get(a, "identity", {}), "subject", {})
+	right_subject := dict_get_or(get(b, "identity", {}), "subject", {})
 	left_subject_id := dict_get_or(left_subject, "id", "")
 	right_subject_id := dict_get_or(right_subject, "id", "")
 	eligibility := "strictly_comparable"
@@ -1638,14 +1643,16 @@ export func compare_runs(results_a, results_b) {
 	improvement := false
 	for key in keys(left) {
 		before := left[key]
-		old_state := case_outcome(before)
+		old_state := get(before, "outcome", "")
+		if old_state == "" { old_state = case_outcome(before) }
 		new_state := ""
 		change := "removed"
 		if has_key(right, key) == 1 {
 			after := right[key]
-			new_state = case_outcome(after)
-			case_digest := dict_get_or(before, "definition_sha256", "")
-			if case_digest != dict_get_or(after, "definition_sha256", "") {
+			new_state = get(after, "outcome", "")
+			if new_state == "" { new_state = case_outcome(after) }
+			case_digest := get(before, "definition_sha256", "")
+			if case_digest != get(after, "definition_sha256", "") {
 				change = "changed_definition"
 			} else if old_state == new_state {
 				change = "unchanged"
@@ -1657,15 +1664,17 @@ export func compare_runs(results_a, results_b) {
 				}
 			}
 		}
-		entry := {"id": dict_get_or(before, "id", dict_get_or(before, "name", "")), "trial": dict_get_or(before, "trial", 1),
+		entry := {"id": get(before, "id", get(before, "name", "")), "trial": get(before, "trial", 1),
 			"before": old_state, "after": new_state, "change": change}
 		changes = push(changes, entry)
 	}
 	for key in keys(right) {
 		if has_key(left, key) == 0 {
 			after := right[key]
-			entry := {"id": dict_get_or(after, "id", dict_get_or(after, "name", "")), "trial": dict_get_or(after, "trial", 1),
-				"before": "", "after": case_outcome(after), "change": "added"}
+			state := get(after, "outcome", "")
+			if state == "" { state = case_outcome(after) }
+			entry := {"id": get(after, "id", get(after, "name", "")), "trial": get(after, "trial", 1),
+				"before": "", "after": state, "change": "added"}
 			changes = push(changes, entry)
 		}
 	}
@@ -1675,8 +1684,8 @@ export func compare_runs(results_a, results_b) {
 	else if improvement { summary = "IMPROVEMENT: case outcome changed from failed to passed" }
 
 	return make_result(true, "", {"eligibility": eligibility, "differences": differences,
-		"run_a": {"name": dict_get_or(a, "suite_name", ""), "passed": dict_get_or(a, "passed", 0), "failed": dict_get_or(a, "failed", 0), "total": dict_get_or(a, "total", 0)},
-		"run_b": {"name": dict_get_or(b, "suite_name", ""), "passed": dict_get_or(b, "passed", 0), "failed": dict_get_or(b, "failed", 0), "total": dict_get_or(b, "total", 0)},
+		"run_a": {"name": get(a, "suite_name", ""), "passed": get(a, "passed", 0), "failed": get(a, "failed", 0), "total": get(a, "total", 0)},
+		"run_b": {"name": get(b, "suite_name", ""), "passed": get(b, "passed", 0), "failed": get(b, "failed", 0), "total": get(b, "total", 0)},
 		"regression": regression, "improvement": improvement, "summary": summary, "cases": changes})
 }
 

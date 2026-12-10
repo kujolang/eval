@@ -45,27 +45,28 @@ func display_status(results, passed, total) {
 }
 
 export func generate_markdown_report(results) {
-	suite_name := normalize_string(dict_get_or(results, "suite_name", ""), "Eval Suite")
-	suite_version := normalize_string(dict_get_or(results, "suite_version", ""), "")
-	suite_description := normalize_string(dict_get_or(results, "suite_description", ""), "")
-	passed_count := dict_get_or(results, "passed", 0)
-	failed_count := dict_get_or(results, "failed", 0)
-	skipped_count := dict_get_or(results, "skipped", 0)
-	total_count := dict_get_or(results, "total", passed_count + failed_count + skipped_count)
-	duration_ms := dict_get_or(results, "duration_ms", 0)
-	test_results_raw := dict_get_or(results, "test_results", [])
-	timestamp := normalize_string(dict_get_or(results, "timestamp", ""), "")
-	parallel_mode := normalize_string(dict_get_or(results, "parallel_mode", ""), "")
-	parallel_workers := dict_get_or(results, "parallel_workers", 1)
-	parallel_prefetched_files := dict_get_or(results, "parallel_prefetched_files", 0)
-	cache_metric_candidates := dict_get_or(results, "cache_metric_candidates", 0)
-	cache_metric_unique_files := dict_get_or(results, "cache_metric_unique_files", 0)
-	cache_metric_hits := dict_get_or(results, "cache_metric_hits", 0)
-	cache_metric_misses := dict_get_or(results, "cache_metric_misses", 0)
-	cache_metric_bytes_reused := dict_get_or(results, "cache_metric_bytes_reused", 0)
-	parallel_requested := dict_get_or(results, "parallel_requested", false) == true
-	parallel_used := dict_get_or(results, "parallel_used", false) == true
-	parallel_fallback_reason := normalize_string(dict_get_or(results, "parallel_fallback_reason", ""), "")
+	if type(results) != "dict" { results = {} }
+	suite_name := normalize_string(get(results, "suite_name", ""), "Eval Suite")
+	suite_version := normalize_string(get(results, "suite_version", ""), "")
+	suite_description := normalize_string(get(results, "suite_description", ""), "")
+	passed_count := get(results, "passed", 0)
+	failed_count := get(results, "failed", 0)
+	skipped_count := get(results, "skipped", 0)
+	total_count := get(results, "total", passed_count + failed_count + skipped_count)
+	duration_ms := get(results, "duration_ms", 0)
+	test_results_raw := get(results, "test_results", [])
+	timestamp := normalize_string(get(results, "timestamp", ""), "")
+	parallel_mode := normalize_string(get(results, "parallel_mode", ""), "")
+	parallel_workers := get(results, "parallel_workers", 1)
+	parallel_prefetched_files := get(results, "parallel_prefetched_files", 0)
+	cache_metric_candidates := get(results, "cache_metric_candidates", 0)
+	cache_metric_unique_files := get(results, "cache_metric_unique_files", 0)
+	cache_metric_hits := get(results, "cache_metric_hits", 0)
+	cache_metric_misses := get(results, "cache_metric_misses", 0)
+	cache_metric_bytes_reused := get(results, "cache_metric_bytes_reused", 0)
+	parallel_requested := get(results, "parallel_requested", false) == true
+	parallel_used := get(results, "parallel_used", false) == true
+	parallel_fallback_reason := normalize_string(get(results, "parallel_fallback_reason", ""), "")
 
 	report := ""
 
@@ -127,13 +128,13 @@ export func generate_markdown_report(results) {
 	report = report + "| Pass Rate (planned) | " + render_rate(percent(passed_count, total_count)) + " |\n"
 	report = report + "| Pass Rate (executed assertions) | " + render_rate(percent(passed_count, passed_count + failed_count)) + " |\n"
 	report = report + "| Executed assertions | " + to_string(passed_count + failed_count) + " |\n"
-	report = report + "| Execution errors | " + to_string(dict_get_or(results, "execution_errors", 0)) + " |\n\n"
+	report = report + "| Execution errors | " + to_string(get(results, "execution_errors", 0)) + " |\n\n"
 	report = report + "### Result: " + display_status(results, passed_count, total_count) + "\n\n"
-	gate := dict_get_or(results, "gate", {})
+	gate := get(results, "gate", {})
 	if len(keys(gate)) > 0 {
 		report = report + "Gate reason: " + dict_get_or(gate, "reason", "") + "\n\n"
 	}
-	lifecycle := dict_get_or(results, "lifecycle", [])
+	lifecycle := get(results, "lifecycle", [])
 	if len(lifecycle) > 0 {
 		report = report + "Lifecycle operations\n\n"
 		for operation in lifecycle {
@@ -145,6 +146,7 @@ export func generate_markdown_report(results) {
 	report = report + "## Test Results\n"
 	report = report + "\n"
 
+	failed_cases := []
 	if type(test_results_raw) != "array" || len(test_results_raw) == 0 {
 		report = report + "No test results to display.\n"
 		report = report + "\n"
@@ -154,11 +156,11 @@ export func generate_markdown_report(results) {
 
 		lines := range(0, len(test_results_raw))
 		ti := 0
-		while ti < len(test_results_raw) {
-			tr := test_results_raw[ti]
+		for tr in test_results_raw {
 			if type(tr) == "dict" {
 				num := to_string(ti + 1)
 				status := report_case_state(tr)
+				if status != "passed" && status != "skipped" { failed_cases = push(failed_cases, tr) }
 				name := report_text(tr, "name", "unnamed")
 				check := report_text(tr, "check", "")
 				message := report_text(tr, "message", "")
@@ -176,57 +178,47 @@ export func generate_markdown_report(results) {
 	report = report + "## Failed Test Details\n"
 	report = report + "\n"
 
-	has_failures := false
 	failure_lines := []
-	fi := 0
-	while fi < len(test_results_raw) {
-		tr := test_results_raw[fi]
-		if type(tr) == "dict" {
-			state := report_case_state(tr)
-			if state != "passed" && state != "skipped" {
-				has_failures := true
-				name := report_text(tr, "name", "unnamed")
-				check := report_text(tr, "check", "")
-				message := report_text(tr, "message", "")
-				details := dict_get_or(tr, "details", {})
+	for tr in failed_cases {
+		name := report_text(tr, "name", "unnamed")
+		check := report_text(tr, "check", "")
+		message := report_text(tr, "message", "")
+		details := dict_get_or(tr, "details", {})
 
-				failure_lines = push(failure_lines, "### " + single_line(name) + "\n")
-				failure_lines = push(failure_lines, "\n")
-				failure_lines = push(failure_lines, "- **Check**: `" + check + "`\n")
-				failure_lines = push(failure_lines, "- **Message**: " + message + "\n")
+		failure_lines = push(failure_lines, "### " + single_line(name) + "\n")
+		failure_lines = push(failure_lines, "\n")
+		failure_lines = push(failure_lines, "- **Check**: `" + check + "`\n")
+		failure_lines = push(failure_lines, "- **Message**: " + message + "\n")
 
-				if type(details) == "dict" {
-					for key in keys(details) {
-						val := details[key]
-						failure_lines = push(failure_lines, "- **" + key + "**: ")
-						if type(val) == "string" {
-							failure_lines = push(failure_lines, val)
-						} else if type(val) == "bool" {
-							if val {
-								failure_lines = push(failure_lines, "true")
-							} else {
-								failure_lines = push(failure_lines, "false")
-							}
-						} else if type(val) == "int" || type(val) == "float" {
-							failure_lines = push(failure_lines, to_string(val))
-						} else {
-							failure_lines = push(failure_lines, to_json(val))
-						}
-						failure_lines = push(failure_lines, "\n")
+		if type(details) == "dict" {
+			for key in keys(details) {
+				val := details[key]
+				failure_lines = push(failure_lines, "- **" + key + "**: ")
+				if type(val) == "string" {
+					failure_lines = push(failure_lines, val)
+				} else if type(val) == "bool" {
+					if val {
+						failure_lines = push(failure_lines, "true")
+					} else {
+						failure_lines = push(failure_lines, "false")
 					}
+				} else if type(val) == "int" || type(val) == "float" {
+					failure_lines = push(failure_lines, to_string(val))
+				} else {
+					failure_lines = push(failure_lines, to_json(val))
 				}
-
 				failure_lines = push(failure_lines, "\n")
 			}
 		}
-		fi := fi + 1
+
+		failure_lines = push(failure_lines, "\n")
 	}
 
-	report = report + join(failure_lines, "")
-
-	if has_failures == false {
+	if len(failed_cases) == 0 {
 		report = report + "No failures! 🎉\n"
 		report = report + "\n"
+	} else {
+		report = report + join(failure_lines, "")
 	}
 
 	report = report + "---\n"
@@ -258,45 +250,44 @@ func report_format_extension(fmt) {
 }
 
 func build_report_section_signatures(results_data, fmt) {
-	tests := dict_get_or(results_data, "test_results", [])
+	fields := results_data
+	if type(fields) != "dict" { fields = {} }
+	tests := get(fields, "test_results", [])
 	if type(tests) != "array" {
 		tests = []
 	}
 
 	if fmt == "md" {
 		failed_entries := []
-		ti := 0
-		while ti < len(tests) {
-			entry := tests[ti]
-			if type(entry) == "dict" && dict_get_or(entry, "passed", false) == false {
+		for entry in tests {
+			if type(entry) == "dict" && get(entry, "passed", false) == false {
 				failed_entries = push(failed_entries, entry)
 			}
-			ti := ti + 1
 		}
 
 		intro_payload := {
-			"suite_name": dict_get_or(results_data, "suite_name", ""),
-			"suite_version": dict_get_or(results_data, "suite_version", ""),
-			"suite_description": dict_get_or(results_data, "suite_description", "")
+			"suite_name": get(fields, "suite_name", ""),
+			"suite_version": get(fields, "suite_version", ""),
+			"suite_description": get(fields, "suite_description", "")
 		}
 		summary_payload := {
-			"gate": dict_get_or(results_data, "gate", {}),
-			"coverage": dict_get_or(results_data, "coverage", {}),
-			"lifecycle": dict_get_or(results_data, "lifecycle", []),
-			"execution_errors": dict_get_or(results_data, "execution_errors", 0),
-			"passed": dict_get_or(results_data, "passed", 0),
-			"failed": dict_get_or(results_data, "failed", 0),
-			"skipped": dict_get_or(results_data, "skipped", 0),
-			"duration_ms": dict_get_or(results_data, "duration_ms", 0),
-			"parallel_mode": dict_get_or(results_data, "parallel_mode", ""),
-			"parallel_workers": dict_get_or(results_data, "parallel_workers", 1),
-			"parallel_prefetched_files": dict_get_or(results_data, "parallel_prefetched_files", 0),
-			"cache_metric_candidates": dict_get_or(results_data, "cache_metric_candidates", 0),
-			"cache_metric_unique_files": dict_get_or(results_data, "cache_metric_unique_files", 0),
-			"cache_metric_hits": dict_get_or(results_data, "cache_metric_hits", 0),
-			"cache_metric_misses": dict_get_or(results_data, "cache_metric_misses", 0),
-			"cache_metric_bytes_reused": dict_get_or(results_data, "cache_metric_bytes_reused", 0),
-			"parallel_fallback_reason": dict_get_or(results_data, "parallel_fallback_reason", "")
+			"gate": get(fields, "gate", {}),
+			"coverage": get(fields, "coverage", {}),
+			"lifecycle": get(fields, "lifecycle", []),
+			"execution_errors": get(fields, "execution_errors", 0),
+			"passed": get(fields, "passed", 0),
+			"failed": get(fields, "failed", 0),
+			"skipped": get(fields, "skipped", 0),
+			"duration_ms": get(fields, "duration_ms", 0),
+			"parallel_mode": get(fields, "parallel_mode", ""),
+			"parallel_workers": get(fields, "parallel_workers", 1),
+			"parallel_prefetched_files": get(fields, "parallel_prefetched_files", 0),
+			"cache_metric_candidates": get(fields, "cache_metric_candidates", 0),
+			"cache_metric_unique_files": get(fields, "cache_metric_unique_files", 0),
+			"cache_metric_hits": get(fields, "cache_metric_hits", 0),
+			"cache_metric_misses": get(fields, "cache_metric_misses", 0),
+			"cache_metric_bytes_reused": get(fields, "cache_metric_bytes_reused", 0),
+			"parallel_fallback_reason": get(fields, "parallel_fallback_reason", "")
 		}
 
 		return {

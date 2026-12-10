@@ -380,15 +380,15 @@ export func KNOWN_CHECKS() {
 	]
 }
 
-func check_type_is_known(check_type, known_checks) {
-	i := 0
-	while i < len(known_checks) {
-		if known_checks[i] == check_type {
-			return true
-		}
-		i := i + 1
-	}
-	return false
+func known_check_index() {
+	index := {}
+	for kind in KNOWN_CHECKS() { index[kind] := true }
+	return index
+}
+
+func trim_case_text(value) {
+	if type(value) != "string" { return "" }
+	return trim(value)
 }
 
 func append_lint_diagnostic(diagnostics, code, location, message, suggested_fix) {
@@ -598,7 +598,7 @@ export func lint_config_file(config_path) {
 		})
 	}
 
-	known_checks := KNOWN_CHECKS()
+	known_checks := known_check_index()
 	name := normalize_string(dict_get_or(cfg, "name", ""), "")
 	if name == "" {
 		diagnostics = append_lint_diagnostic(diagnostics, "CFG_MISSING_NAME", "name", "Missing required non-empty string field: name", "Add a suite name, for example: \"name\": \"my-suite\"")
@@ -645,27 +645,26 @@ export func lint_config_file(config_path) {
 	}
 
 	ti := 0
-	while ti < len(tests_raw) {
-		tdef := tests_raw[ti]
+	for tdef in tests_raw {
 		if type(tdef) != "dict" {
 			diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_OBJECT", "tests[" + to_string(ti) + "]", "Each tests entry must be an object", "Replace this entry with an object containing name, check, and params.")
 			ti := ti + 1
 			continue
 		}
 
-		test_name := normalize_string(dict_get_or(tdef, "name", ""), "")
+		test_name := trim_case_text(get(tdef, "name", ""))
 		if test_name == "" {
 			diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_NAME", "tests[" + to_string(ti) + "].name", "Test name must be a non-empty string", "Set a unique test name.")
 		}
 
-		check_type := normalize_string(dict_get_or(tdef, "check", ""), "")
+		check_type := trim_case_text(get(tdef, "check", ""))
 		if check_type == "" {
 			diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_CHECK", "tests[" + to_string(ti) + "].check", "Missing required check type", "Set check to one of the values from list-checks.")
-		} else if check_type_is_known(check_type, known_checks) == false {
+		} else if has_key(known_checks, check_type) == 0 {
 			diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_CHECK_UNKNOWN", "tests[" + to_string(ti) + "].check", "Unknown check type: " + check_type, "Run `kujo run main.kujo list-checks` and choose a supported check.")
 		}
 
-		params := dict_get_or(tdef, "params", {})
+		params := get(tdef, "params", {})
 		if type(params) != "dict" {
 			diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_PARAMS_TYPE", "tests[" + to_string(ti) + "].params", "params must be an object", "Set params to a JSON object containing check arguments.")
 		} else {
@@ -685,16 +684,9 @@ export func lint_config_file(config_path) {
 	}
 
 	if len(diagnostics) == 0 {
-		admission := validate_config(cfg)
-		if admission["ok"] == false {
-			diagnostics = append_lint_diagnostic(diagnostics, "CFG_ADMISSION", "$", admission["error"], "Correct the reported suite field.")
-		}
-	}
-
-	if len(diagnostics) == 0 {
 		validated := validate_config(cfg)
 		if validated["ok"] == false {
-			diagnostics = append_lint_diagnostic(diagnostics, "CFG_VALIDATION_FAILED", "$", dict_get_or(validated, "error", "Validation failed"), "Fix the reported field and rerun `kujo run main.kujo lint`.")
+			diagnostics = append_lint_diagnostic(diagnostics, "CFG_ADMISSION", "$", validated["error"], "Correct the reported suite field.")
 		} else {
 			validated_data := dict_get_or(validated, "data", {})
 			return make_result(true, "", {
@@ -795,8 +787,7 @@ export func validate_config(cfg) {
 	validated_tests := range(0, len(tests))
 	ids := {}
 	names := {}
-	known := {}
-	for kind in KNOWN_CHECKS() { known[kind] := true }
+	known := known_check_index()
 	i := 0
 	for definition in tests {
 		tdef := definition
