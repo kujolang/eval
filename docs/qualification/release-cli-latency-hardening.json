@@ -1,0 +1,748 @@
+{
+  "benchmark": [
+    {
+      "runtime": "kujo 1.8.1",
+      "platform": "macOS-26.6.2-x86_64-i386-64bit",
+      "revisions": {
+        "baseline": "86bf85b93fab52005431c238bdf5528dbc711ac7",
+        "candidate": "feefa601d399432075fd61c02fb4d05d0ca9878a"
+      },
+      "source_sha256": {
+        "baseline": "d70bbe4f8d6b1710b99b94fc758b9cef17136c11a5ac20de62d6b8b12048c163",
+        "candidate": "6824f23a5f8305b9d05a84f24e72993478d795f76ce7f926444d3cbffc549dc0"
+      },
+      "cases": 1000,
+      "method": "Warm-up pair then alternating baseline and candidate process launches. Wall time includes startup, output capture and complete artifact publication.",
+      "canonical_evidence_sha256": "ba96865c775ede4bc3ef4cd0b573bfd8fc4b9ec183e6a89ced1ee66ed12176be",
+      "report_sha256_excluding_duration": "659328862e8015c714dfe7ca9798635c35980186aaa14dde3518096c9a96d5ba",
+      "samples_ms": {
+        "version": {
+          "baseline": [
+            154.4,
+            152.8,
+            160.2
+          ],
+          "candidate": [
+            150.0,
+            155.1,
+            155.3
+          ]
+        },
+        "list_checks": {
+          "baseline": [
+            161.8,
+            151.6,
+            158.1
+          ],
+          "candidate": [
+            150.3,
+            154.9,
+            156.0
+          ]
+        },
+        "lint_small": {
+          "baseline": [
+            236.6,
+            235.5,
+            241.1
+          ],
+          "candidate": [
+            202.1,
+            204.7,
+            200.6
+          ]
+        },
+        "lint_1000": {
+          "baseline": [
+            2433.2,
+            2431.9,
+            2786.3
+          ],
+          "candidate": [
+            389.3,
+            390.5,
+            393.1
+          ]
+        },
+        "dry_run_1000": {
+          "baseline": [
+            4367.8,
+            4404.2,
+            4113.9
+          ],
+          "candidate": [
+            533.1,
+            509.9,
+            518.1
+          ]
+        },
+        "run_small": {
+          "baseline": [
+            584.2,
+            585.5,
+            599.4
+          ],
+          "candidate": [
+            533.6,
+            525.0,
+            520.7
+          ]
+        },
+        "run_1000": {
+          "baseline": [
+            4306.1,
+            4329.0,
+            4205.2
+          ],
+          "candidate": [
+            1467.7,
+            1448.0,
+            1437.1
+          ]
+        },
+        "report_1000": {
+          "baseline": [
+            1967.4,
+            1948.7,
+            1973.5
+          ],
+          "candidate": [
+            1061.0,
+            1029.2,
+            1043.5
+          ]
+        },
+        "compare_1000": {
+          "baseline": [
+            4450.4,
+            4444.9,
+            4365.3
+          ],
+          "candidate": [
+            884.6,
+            893.2,
+            880.8
+          ]
+        },
+        "verify_receipt": {
+          "baseline": [
+            1880.5,
+            1899.4,
+            1868.4
+          ],
+          "candidate": [
+            292.2,
+            292.0,
+            284.5
+          ]
+        },
+        "verify_manifest": {
+          "baseline": [
+            239.5,
+            240.8,
+            242.4
+          ],
+          "candidate": [
+            233.5,
+            241.8,
+            240.0
+          ]
+        }
+      },
+      "median_ms": {
+        "version": {
+          "baseline": 154.4,
+          "candidate": 155.1
+        },
+        "list_checks": {
+          "baseline": 158.1,
+          "candidate": 154.9
+        },
+        "lint_small": {
+          "baseline": 236.6,
+          "candidate": 202.1
+        },
+        "lint_1000": {
+          "baseline": 2433.2,
+          "candidate": 390.5
+        },
+        "dry_run_1000": {
+          "baseline": 4367.8,
+          "candidate": 518.1
+        },
+        "run_small": {
+          "baseline": 585.5,
+          "candidate": 525.0
+        },
+        "run_1000": {
+          "baseline": 4306.1,
+          "candidate": 1448.0
+        },
+        "report_1000": {
+          "baseline": 1967.4,
+          "candidate": 1043.5
+        },
+        "compare_1000": {
+          "baseline": 4444.9,
+          "candidate": 884.6
+        },
+        "verify_receipt": {
+          "baseline": 1880.5,
+          "candidate": 292.0
+        },
+        "verify_manifest": {
+          "baseline": 240.8,
+          "candidate": 240.0
+        }
+      }
+    },
+    {
+      "runtime": "kujo 1.9.0",
+      "platform": "macOS-26.6.2-x86_64-i386-64bit",
+      "revisions": {
+        "baseline": "86bf85b93fab52005431c238bdf5528dbc711ac7",
+        "candidate": "feefa601d399432075fd61c02fb4d05d0ca9878a"
+      },
+      "source_sha256": {
+        "baseline": "d70bbe4f8d6b1710b99b94fc758b9cef17136c11a5ac20de62d6b8b12048c163",
+        "candidate": "6824f23a5f8305b9d05a84f24e72993478d795f76ce7f926444d3cbffc549dc0"
+      },
+      "cases": 1000,
+      "method": "Warm-up pair then alternating baseline and candidate process launches. Wall time includes startup, output capture and complete artifact publication.",
+      "canonical_evidence_sha256": "ba96865c775ede4bc3ef4cd0b573bfd8fc4b9ec183e6a89ced1ee66ed12176be",
+      "report_sha256_excluding_duration": "659328862e8015c714dfe7ca9798635c35980186aaa14dde3518096c9a96d5ba",
+      "samples_ms": {
+        "version": {
+          "baseline": [
+            145.8,
+            150.1,
+            147.0
+          ],
+          "candidate": [
+            148.6,
+            146.6,
+            145.4
+          ]
+        },
+        "list_checks": {
+          "baseline": [
+            145.3,
+            146.5,
+            141.5
+          ],
+          "candidate": [
+            150.2,
+            148.0,
+            148.2
+          ]
+        },
+        "lint_small": {
+          "baseline": [
+            219.1,
+            222.6,
+            219.1
+          ],
+          "candidate": [
+            193.2,
+            187.2,
+            184.1
+          ]
+        },
+        "lint_1000": {
+          "baseline": [
+            2396.4,
+            2255.6,
+            2283.2
+          ],
+          "candidate": [
+            382.6,
+            358.3,
+            351.7
+          ]
+        },
+        "dry_run_1000": {
+          "baseline": [
+            3748.2,
+            3731.2,
+            3822.9
+          ],
+          "candidate": [
+            385.2,
+            387.0,
+            386.7
+          ]
+        },
+        "run_small": {
+          "baseline": [
+            319.5,
+            314.7,
+            314.3
+          ],
+          "candidate": [
+            288.9,
+            291.5,
+            296.3
+          ]
+        },
+        "run_1000": {
+          "baseline": [
+            940.0,
+            931.6,
+            918.1
+          ],
+          "candidate": [
+            875.2,
+            879.0,
+            879.5
+          ]
+        },
+        "report_1000": {
+          "baseline": [
+            870.9,
+            902.6,
+            882.9
+          ],
+          "candidate": [
+            505.1,
+            506.1,
+            499.3
+          ]
+        },
+        "compare_1000": {
+          "baseline": [
+            3733.0,
+            3749.8,
+            3744.6
+          ],
+          "candidate": [
+            353.4,
+            366.6,
+            358.5
+          ]
+        },
+        "verify_receipt": {
+          "baseline": [
+            1770.5,
+            1718.3,
+            1769.3
+          ],
+          "candidate": [
+            255.4,
+            258.2,
+            266.8
+          ]
+        },
+        "verify_manifest": {
+          "baseline": [
+            165.2,
+            166.5,
+            166.5
+          ],
+          "candidate": [
+            166.3,
+            165.7,
+            165.7
+          ]
+        }
+      },
+      "median_ms": {
+        "version": {
+          "baseline": 147.0,
+          "candidate": 146.6
+        },
+        "list_checks": {
+          "baseline": 145.3,
+          "candidate": 148.2
+        },
+        "lint_small": {
+          "baseline": 219.1,
+          "candidate": 187.2
+        },
+        "lint_1000": {
+          "baseline": 2283.2,
+          "candidate": 358.3
+        },
+        "dry_run_1000": {
+          "baseline": 3748.2,
+          "candidate": 386.7
+        },
+        "run_small": {
+          "baseline": 314.7,
+          "candidate": 291.5
+        },
+        "run_1000": {
+          "baseline": 931.6,
+          "candidate": 879.0
+        },
+        "report_1000": {
+          "baseline": 882.9,
+          "candidate": 505.1
+        },
+        "compare_1000": {
+          "baseline": 3744.6,
+          "candidate": 358.5
+        },
+        "verify_receipt": {
+          "baseline": 1769.3,
+          "candidate": 258.2
+        },
+        "verify_manifest": {
+          "baseline": 166.5,
+          "candidate": 165.7
+        }
+      }
+    },
+    {
+      "runtime": "kujo 1.10.0",
+      "platform": "macOS-26.6.2-x86_64-i386-64bit",
+      "revisions": {
+        "baseline": "86bf85b93fab52005431c238bdf5528dbc711ac7",
+        "candidate": "feefa601d399432075fd61c02fb4d05d0ca9878a"
+      },
+      "source_sha256": {
+        "baseline": "d70bbe4f8d6b1710b99b94fc758b9cef17136c11a5ac20de62d6b8b12048c163",
+        "candidate": "6824f23a5f8305b9d05a84f24e72993478d795f76ce7f926444d3cbffc549dc0"
+      },
+      "cases": 1000,
+      "method": "Warm-up pair then alternating baseline and candidate process launches. Wall time includes startup, output capture and complete artifact publication.",
+      "canonical_evidence_sha256": "ba96865c775ede4bc3ef4cd0b573bfd8fc4b9ec183e6a89ced1ee66ed12176be",
+      "report_sha256_excluding_duration": "659328862e8015c714dfe7ca9798635c35980186aaa14dde3518096c9a96d5ba",
+      "samples_ms": {
+        "version": {
+          "baseline": [
+            137.5,
+            136.9,
+            143.9
+          ],
+          "candidate": [
+            142.8,
+            143.4,
+            147.9
+          ]
+        },
+        "list_checks": {
+          "baseline": [
+            149.7,
+            144.3,
+            160.4
+          ],
+          "candidate": [
+            144.1,
+            145.3,
+            152.4
+          ]
+        },
+        "lint_small": {
+          "baseline": [
+            171.8,
+            154.9,
+            161.8
+          ],
+          "candidate": [
+            164.9,
+            153.4,
+            160.2
+          ]
+        },
+        "lint_1000": {
+          "baseline": [
+            646.4,
+            660.5,
+            686.5
+          ],
+          "candidate": [
+            359.8,
+            363.5,
+            375.1
+          ]
+        },
+        "dry_run_1000": {
+          "baseline": [
+            706.9,
+            660.9,
+            656.1
+          ],
+          "candidate": [
+            377.2,
+            342.5,
+            365.0
+          ]
+        },
+        "run_small": {
+          "baseline": [
+            203.4,
+            202.3,
+            205.2
+          ],
+          "candidate": [
+            200.1,
+            212.6,
+            198.0
+          ]
+        },
+        "run_1000": {
+          "baseline": [
+            835.6,
+            896.5,
+            866.8
+          ],
+          "candidate": [
+            772.7,
+            826.6,
+            812.0
+          ]
+        },
+        "report_1000": {
+          "baseline": [
+            446.4,
+            430.2,
+            438.4
+          ],
+          "candidate": [
+            421.1,
+            401.5,
+            395.4
+          ]
+        },
+        "compare_1000": {
+          "baseline": [
+            682.8,
+            698.2,
+            700.6
+          ],
+          "candidate": [
+            360.1,
+            369.9,
+            357.0
+          ]
+        },
+        "verify_receipt": {
+          "baseline": [
+            408.9,
+            412.6,
+            413.0
+          ],
+          "candidate": [
+            254.7,
+            253.4,
+            304.7
+          ]
+        },
+        "verify_manifest": {
+          "baseline": [
+            156.6,
+            154.0,
+            151.5
+          ],
+          "candidate": [
+            154.3,
+            157.7,
+            154.8
+          ]
+        }
+      },
+      "median_ms": {
+        "version": {
+          "baseline": 137.5,
+          "candidate": 143.4
+        },
+        "list_checks": {
+          "baseline": 149.7,
+          "candidate": 145.3
+        },
+        "lint_small": {
+          "baseline": 161.8,
+          "candidate": 160.2
+        },
+        "lint_1000": {
+          "baseline": 660.5,
+          "candidate": 363.5
+        },
+        "dry_run_1000": {
+          "baseline": 660.9,
+          "candidate": 365.0
+        },
+        "run_small": {
+          "baseline": 203.4,
+          "candidate": 200.1
+        },
+        "run_1000": {
+          "baseline": 866.8,
+          "candidate": 812.0
+        },
+        "report_1000": {
+          "baseline": 438.4,
+          "candidate": 401.5
+        },
+        "compare_1000": {
+          "baseline": 698.2,
+          "candidate": 360.1
+        },
+        "verify_receipt": {
+          "baseline": 412.6,
+          "candidate": 254.7
+        },
+        "verify_manifest": {
+          "baseline": 154.0,
+          "candidate": 154.8
+        }
+      }
+    }
+  ],
+  "copied_source_sha256": {
+    "baseline": "d70bbe4f8d6b1710b99b94fc758b9cef17136c11a5ac20de62d6b8b12048c163",
+    "candidate": "6824f23a5f8305b9d05a84f24e72993478d795f76ce7f926444d3cbffc549dc0"
+  },
+  "failing_markdown_renderer_probe": {
+    "runtime": "kujo 1.10.0",
+    "rows": 1607,
+    "failure_detail_sections": 804,
+    "sha256": "14e0e27d49f5ad0a9559a73f768e9e9ef5a4894e73abc2413382a7a0d894cb11",
+    "samples_ms": {
+      "baseline": [
+        502.1,
+        493.4,
+        505.2
+      ],
+      "candidate": [
+        466.5,
+        466.8,
+        463.2
+      ]
+    },
+    "median_ms": {
+      "baseline": 502.1,
+      "candidate": 466.5
+    }
+  },
+  "copied_source_digest_method": "Independently computed per-file SHA-256 over main.kujo, kennel.toml and src/**/*.kujo, then SHA-256 of the sorted JSON path-to-digest map.",
+  "verification": {
+    "command_exit_codes": {
+      "pinned_release": 0,
+      "independent19": 0,
+      "artifact": 0,
+      "native_benchmark": 0,
+      "native_cli_integration": 1,
+      "native_contract": 1,
+      "native_control_contract": 0,
+      "native_coverage": 0,
+      "native_quality": 0,
+      "native_security": 0,
+      "native_stress": 0,
+      "native_watchdog_telemetry": 0,
+      "snapshots_vm": 0,
+      "snapshots_interpreter": 0,
+      "dispatch": 0,
+      "rerun_contract": 0,
+      "paperclip": 0,
+      "rerun_cli_integration": 0,
+      "independent110": 0
+    },
+    "independent_qualification_by_runtime": {
+      "1.8.1": {
+        "passed": 77,
+        "failures": [],
+        "source_digest": "b93309e4843ba8b26849d39aa3f347cba40280182931b52ec0a50bb6f82c865a"
+      },
+      "1.9.0": {
+        "passed": 77,
+        "failures": [],
+        "source_digest": "b93309e4843ba8b26849d39aa3f347cba40280182931b52ec0a50bb6f82c865a"
+      },
+      "1.10.0": {
+        "passed": 77,
+        "failures": [],
+        "source_digest": "b93309e4843ba8b26849d39aa3f347cba40280182931b52ec0a50bb6f82c865a"
+      }
+    },
+    "native_test_counts": {
+      "benchmark": {
+        "passed": 14,
+        "failed": 0
+      },
+      "cli_integration": {
+        "passed": 41,
+        "failed": 0
+      },
+      "contract": {
+        "passed": 149,
+        "failed": 0
+      },
+      "control_contract": {
+        "passed": 3,
+        "failed": 0
+      },
+      "coverage": {
+        "passed": 106,
+        "failed": 0
+      },
+      "quality": {
+        "passed": 4,
+        "failed": 0
+      },
+      "security": {
+        "passed": 75,
+        "failed": 0
+      },
+      "stress": {
+        "passed": 6,
+        "failed": 0
+      },
+      "watchdog_telemetry": {
+        "passed": 1,
+        "failed": 0
+      }
+    },
+    "local_harness_retries": [
+      {
+        "suite": "cli_integration",
+        "initial_exit": 1,
+        "corrected_exit": 0,
+        "reason": "Child CLI processes returned 127 without an explicit KUJO_BIN. Rerun in a disposable clone with the pinned KUJO_BIN."
+      },
+      {
+        "suite": "contract",
+        "initial_exit": 1,
+        "corrected_exit": 0,
+        "reason": "The failed CLI suite left same-content file fixtures with names reused by the contract suite. Rerun in a separate clean clone."
+      }
+    ],
+    "release_gate_count": 20,
+    "release_fixture_output_parity": "10 of 10",
+    "release_gate_scope": "Local default gates. Hosted matrix, Docker image, and human signoff were not part of this local execution.",
+    "dispatch": {
+      "dispatch_revision": "18b5c737a73904ae942f0bd1c3baa1f77c2bfb40",
+      "results": [
+        {
+          "fixture": "assertion-pass",
+          "eval_exit": 0,
+          "dispatch_accepted": true,
+          "verdict": "pass",
+          "evaluation_status": "completed"
+        },
+        {
+          "fixture": "assertion-fail",
+          "eval_exit": 1,
+          "dispatch_accepted": true,
+          "verdict": "fail",
+          "evaluation_status": "completed"
+        },
+        {
+          "fixture": "selection-blocked",
+          "eval_exit": 2,
+          "dispatch_accepted": true,
+          "verdict": "indeterminate",
+          "evaluation_status": "blocked"
+        },
+        {
+          "fixture": "setup-error",
+          "eval_exit": 2,
+          "dispatch_accepted": true,
+          "verdict": "indeterminate",
+          "evaluation_status": "error"
+        }
+      ]
+    },
+    "paperclip_passed": 18
+  }
+}
