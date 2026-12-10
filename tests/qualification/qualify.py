@@ -690,6 +690,17 @@ def markdown_table_boundaries(d):
     assert r"verify \| record second line" in case_row
     assert len(re.split(r"(?<!\\)\|", case_row)) == 7
 
+def html_escaped_case_details(d):
+    name = 'café 字 & < > "'
+    run, _ = d.run([file_case(name, False), file_case("excluded", skip=True)],
+                   "--output-dir", "out", "--format", "html")
+    assert run.returncode == 1
+    html = d.read("eval-report.html")
+    escaped = "café 字 &amp; &lt; &gt; &quot;"
+    assert f"<td>{escaped}</td>" in html
+    assert f"<summary>Failure details for: {escaped}</summary>" in html
+    assert html.count("<details>") == 1 and html.count('class="status-icon"') == 2
+
 def report_format_validation(d):
     d.path.write_text(json.dumps({"name": "format", "setup": "touch observer", "tests": [file_case("pass")]}))
     for args in (("run", "--format", "unknown"), ("report", "--rerun", "--format="),
@@ -1038,6 +1049,25 @@ def existence_batch_parity(d):
     assert rows[0]["id"] == "keep-id" and rows[0]["description"] == "keep description"
     assert rows[6]["message"] == "deferred"
 
+def mixed_scheduler_order(d):
+    low = file_case("low")
+    medium = {"name": "medium", "check": "file_contains",
+              "params": {"path": "present", "expected": "content"}}
+    (d.cwd / "present").write_text("content")
+    high = {"name": "high", "check": "http_status", "skip": True}
+    plans = [
+        ([low, medium, high], ["high", "medium", "low"]),
+        ([{**low, "retry": 1}, medium, high], ["low", "medium", "high"]),
+        ([low, medium, {**high, "depends_on": ["low"]}], ["low", "medium", "high"]),
+        ([high, medium, low], ["high", "medium", "low"]),
+    ]
+    for checks, expected in plans:
+        run, data = d.run(checks, "--output-dir", "out", "--parallel-workers", "4")
+        assert run.returncode == 0, run.stdout
+        assert [row["name"] for row in data["test_results"]] == expected
+        assert {row["name"]: row["outcome"] for row in data["test_results"]} == {
+            "low": "passed", "medium": "passed", "high": "skipped"}
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -1048,14 +1078,15 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           dependency_order, retry_suite_binding, cohort_projection, watch_resume,
           baseline_archive_integrity, reject_non_run_inputs, compare_execution_controls, retry_case_identity,
           junit_character_roundtrip, tap_case_labels, interchange_missing_case_evidence,
-          markdown_table_boundaries, report_format_validation, clean_machine_report_stdout, incremental_renderer_version,
+          markdown_table_boundaries, html_escaped_case_details, report_format_validation,
+          clean_machine_report_stdout, incremental_renderer_version,
           cached_receipt_binding, receipt_aggregate_consistency, cached_machine_summary,
           cached_report_manifest_integrity, compact_execution_rate, snapshot_literal_bytes,
           snapshot_requires_successful_producer, strict_snapshot_update_modes, snapshot_empty_line_diff,
           snapshot_missing_oracle, snapshot_file_input, command_unavailable_status,
           command_timing_requires_success, command_truncated_stdout, command_signal_state,
           command_length_limit_bytes, file_byte_thresholds, invalid_file_threshold,
-          binary_file_comparison, bounded_file_diagnostics, existence_batch_parity]
+          binary_file_comparison, bounded_file_diagnostics, existence_batch_parity, mixed_scheduler_order]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

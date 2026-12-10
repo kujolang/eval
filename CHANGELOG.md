@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Speed up HTML, JUnit, TAP, and NDJSON rendering, mixed-suite scheduling, failed-case selection, and backup retention.
+
 - Speed up large-suite execution, linting, dry runs, cached reporting, comparison, and receipt verification. Add a paired CLI benchmark that independently checks result, report, and checksum parity.
 
 - Record subsecond file-scale qualification measurements and include the benchmark in release changelog coverage.
