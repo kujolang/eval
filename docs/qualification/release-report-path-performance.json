@@ -1,0 +1,697 @@
+{
+  "final_measured_workloads": [
+    {
+      "runtime": "kujo 1.8.1",
+      "platform": "macOS-26.6.2-x86_64-i386-64bit",
+      "counts": {
+        "report_rows": 800,
+        "mixed_cases": 401,
+        "backups": 120
+      },
+      "sources": {
+        "baseline": {
+          "revision": "b2b3dca7bbe617fecad87a8f4a08744f73175629",
+          "sha256": "6824f23a5f8305b9d05a84f24e72993478d795f76ce7f926444d3cbffc549dc0"
+        },
+        "candidate": {
+          "revision": "f928a8ba19b88a2432eb1f5b635fc63a091e7ead",
+          "sha256": "91dc7fd6dac7b1497c0bd8ddfdb2f1b74f9cfb121a174f30c182f43703140069"
+        }
+      },
+      "complete": true,
+      "results": {
+        "html": {
+          "samples_ms": {
+            "baseline": [
+              6347.5,
+              6281.8
+            ],
+            "candidate": [
+              716.8,
+              738.4
+            ]
+          },
+          "median_ms": {
+            "baseline": 6314.65,
+            "candidate": 727.5999999999999
+          },
+          "evidence": "81357aaf8ce40cd6bc17bb445b7397e1573102cafc27b70a3aa7d110a895836c"
+        },
+        "junit": {
+          "samples_ms": {
+            "baseline": [
+              3130.7,
+              2975.9
+            ],
+            "candidate": [
+              332.8,
+              325.4
+            ]
+          },
+          "median_ms": {
+            "baseline": 3053.3,
+            "candidate": 329.1
+          },
+          "evidence": "b848ef6faf18cb98cc58e52e251ea7aee9935c5e9ac3ea430e0cf1dc8a5fbb4b"
+        },
+        "tap": {
+          "samples_ms": {
+            "baseline": [
+              2726.8,
+              2477.0
+            ],
+            "candidate": [
+              304.7,
+              316.3
+            ]
+          },
+          "median_ms": {
+            "baseline": 2601.9,
+            "candidate": 310.5
+          },
+          "evidence": "79122c655a94d652b5540f14c61b94450d3c52be8d74f03ff424b1469c231530"
+        },
+        "ndjson": {
+          "samples_ms": {
+            "baseline": [
+              239.2,
+              236.7
+            ],
+            "candidate": [
+              106.2,
+              106.6
+            ]
+          },
+          "median_ms": {
+            "baseline": 237.95,
+            "candidate": 106.4
+          },
+          "evidence": "9576c58f258e75a6540f129c7ad17bc89815e1a14c094b9c98bcab692beb8c8e"
+        },
+        "mixed": {
+          "samples_ms": {
+            "baseline": [
+              8275.9,
+              7262.8
+            ],
+            "candidate": [
+              6025.4,
+              5192.6
+            ]
+          },
+          "median_ms": {
+            "baseline": 7769.35,
+            "candidate": 5609.0
+          },
+          "evidence": {
+            "case_order_and_outcomes": "dc5c19baebbfb2cf72e441e199c24898ccd6ff2d26106742ebd0cd158b4903fc",
+            "parallel_mode": "mixed-heuristic",
+            "coverage": {
+              "executed": 267,
+              "execution_percent": 66,
+              "mandatory": 401,
+              "mandatory_pass_percent": 66,
+              "mandatory_passed": 267,
+              "planned": 401,
+              "required_groups": {}
+            }
+          }
+        },
+        "retry_plan": {
+          "samples_ms": {
+            "baseline": [
+              5689.9,
+              5432.8
+            ],
+            "candidate": [
+              5773.8,
+              5688.4
+            ]
+          },
+          "median_ms": {
+            "baseline": 5561.35,
+            "candidate": 5731.1
+          },
+          "evidence": "60f1f1247c47c7ccb4ea237e044292bb2ddd3e884e72aae09d593340c1c0f86d"
+        },
+        "retention": {
+          "samples_ms": {
+            "baseline": [
+              10944.8,
+              10724.8
+            ],
+            "candidate": [
+              959.8,
+              1046.2
+            ]
+          },
+          "median_ms": {
+            "baseline": 10834.8,
+            "candidate": 1003.0
+          },
+          "evidence": [
+            "backup-0095.bak",
+            "backup-0096.bak",
+            "backup-0097.bak",
+            "backup-0098.bak",
+            "backup-0099.bak",
+            "backup-0100.bak",
+            "backup-0101.bak",
+            "backup-0102.bak",
+            "backup-0103.bak",
+            "backup-0104.bak",
+            "backup-0105.bak",
+            "backup-0106.bak",
+            "backup-0107.bak",
+            "backup-0108.bak",
+            "backup-0109.bak",
+            "backup-0110.bak",
+            "backup-0111.bak",
+            "backup-0112.bak",
+            "backup-0113.bak",
+            "backup-0114.bak",
+            "backup-0115.bak",
+            "backup-0116.bak",
+            "backup-0117.bak",
+            "é.bak",
+            "字.bak"
+          ]
+        }
+      }
+    },
+    {
+      "runtime": "kujo 1.10.0",
+      "platform": "macOS-26.6.2-x86_64-i386-64bit",
+      "counts": {
+        "report_rows": 800,
+        "mixed_cases": 401,
+        "backups": 120
+      },
+      "sources": {
+        "baseline": {
+          "revision": "b2b3dca7bbe617fecad87a8f4a08744f73175629",
+          "sha256": "6824f23a5f8305b9d05a84f24e72993478d795f76ce7f926444d3cbffc549dc0"
+        },
+        "candidate": {
+          "revision": "f928a8ba19b88a2432eb1f5b635fc63a091e7ead",
+          "sha256": "91dc7fd6dac7b1497c0bd8ddfdb2f1b74f9cfb121a174f30c182f43703140069"
+        }
+      },
+      "complete": true,
+      "results": {
+        "html": {
+          "samples_ms": {
+            "baseline": [
+              2936.8,
+              3040.8,
+              3059.3
+            ],
+            "candidate": [
+              377.0,
+              388.5,
+              418.4
+            ]
+          },
+          "median_ms": {
+            "baseline": 3040.8,
+            "candidate": 388.5
+          },
+          "evidence": "81357aaf8ce40cd6bc17bb445b7397e1573102cafc27b70a3aa7d110a895836c"
+        },
+        "junit": {
+          "samples_ms": {
+            "baseline": [
+              540.1,
+              562.3,
+              549.1
+            ],
+            "candidate": [
+              200.8,
+              196.5,
+              207.0
+            ]
+          },
+          "median_ms": {
+            "baseline": 549.1,
+            "candidate": 200.8
+          },
+          "evidence": "b848ef6faf18cb98cc58e52e251ea7aee9935c5e9ac3ea430e0cf1dc8a5fbb4b"
+        },
+        "tap": {
+          "samples_ms": {
+            "baseline": [
+              411.2,
+              415.5,
+              381.4
+            ],
+            "candidate": [
+              157.5,
+              152.2,
+              164.6
+            ]
+          },
+          "median_ms": {
+            "baseline": 411.2,
+            "candidate": 157.5
+          },
+          "evidence": "79122c655a94d652b5540f14c61b94450d3c52be8d74f03ff424b1469c231530"
+        },
+        "ndjson": {
+          "samples_ms": {
+            "baseline": [
+              217.2,
+              206.2,
+              209.1
+            ],
+            "candidate": [
+              75.8,
+              73.7,
+              72.5
+            ]
+          },
+          "median_ms": {
+            "baseline": 209.1,
+            "candidate": 73.7
+          },
+          "evidence": "9576c58f258e75a6540f129c7ad17bc89815e1a14c094b9c98bcab692beb8c8e"
+        },
+        "mixed": {
+          "samples_ms": {
+            "baseline": [
+              1175.9,
+              1166.7,
+              1089.7
+            ],
+            "candidate": [
+              959.5,
+              939.8,
+              951.1
+            ]
+          },
+          "median_ms": {
+            "baseline": 1166.7,
+            "candidate": 951.1
+          },
+          "evidence": {
+            "case_order_and_outcomes": "dc5c19baebbfb2cf72e441e199c24898ccd6ff2d26106742ebd0cd158b4903fc",
+            "parallel_mode": "mixed-heuristic",
+            "coverage": {
+              "executed": 267,
+              "execution_percent": 66,
+              "mandatory": 401,
+              "mandatory_pass_percent": 66,
+              "mandatory_passed": 267,
+              "planned": 401,
+              "required_groups": {}
+            }
+          }
+        },
+        "retry_plan": {
+          "samples_ms": {
+            "baseline": [
+              659.3,
+              671.3,
+              666.5
+            ],
+            "candidate": [
+              355.9,
+              389.1,
+              421.3
+            ]
+          },
+          "median_ms": {
+            "baseline": 666.5,
+            "candidate": 389.1
+          },
+          "evidence": "60f1f1247c47c7ccb4ea237e044292bb2ddd3e884e72aae09d593340c1c0f86d"
+        },
+        "retention": {
+          "samples_ms": {
+            "baseline": [
+              283.2,
+              262.8,
+              312.2
+            ],
+            "candidate": [
+              207.4,
+              210.1,
+              214.2
+            ]
+          },
+          "median_ms": {
+            "baseline": 283.2,
+            "candidate": 210.1
+          },
+          "evidence": [
+            "backup-0095.bak",
+            "backup-0096.bak",
+            "backup-0097.bak",
+            "backup-0098.bak",
+            "backup-0099.bak",
+            "backup-0100.bak",
+            "backup-0101.bak",
+            "backup-0102.bak",
+            "backup-0103.bak",
+            "backup-0104.bak",
+            "backup-0105.bak",
+            "backup-0106.bak",
+            "backup-0107.bak",
+            "backup-0108.bak",
+            "backup-0109.bak",
+            "backup-0110.bak",
+            "backup-0111.bak",
+            "backup-0112.bak",
+            "backup-0113.bak",
+            "backup-0114.bak",
+            "backup-0115.bak",
+            "backup-0116.bak",
+            "backup-0117.bak",
+            "é.bak",
+            "字.bak"
+          ]
+        }
+      }
+    }
+  ],
+  "final_retry_plan": [
+    {
+      "runtime": "kujo 1.8.1",
+      "platform": "macOS-26.6.2-x86_64-i386-64bit",
+      "counts": {
+        "report_rows": 800,
+        "mixed_cases": 401,
+        "backups": 120
+      },
+      "sources": {
+        "baseline": {
+          "revision": "b2b3dca7bbe617fecad87a8f4a08744f73175629",
+          "sha256": "6824f23a5f8305b9d05a84f24e72993478d795f76ce7f926444d3cbffc549dc0"
+        },
+        "candidate": {
+          "revision": "5e6476af113c8cc394423b84443aa41014e5c12a",
+          "sha256": "a833985aaa9307df34c0fa1e2c14de3cf0cbd5a6440ac42a209ca7f4e8534394"
+        }
+      },
+      "complete": true,
+      "results": {
+        "retry_plan": {
+          "samples_ms": {
+            "baseline": [
+              6118.5,
+              5986.5,
+              6332.6
+            ],
+            "candidate": [
+              617.0,
+              538.0,
+              515.0
+            ]
+          },
+          "median_ms": {
+            "baseline": 6118.5,
+            "candidate": 538.0
+          },
+          "evidence": "60f1f1247c47c7ccb4ea237e044292bb2ddd3e884e72aae09d593340c1c0f86d"
+        }
+      }
+    },
+    {
+      "runtime": "kujo 1.10.0",
+      "platform": "macOS-26.6.2-x86_64-i386-64bit",
+      "counts": {
+        "report_rows": 800,
+        "mixed_cases": 401,
+        "backups": 120
+      },
+      "sources": {
+        "baseline": {
+          "revision": "b2b3dca7bbe617fecad87a8f4a08744f73175629",
+          "sha256": "6824f23a5f8305b9d05a84f24e72993478d795f76ce7f926444d3cbffc549dc0"
+        },
+        "candidate": {
+          "revision": "5e6476af113c8cc394423b84443aa41014e5c12a",
+          "sha256": "a833985aaa9307df34c0fa1e2c14de3cf0cbd5a6440ac42a209ca7f4e8534394"
+        }
+      },
+      "complete": true,
+      "results": {
+        "retry_plan": {
+          "samples_ms": {
+            "baseline": [
+              646.7,
+              656.7,
+              752.6
+            ],
+            "candidate": [
+              343.0,
+              335.1,
+              346.0
+            ]
+          },
+          "median_ms": {
+            "baseline": 656.7,
+            "candidate": 343.0
+          },
+          "evidence": "60f1f1247c47c7ccb4ea237e044292bb2ddd3e884e72aae09d593340c1c0f86d"
+        }
+      }
+    }
+  ],
+  "initial_retention_diagnostic": {
+    "runtime": "kujo 1.8.1",
+    "backups": 260,
+    "note": "Both arms were the baseline, one timed pair after warm-up.",
+    "wall_ms": [
+      75042.8,
+      87796.8
+    ]
+  },
+  "intermediate_diagnostics": {
+    "mixed_cpu_cross_check": {
+      "runtime": "kujo 1.10.0",
+      "sample_count": 3,
+      "metric": "CPU is the sum of user and system time for the completed CLI child process, including children it waited for.",
+      "samples": {
+        "baseline": [
+          {
+            "wall_ms": 3019.7,
+            "child_cpu_ms": 2197.6
+          },
+          {
+            "wall_ms": 3466.9,
+            "child_cpu_ms": 2217.5
+          },
+          {
+            "wall_ms": 3125.1,
+            "child_cpu_ms": 2180.8
+          }
+        ],
+        "candidate": [
+          {
+            "wall_ms": 4737.7,
+            "child_cpu_ms": 1947.5
+          },
+          {
+            "wall_ms": 2138.8,
+            "child_cpu_ms": 1777.2
+          },
+          {
+            "wall_ms": 2399.0,
+            "child_cpu_ms": 1817.2
+          }
+        ]
+      },
+      "median_ms": {
+        "baseline": {
+          "wall_ms": 3125.1,
+          "child_cpu_ms": 2197.6
+        },
+        "candidate": {
+          "wall_ms": 2399.0,
+          "child_cpu_ms": 1817.2
+        }
+      },
+      "evidence": {
+        "case_order_and_outcomes": "dc5c19baebbfb2cf72e441e199c24898ccd6ff2d26106742ebd0cd158b4903fc",
+        "parallel_mode": "mixed-heuristic",
+        "coverage": {
+          "executed": 267,
+          "execution_percent": 66,
+          "mandatory": 401,
+          "mandatory_pass_percent": 66,
+          "mandatory_passed": 267,
+          "planned": 401,
+          "required_groups": {}
+        }
+      }
+    },
+    "html_aggregation": {
+      "runtime": "kujo 1.8.1",
+      "platform": "macOS-26.6.2-x86_64-i386-64bit",
+      "counts": {
+        "report_rows": 800,
+        "mixed_cases": 401,
+        "backups": 120
+      },
+      "sources": {
+        "baseline": {
+          "revision": "b4d805db919a8a3028092e26435dda942d39f926",
+          "sha256": "2e4193f72d1b38cc79e0e554aedff07dc321a139022e744d35eb4251616ab717"
+        },
+        "candidate": {
+          "revision": "b4d805db919a8a3028092e26435dda942d39f926",
+          "sha256": "8269d7d7d6bfc2745fcf801233da42a651834de48eba661507adb8560869502e"
+        }
+      },
+      "complete": true,
+      "results": {
+        "html": {
+          "samples_ms": {
+            "baseline": [
+              11111.4
+            ],
+            "candidate": [
+              794.6
+            ]
+          },
+          "median_ms": {
+            "baseline": 11111.4,
+            "candidate": 794.6
+          },
+          "evidence": "81357aaf8ce40cd6bc17bb445b7397e1573102cafc27b70a3aa7d110a895836c"
+        }
+      }
+    },
+    "retry_initial_index_only": {
+      "runtime": "kujo 1.8.1",
+      "sample_count": 3,
+      "metric": "CPU is the sum of user and system time for the completed CLI child process, including children it waited for.",
+      "samples": {
+        "baseline": [
+          {
+            "wall_ms": 6044.8,
+            "child_cpu_ms": 5995.4
+          },
+          {
+            "wall_ms": 5630.2,
+            "child_cpu_ms": 5607.0
+          },
+          {
+            "wall_ms": 5377.5,
+            "child_cpu_ms": 5359.8
+          }
+        ],
+        "candidate": [
+          {
+            "wall_ms": 6010.2,
+            "child_cpu_ms": 5972.7
+          },
+          {
+            "wall_ms": 5890.5,
+            "child_cpu_ms": 5862.1
+          },
+          {
+            "wall_ms": 5701.9,
+            "child_cpu_ms": 5682.2
+          }
+        ]
+      },
+      "median_ms": {
+        "baseline": {
+          "wall_ms": 5630.2,
+          "child_cpu_ms": 5607.0
+        },
+        "candidate": {
+          "wall_ms": 5890.5,
+          "child_cpu_ms": 5862.1
+        }
+      },
+      "evidence": "60f1f1247c47c7ccb4ea237e044292bb2ddd3e884e72aae09d593340c1c0f86d"
+    },
+    "notes": "The main benchmark candidate predates the final saved retry projection change. Use final_retry_plan for that path. Final qualification used the complete patched tree."
+  },
+  "host_conditions": "Concurrent desktop workloads. The initial system-volume attempt encountered ENOSPC. Final runs used an isolated HFS+ RAM scratch volume and alternating pairs.",
+  "verification": {
+    "command_exit_codes": {
+      "release_gate": 0,
+      "qualification_110": 0,
+      "baseline_controls": 0,
+      "artifact_contract": 0,
+      "native_benchmark": 0,
+      "native_cli_integration": 0,
+      "native_contract": 0,
+      "native_control_contract": 0,
+      "native_coverage": 0,
+      "native_quality": 0,
+      "native_security": 0,
+      "native_stress": 0,
+      "native_watchdog_telemetry": 0,
+      "snapshots_vm": 0,
+      "snapshots_interpreter": 0
+    },
+    "qualification": {
+      "1.8.1": {
+        "runtime": "kujo 1.8.1",
+        "revision": "5e6476af113c8cc394423b84443aa41014e5c12a",
+        "source_digest": "1171241ad573e32946c1e032b588cb4a4956505494553d7122c0148ba855a05d",
+        "passed": 79,
+        "failed": []
+      },
+      "1.10.0": {
+        "runtime": "kujo 1.10.0",
+        "revision": "5e6476af113c8cc394423b84443aa41014e5c12a",
+        "source_digest": "1171241ad573e32946c1e032b588cb4a4956505494553d7122c0148ba855a05d",
+        "passed": 79,
+        "failed": []
+      },
+      "baseline": {
+        "runtime": "kujo 1.8.1",
+        "revision": "b2b3dca7bbe617fecad87a8f4a08744f73175629",
+        "source_digest": "b93309e4843ba8b26849d39aa3f347cba40280182931b52ec0a50bb6f82c865a",
+        "passed": 2,
+        "failed": []
+      }
+    },
+    "native": {
+      "benchmark": {
+        "passed": 14,
+        "failed": 0
+      },
+      "cli_integration": {
+        "passed": 41,
+        "failed": 0
+      },
+      "contract": {
+        "passed": 149,
+        "failed": 0
+      },
+      "control_contract": {
+        "passed": 3,
+        "failed": 0
+      },
+      "coverage": {
+        "passed": 106,
+        "failed": 0
+      },
+      "quality": {
+        "passed": 4,
+        "failed": 0
+      },
+      "security": {
+        "passed": 75,
+        "failed": 0
+      },
+      "stress": {
+        "passed": 6,
+        "failed": 0
+      },
+      "watchdog_telemetry": {
+        "passed": 1,
+        "failed": 0
+      }
+    },
+    "release_gates": 20,
+    "fixture_output_parity": 10,
+    "human_release_signoff": "not requested"
+  }
+}
