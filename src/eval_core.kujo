@@ -81,7 +81,7 @@ func normalize_filter_values(values) {
 	return normalized
 }
 
-func skip_reason(definition, selection) {
+func skip_reason(definition, selection, failed_index) {
 	if get(definition, "skip", false) == true {
 		return get(definition, "skip_reason", "Case explicitly skipped")
 	}
@@ -99,9 +99,7 @@ func skip_reason(definition, selection) {
 		if has_matching_tag(tags, skipped_tags) { return "Excluded by skip tag" }
 	}
 
-	failed := get(selection, "only_failed_list", [])
-	if get(selection, "only_failed_requested", false) == true || len(failed) > 0 {
-		for item in failed { if name == item { return "" } }
+	if failed_index != null && has_key(failed_index, name) == 0 {
 		return "Case did not fail in the prior result"
 	}
 	return ""
@@ -257,22 +255,11 @@ func is_parallel_file_check_supported(check_type) {
 }
 
 func suite_has_command_backed_checks(tests) {
-	if type(tests) != "array" {
-		return false
-	}
-
-	i := 0
-	while i < len(tests) {
-		tdef := tests[i]
-		if type(tdef) == "dict" {
-			check_type := normalize_string(dict_get_or(tdef, "check", ""), "")
-			if check_uses_command_execution(check_type, dict_get_or(tdef, "params", {})) {
-				return true
-			}
+	for definition in tests {
+		if check_uses_command_execution(definition["check"], definition["params"]) {
+			return true
 		}
-		i := i + 1
 	}
-
 	return false
 }
 
@@ -462,87 +449,39 @@ func build_mixed_parallel_schedule(tests) {
 	high := []
 	medium := []
 	low := []
-
-	i := 0
-	while i < len(tests) {
-		test_def := tests[i]
-		if type(test_def) == "dict" {
-			deps := dict_get_or(test_def, "depends_on", [])
-			if type(deps) == "array" && len(deps) > 0 {
-				return {"reordered": false, "tests": tests, "reason": "mixed priority scheduling skipped: dependency constraints present"}
-			}
-
-			retry_count := normalize_int(dict_get_or(test_def, "retry", 0), 0)
-			if retry_count > 0 {
-				return {"reordered": false, "tests": tests, "reason": "mixed priority scheduling skipped: retry directives present"}
-			}
-
-			check_type := normalize_string(dict_get_or(test_def, "check", ""), "")
-			priority := mixed_check_priority(check_type)
-			if priority == 0 {
-				high = push(high, test_def)
-			} else if priority == 1 {
-				medium = push(medium, test_def)
-			} else {
-				low = push(low, test_def)
-			}
-		} else {
-			low = push(low, test_def)
+	last_priority := 0
+	changed := false
+	for definition in tests {
+		if len(definition["depends_on"]) > 0 {
+			return {"reordered": false, "tests": tests, "reason": "mixed priority scheduling skipped: dependency constraints present"}
 		}
-		i := i + 1
+		if definition["retry"] > 0 {
+			return {"reordered": false, "tests": tests, "reason": "mixed priority scheduling skipped: retry directives present"}
+		}
+		priority := mixed_check_priority(definition["check"])
+		// A priority drop is the only way a stable bucket sort changes an admitted sequence.
+		if priority < last_priority { changed = true }
+		last_priority = priority
+		if priority == 0 { high = push(high, definition) }
+		else if priority == 1 { medium = push(medium, definition) }
+		else { low = push(low, definition) }
 	}
 
 	if len(high) == 0 || (len(medium) == 0 && len(low) == 0) {
 		return {"reordered": false, "tests": tests, "reason": "mixed priority scheduling skipped: insufficient mixed check types"}
 	}
-
-	reordered := []
-	hi := 0
-	while hi < len(high) {
-		reordered = push(reordered, high[hi])
-		hi := hi + 1
-	}
-	mi := 0
-	while mi < len(medium) {
-		reordered = push(reordered, medium[mi])
-		mi := mi + 1
-	}
-	li := 0
-	while li < len(low) {
-		reordered = push(reordered, low[li])
-		li := li + 1
-	}
-
-	original_names := []
-	ordered_names := []
-	oi := 0
-	while oi < len(tests) {
-		if type(tests[oi]) == "dict" {
-			original_names = push(original_names, normalize_string(dict_get_or(tests[oi], "name", ""), "test_" + to_string(oi)))
-		}
-		oi := oi + 1
-	}
-	ri := 0
-	while ri < len(reordered) {
-		if type(reordered[ri]) == "dict" {
-			ordered_names = push(ordered_names, normalize_string(dict_get_or(reordered[ri], "name", ""), "test_" + to_string(ri)))
-		}
-		ri := ri + 1
-	}
-
-	changed := false
-	ni := 0
-	while ni < len(original_names) {
-		if original_names[ni] != ordered_names[ni] {
-			changed = true
-		}
-		ni := ni + 1
-	}
-
-	if changed == false {
+	if !changed {
 		return {"reordered": false, "tests": tests, "reason": "mixed priority scheduling skipped: already optimal"}
 	}
 
+	reordered := range(0, len(tests))
+	index := 0
+	for bucket in [high, medium, low] {
+		for definition in bucket {
+			reordered[index] = definition
+			index = index + 1
+		}
+	}
 	return {
 		"reordered": true,
 		"tests": reordered,
@@ -558,7 +497,7 @@ func build_mixed_prefetch_cache(tests, parallel_workers) {
 	seen := {}
 	for definition in tests {
 		check_type := definition["check"]
-		if skip_reason(definition, {}) == "" && check_uses_cached_file_content(check_type) {
+		if skip_reason(definition, {}, null) == "" && check_uses_cached_file_content(check_type) {
 			path := dict_get_or(definition["params"], "path", "")
 			if type(path) == "string" && path != "" && has_key(seen, path) == 0 {
 				seen[path] := true
@@ -627,7 +566,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 	parallel := parallel_workers > 1
 	filtered := runtime_opts["filter_pattern"] != "" || runtime_opts["exclude_pattern"] != "" ||
 		len(runtime_opts["tags_list"]) > 0 || len(runtime_opts["skip_tags_list"]) > 0 ||
-		len(runtime_opts["only_failed_list"]) > 0 || runtime_opts["only_failed_requested"]
+		runtime_opts["failed_index"] != null
 
 	batch_existence := quiet_mode && !filtered
 	cache_paths := []
@@ -657,7 +596,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 			return {"used": false, "reason": "reserved file cache parameter present"}
 		}
 		if parallel && check_uses_cached_file_content(check_type) && !test_def["skip"] &&
-			(!filtered || skip_reason(test_def, runtime_opts) == "") {
+			(!filtered || skip_reason(test_def, runtime_opts, runtime_opts["failed_index"]) == "") {
 			path := normalize_string(get(params, "path", ""), "")
 			if path != "" && has_key(seen_paths, path) == 0 {
 				seen_paths[path] := true
@@ -707,7 +646,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		params := definition["params"]
 		reason := ""
 		if definition["skip"] { reason = definition["skip_reason"] }
-		else if filtered { reason = skip_reason(definition, runtime_opts) }
+		else if filtered { reason = skip_reason(definition, runtime_opts, runtime_opts["failed_index"]) }
 		if reason != "" {
 			row := case_row(definition, "skipped", reason)
 			test_results[ri] = row
@@ -894,9 +833,17 @@ export func run_loaded_suite(result, options) {
 	explicit_failed_names := dict_get_or(opts, "only_failed_names", null)
 	if type(explicit_failed_names) == "array" { only_failed_list = explicit_failed_names }
 
+	only_failed_requested := dict_get_or(opts, "only_failed_requested", false)
+	failed_index := null
+	if only_failed_requested == true || len(only_failed_list) > 0 {
+		failed_index = {}
+		for name in only_failed_list {
+			if type(name) == "string" { failed_index[name] := true }
+		}
+	}
 	selection := {"filter_pattern": filter_pattern, "exclude_pattern": exclude_pattern,
 		"tags_list": tags_list, "skip_tags_list": skip_tags_list, "only_failed_list": only_failed_list,
-		"only_failed_requested": dict_get_or(opts, "only_failed_requested", false)}
+		"only_failed_requested": only_failed_requested}
 	if seed_str != "" { selection["seed"] := seed_str }
 	if update_snapshots { selection["update_snapshots"] := true }
 
@@ -959,7 +906,7 @@ export func run_loaded_suite(result, options) {
 		count := 0
 		ordinal := 0
 		for definition in tests {
-			if type(definition) == "dict" && skip_reason(definition, selection) == "" {
+			if type(definition) == "dict" && skip_reason(definition, selection, failed_index) == "" {
 				name := get(definition, "name", "")
 				if type(name) == "string" { name = trim(name) }
 				if type(name) != "string" || name == "" { name = "test_" + to_string(ordinal) }
@@ -1124,8 +1071,7 @@ export func run_loaded_suite(result, options) {
 			"exclude_pattern": exclude_pattern,
 			"tags_list": tags_list,
 			"skip_tags_list": skip_tags_list,
-			"only_failed_list": only_failed_list,
-			"only_failed_requested": selection["only_failed_requested"],
+			"failed_index": failed_index,
 			"quiet_mode": quiet_mode,
 			"verbose_mode": verbose_mode,
 			"no_color": no_color,
@@ -1228,7 +1174,7 @@ export func run_loaded_suite(result, options) {
 				}
 			}
 
-			reason := skip_reason(test_def, selection)
+			reason := skip_reason(test_def, selection, failed_index)
 			is_skipped := reason != ""
 			if is_skipped {
 				skipped = skipped + 1

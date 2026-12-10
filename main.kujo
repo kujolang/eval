@@ -82,31 +82,6 @@ func should_include_artifact_checksums(loaded_config, flags) {
     return enabled
 }
 
-func sort_strings(values) {
-    sorted := []
-    i := 0
-    while i < len(values) {
-        sorted = push(sorted, values[i])
-        i := i + 1
-    }
-
-    left := 0
-    while left < len(sorted) {
-        right := left + 1
-        while right < len(sorted) {
-            if sorted[right] < sorted[left] {
-                tmp := sorted[left]
-                sorted[left] = sorted[right]
-                sorted[right] = tmp
-            }
-            right := right + 1
-        }
-        left := left + 1
-    }
-
-    return sorted
-}
-
 func canonical_policy_stage(stage_raw) {
     stage := normalize_string(stage_raw, "")
     if stage == "local"||stage == "ci"||stage == "release" {
@@ -194,7 +169,7 @@ func prune_aux_backup_artifacts(output_dir, max_files) {
         return
     }
 
-    sorted := sort_strings(backup_files)
+    sorted := sort(backup_files)
     remove_count := len(sorted) - max_files
     ri := 0
     while ri < remove_count {
@@ -533,7 +508,9 @@ func load_retry_selection(output_dir, config) {
     legacy_names := {}
     for row in rows {
         if type(row) != "dict" { return make_result(false, "Saved run contains a malformed case result", {}) }
-        if case_outcome(row) == "failed" {
+        outcome := get(row, "outcome", "")
+        if outcome == "" { outcome = case_outcome(row) }
+        if outcome == "failed" {
             if has_key(row, "id") == 1 {
                 id := row["id"]
                 if type(id) != "string" || id == "" { return make_result(false, "Invalid saved failed case ID", {}) }
