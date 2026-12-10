@@ -633,6 +633,10 @@ def retry_case_identity(d):
     assert run.returncode == 0
     assert {item["id"]: item["outcome"] for item in data["test_results"]} == {
         "fixed-key": "passed", "different-key": "skipped"}
+    previous = d.read("last_run.json")
+    run, plan = d.run(checks, "--output-dir", "out", "--only-failed", "--dry-run")
+    assert run.returncode == 0 and plan["test_names"] == [] and plan["test_count"] == 0
+    assert d.read("last_run.json") == previous
 
 
 def junit_character_roundtrip(d):
