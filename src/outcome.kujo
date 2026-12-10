@@ -18,6 +18,38 @@ export func failed_case_names(rows) {
     return names
 }
 
+export func retry_case_names(rows, definitions) {
+    if type(rows) != "array" { return make_result(false, "Saved run lacks case results for --only-failed", {}) }
+    failed_ids := {}
+    legacy_names := {}
+    for row in rows {
+        if type(row) != "dict" { return make_result(false, "Saved run contains a malformed case result", {}) }
+        outcome := get(row, "outcome", "")
+        if outcome == "" { outcome = case_outcome(row) }
+        if outcome == "failed" {
+            if has_key(row, "id") == 1 {
+                id := row["id"]
+                if type(id) != "string" || id == "" { return make_result(false, "Invalid saved failed case ID", {}) }
+                failed_ids[id] := true
+            } else {
+                name := get(row, "name", "")
+                if type(name) != "string" || name == "" { return make_result(false, "Saved failed case is missing its name", {}) }
+                legacy_names[name] := true
+            }
+        }
+    }
+    names := range(0, len(definitions))
+    count := 0
+    for definition in definitions {
+        name := definition["name"]
+        if has_key(failed_ids, definition["id"]) == 1 || has_key(legacy_names, name) == 1 {
+            names[count] = name
+            count = count + 1
+        }
+    }
+    return make_result(true, "", {"names": slice(names, 0, count)})
+}
+
 export func case_outcome(row) {
     if type(row) != "dict" { return "failed" }
     explicit := get(row, "outcome", "")

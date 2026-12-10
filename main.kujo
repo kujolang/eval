@@ -28,7 +28,7 @@ from src.snapshot import list_snapshots, delete_snapshot
 from src.common import dict_get_or, normalize_string, normalize_int, make_result, read_selected_text, hash_artifact_file
 from src.cli import parse_cli_flags, print_help
 from src.control_contracts import load_subject_context, make_evidence_ref, build_evaluation_result
-from src.outcome import percent, case_outcome, exit_for, status_for, trials_result, failed_case_names
+from src.outcome import percent, case_outcome, exit_for, status_for, trials_result, failed_case_names, retry_case_names
 from src.receipt import make_receipt, verify_receipt, valid_digest, check_receipt_binding
 
 func write_file_replace(path, content) {
@@ -503,33 +503,7 @@ func load_retry_selection(output_dir, config) {
         return make_result(false, "--only-failed requires a saved run from the same suite", {})
     }
     rows := dict_get_or(run, "test_results", null)
-    if type(rows) != "array" { return make_result(false, "Saved run lacks case results for --only-failed", {}) }
-    failed_ids := {}
-    legacy_names := {}
-    for row in rows {
-        if type(row) != "dict" { return make_result(false, "Saved run contains a malformed case result", {}) }
-        outcome := get(row, "outcome", "")
-        if outcome == "" { outcome = case_outcome(row) }
-        if outcome == "failed" {
-            if has_key(row, "id") == 1 {
-                id := row["id"]
-                if type(id) != "string" || id == "" { return make_result(false, "Invalid saved failed case ID", {}) }
-                failed_ids[id] := true
-            } else {
-                name := dict_get_or(row, "name", "")
-                if type(name) != "string" || name == "" { return make_result(false, "Saved failed case is missing its name", {}) }
-                legacy_names[name] := true
-            }
-        }
-    }
-    names := []
-    for definition in config["tests"] {
-        name := definition["name"]
-        if has_key(failed_ids, definition["id"]) == 1 || has_key(legacy_names, name) == 1 {
-            names = push(names, name)
-        }
-    }
-    return make_result(true, "", {"names": names})
+    return retry_case_names(rows, config["tests"])
 }
 
 func require_report_format(flags) {
