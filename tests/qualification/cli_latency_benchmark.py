@@ -26,6 +26,12 @@ def json_path(path):
     return json.loads(path.read_bytes())
 
 
+def source_digest(root):
+    paths = [root / "main.kujo", root / "kennel.toml", *sorted((root / "src").rglob("*.kujo"))]
+    entries = {str(path.relative_to(root)): sha256(path.read_bytes()).hexdigest() for path in paths}
+    return sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
+
+
 def published_evidence(root, stdout, count, checksums):
     assert stdout == (root / "last_run.json").read_bytes() + b"\n"
     receipt = json_path(root / "eval-receipt.json")
@@ -130,10 +136,15 @@ def main():
         parser.error("Kujo runtime is unavailable")
     runtime = str(Path(runtime).resolve())
     roots = {"baseline": args.baseline_root, "candidate": args.candidate_root}
+    revisions = {
+        arm: subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip()
+        for arm, root in roots.items()
+    }
     timings = {name: {arm: [] for arm in roots} for name in COMMANDS}
     with tempfile.TemporaryDirectory(prefix="eval-cli-latency-") as tmp:
         work = Path(tmp)
         seeds = [prepare(work / arm, root, runtime) for arm, root in roots.items()]
+        sources = {arm: source_digest(work / arm) for arm in roots}
         assert seeds[0] == seeds[1], "The seed runs produced different evidence"
         for name, command in COMMANDS.items():
             expected = {}
@@ -158,8 +169,8 @@ def main():
     receipt = {
         "runtime": subprocess.check_output([runtime, "--version"], text=True).strip(),
         "platform": platform.platform(),
-        "revisions": {arm: subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip()
-                      for arm, root in roots.items()},
+        "revisions": revisions,
+        "source_sha256": sources,
         "cases": CASES,
         "method": "Warm-up pair then alternating baseline and candidate process launches. "
                   "Wall time includes startup, output capture and complete artifact publication.",
