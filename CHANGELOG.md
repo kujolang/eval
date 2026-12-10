@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Speed up large-suite execution, linting, dry runs, cached reporting, comparison, and receipt verification. Add a paired CLI benchmark that independently checks result, report, and checksum parity.
+
 - Record subsecond file-scale qualification measurements and include the benchmark in release changelog coverage.
 
 - Batch quiet file-existence runs and reduce per-case admission and result processing overhead. Keep one filesystem probe and one evidence row per executed case.

@@ -101,6 +101,7 @@ def repeats(d):
                       "--output-dir", "out", "--repeat", "2")
     assert run.returncode == 1 and data["failed"] == 1
     assert [t["gate"]["verdict"] for t in data["trials"]] == ["pass", "fail"]
+    assert json.loads(d.read("last_failures.json")) == ["once"]
 
 def retries(d):
     run, data = d.run([command_case("recover", "test -e marker || (touch marker && false)", retry=1)],
@@ -124,11 +125,15 @@ def all_fail(d):
     assert run.returncode == 1 and data["outcomes"]["failed"] == 2
     assert d.summary()["executed_pass_rate"] == 0
     assert json.loads(d.read("evaluation-result.json"))["verdict"] == "fail"
+    assert json.loads(d.read("last_failures.json")) == ["first", "second"]
 
 def dry_plan(d):
-    run, plan = d.run([file_case("first"), file_case("second")], "--output-dir", "out",
-                      "--filter", "second", "--dry-run")
-    assert run.returncode == 0 and plan["test_names"] == ["second"] and plan["planned_cases"] == 2
+    checks = [file_case("other"), file_case("check z"), file_case("check skipped", skip=True),
+              file_case("check a"), file_case("check excluded")]
+    run, plan = d.run(checks, "--output-dir", "out", "--filter", "check",
+                      "--exclude", "excluded", "--dry-run")
+    assert run.returncode == 0 and plan["test_names"] == ["check z", "check a"]
+    assert plan["test_count"] == 2 and plan["planned_cases"] == 5
     assert not d.output.exists()
 
 def missing_executable(d):
@@ -137,6 +142,7 @@ def missing_executable(d):
                       "--output-dir", "out", allowed_commands=["eval-fixture-program-unavailable"])
     assert run.returncode == 2 and data["outcomes"]["evaluator_error"] == 1
     assert data["failed"] == 0
+    assert json.loads(d.read("last_failures.json")) == []
 
 def interrupted_command(d):
     run, data = d.run([{"name": "deadline", "check": "command_succeeds", "timeout_seconds": 1,
