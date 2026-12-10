@@ -500,21 +500,15 @@ func xml_escape_attribute(text) {
 }
 
 func interchange_outcome(row) {
-	state := case_outcome(row)
-	if dict_get_or(row, "requirement", "") == "informational" && state == "failed" { return "skipped" }
+	if type(row) != "dict" { return "failed" }
+	state := report_case_state(row)
+	if get(row, "requirement", "") == "informational" && state == "failed" { return "skipped" }
 	return state
 }
 
-func interchange_counts(rows) {
-	counts := {"failures": 0, "errors": 0, "skipped": 0}
-	for row in rows {
-		state := interchange_outcome(row)
-		if state == "failed" { counts["failures"] = counts["failures"] + 1 }
-		else if state == "skipped" || state == "blocked" || state == "not_executed" {
-			counts["skipped"] = counts["skipped"] + 1
-		} else if state != "passed" { counts["errors"] = counts["errors"] + 1 }
-	}
-	return counts
+func interchange_text(row, key, fallback) {
+	if type(row) != "dict" { return fallback }
+	return report_text(row, key, fallback)
 }
 
 # An aggregate cannot stand in for absent testcase records in interchange reports.
@@ -529,57 +523,70 @@ func interchange_gate_error(results, rows, errors) {
 export func generate_junit_report(results) {
 	suite_name := xml_escape_attribute(normalize_string(dict_get_or(results, "suite_name", ""), "Eval Suite"))
 	rows := dict_get_or(results, "test_results", [])
-	counts := interchange_counts(rows)
-	failures := counts["failures"]
-	skips := counts["skipped"]
-	errors := counts["errors"]
+	failures := 0
+	skips := 0
+	errors := 0
+	lines := []
+	for row in rows {
+		name := xml_escape_attribute(interchange_text(row, "name", "unnamed"))
+		state := interchange_outcome(row)
+		testcase := "  <testcase name=\"" + name + "\" time=\"0\">\n"
+		if state == "skipped" || state == "blocked" || state == "not_executed" {
+			skips = skips + 1
+			testcase = testcase + "    <skipped message=\"" + state + "\"/>\n"
+		} else if state != "passed" {
+			message := xml_escape_attribute(interchange_text(row, "message", ""))
+			if state == "failed" {
+				failures = failures + 1
+				testcase = testcase + "    <failure message=\"" + message + "\"/>\n"
+			} else {
+				errors = errors + 1
+				testcase = testcase + "    <error type=\"" + state + "\" message=\"" + message + "\"/>\n"
+			}
+		}
+		lines = push(lines, testcase + "  </testcase>\n")
+	}
 	gate_error := interchange_gate_error(results, rows, errors)
 	total := len(rows)
-	if gate_error != "" { total = total + 1; errors = errors + 1 }
+	if gate_error != "" {
+		total = total + 1
+		errors = errors + 1
+		lines = push(lines, "  <testcase name=\"Eval acceptance gate\"><error message=\"" + xml_escape_attribute(gate_error) + "\"/></testcase>\n")
+	}
 	xml := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
 	xml = xml + "<testsuite name=\"" + suite_name + "\" tests=\"" + to_string(total) + "\" failures=\"" +
 		to_string(failures) + "\" skipped=\"" + to_string(skips) + "\" errors=\"" + to_string(errors) + "\">\n"
-	for row in rows {
-		name := xml_escape_attribute(normalize_string(dict_get_or(row, "name", ""), "unnamed"))
-		state := interchange_outcome(row)
-		message := xml_escape_attribute(normalize_string(dict_get_or(row, "message", ""), ""))
-		xml = xml + "  <testcase name=\"" + name + "\" time=\"0\">\n"
-		if state == "failed" { xml = xml + "    <failure message=\"" + message + "\"/>\n" }
-		else if state == "skipped" || state == "blocked" || state == "not_executed" {
-			xml = xml + "    <skipped message=\"" + state + "\"/>\n"
-		} else if state != "passed" { xml = xml + "    <error type=\"" + state + "\" message=\"" + message + "\"/>\n" }
-		xml = xml + "  </testcase>\n"
-	}
-	if gate_error != "" {
-		xml = xml + "  <testcase name=\"Eval acceptance gate\"><error message=\"" + xml_escape_attribute(gate_error) + "\"/></testcase>\n"
-	}
-	return xml + "</testsuite>\n"
+	return xml + join(lines, "") + "</testsuite>\n"
 }
 
 export func generate_tap_report(results) {
 	rows := dict_get_or(results, "test_results", [])
-	counts := interchange_counts(rows)
-	total := len(rows)
-	gate_error := interchange_gate_error(results, rows, counts["errors"])
-	if gate_error != "" { total = total + 1 }
-	tap := "1.." + to_string(total) + "\n"
+	lines := []
+	errors := 0
 	index := 0
 	for row in rows {
 		index = index + 1
 		# A literal hash in the label can be parsed as a TAP directive.
-		name := replace(single_line(normalize_string(dict_get_or(row, "name", ""), "unnamed")), "#", "\\u0023")
+		name := replace(single_line(interchange_text(row, "name", "unnamed")), "#", "\\u0023")
 		state := interchange_outcome(row)
-		if state == "passed" { tap = tap + "ok " + to_string(index) + " - " + name + "\n" }
+		label := to_string(index) + " - " + name
+		if state == "passed" { lines = push(lines, "ok " + label + "\n") }
 		else if state == "skipped" || state == "blocked" || state == "not_executed" {
-			tap = tap + "ok " + to_string(index) + " - " + name + " # SKIP " + state + "\n"
+			lines = push(lines, "ok " + label + " # SKIP " + state + "\n")
 		} else {
-			message := normalize_string(dict_get_or(row, "message", ""), "")
-			tap = tap + "not ok " + to_string(index) + " - " + name + "\n"
-			tap = tap + "  ---\n  message: " + to_json(message) + "\n  outcome: " + state + "\n  ...\n"
+			if state != "failed" { errors = errors + 1 }
+			message := interchange_text(row, "message", "")
+			lines = push(lines, "not ok " + label + "\n" +
+				"  ---\n  message: " + to_json(message) + "\n  outcome: " + state + "\n  ...\n")
 		}
 	}
-	if gate_error != "" { tap = tap + "not ok " + to_string(index + 1) + " - Eval acceptance gate: " + gate_error + "\n" }
-	return tap
+	gate_error := interchange_gate_error(results, rows, errors)
+	total := len(rows)
+	if gate_error != "" {
+		total = total + 1
+		lines = push(lines, "not ok " + to_string(index + 1) + " - Eval acceptance gate: " + gate_error + "\n")
+	}
+	return "1.." + to_string(total) + "\n" + join(lines, "")
 }
 
 # ===========================================================================
@@ -615,18 +622,7 @@ HTML_REPORT_CSS := "<style>\n" +
 	"</style>"
 
 func html_escape(text) {
-	result := ""
-	i := 0
-	while i < len(text) {
-		ch := text[i]
-		if ch == "&" { result = result + "&amp;" }
-		else if ch == "<" { result = result + "&lt;" }
-		else if ch == ">" { result = result + "&gt;" }
-		else if ch == "\"" { result = result + "&quot;" }
-		else { result = result + ch }
-		i := i + 1
-	}
-	return result
+	return replace(replace(replace(replace(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), "\"", "&quot;")
 }
 
 export func generate_html_report(results) {
@@ -693,40 +689,39 @@ export func generate_html_report(results) {
 		html = html + "<thead><tr><th>#</th><th>Status</th><th>Test</th><th>Check</th><th>Message</th></tr></thead>\n"
 		html = html + "<tbody>\n"
 
+		lines := []
 		ti := 0
-		while ti < len(test_results_raw) {
-			tr := test_results_raw[ti]
+		for tr in test_results_raw {
+			ti = ti + 1
 			if type(tr) == "dict" {
-				num := to_string(ti + 1)
-				passed_flag := dict_get_or(tr, "passed", false)
-				is_skipped := dict_get_or(tr, "skipped", false)
-				status_icon_html := "✅"
+				num := to_string(ti)
+				passed_flag := get(tr, "passed", false)
+				is_skipped := get(tr, "skipped", false)
 				row_class := "row-pass"
 				if is_skipped {
-					status_icon_html = "⏭️"
 					row_class = ""
 				} else if passed_flag == false {
-					status_icon_html = "❌"
 					row_class = "row-fail"
 				}
-				name := html_escape(normalize_string(dict_get_or(tr, "name", ""), "unnamed"))
-				check := html_escape(normalize_string(dict_get_or(tr, "check", ""), ""))
-				message := html_escape(normalize_string(dict_get_or(tr, "message", ""), ""))
+				name := html_escape(report_text(tr, "name", "unnamed"))
+				check := html_escape(report_text(tr, "check", ""))
+				message := html_escape(report_text(tr, "message", ""))
 
-				html = html + "<tr class=\"" + row_class + "\">"
-				html = html + "<td>" + num + "</td>"
-				html = html + "<td class=\"status-icon\">" + html_escape(case_outcome(tr)) + "</td>"
-				html = html + "<td>" + name + "</td>"
-				html = html + "<td><code>" + check + "</code></td>"
-				html = html + "<td>" + message + "</td>"
-				html = html + "</tr>\n"
+				row_html := "<tr class=\"" + row_class + "\">"
+				row_html = row_html + "<td>" + num + "</td>"
+				row_html = row_html + "<td class=\"status-icon\">" + html_escape(report_case_state(tr)) + "</td>"
+				row_html = row_html + "<td>" + name + "</td>"
+				row_html = row_html + "<td><code>" + check + "</code></td>"
+				row_html = row_html + "<td>" + message + "</td>"
+				row_html = row_html + "</tr>\n"
 
+				lines = push(lines, row_html)
 				# Collapsible failure details
 				if passed_flag == false && is_skipped == false {
-					details := dict_get_or(tr, "details", {})
-					html = html + "<tr class=\"" + row_class + "\"><td colspan=\"5\">\n"
-					html = html + "<details>\n"
-					html = html + "<summary>Failure details for: " + name + "</summary>\n"
+					details := get(tr, "details", {})
+					lines = push(lines, "<tr class=\"" + row_class + "\"><td colspan=\"5\">\n")
+					lines = push(lines, "<details>\n")
+					lines = push(lines, "<summary>Failure details for: " + name + "</summary>\n")
 
 					if type(details) == "dict" {
 						for key in keys(details) {
@@ -741,23 +736,24 @@ export func generate_html_report(results) {
 							} else {
 								val_str = html_escape(to_json(val))
 							}
-							html = html + "<p><strong>" + html_escape(key) + ":</strong> " + val_str + "</p>\n"
+							lines = push(lines, "<p><strong>" + html_escape(key) + ":</strong> " + val_str + "</p>\n")
 						}
 					}
 
 					# Render diff specially if present
 					diff_text := normalize_string(dict_get_or(details, "diff", ""), "")
 					if diff_text != "" {
-						html = html + "<h4>Diff</h4>\n"
-						html = html + "<pre>" + html_escape(diff_text) + "</pre>\n"
+						lines = push(lines, "<h4>Diff</h4>\n")
+						lines = push(lines, "<pre>" + html_escape(diff_text) + "</pre>\n")
 					}
 
-					html = html + "</details>\n"
-					html = html + "</td></tr>\n"
+					lines = push(lines, "</details>\n")
+					lines = push(lines, "</td></tr>\n")
 				}
 			}
-			ti := ti + 1
 		}
+
+		html = html + join(lines, "")
 
 		html = html + "</tbody>\n"
 		html = html + "</table>\n"
@@ -783,17 +779,15 @@ export func generate_html_report(results) {
 # Suitable for streaming to log aggregators and real-time dashboards.
 #
 export func generate_ndjson_report(results) {
-	test_results_raw := dict_get_or(results, "test_results", [])
-	output := ""
-	if type(test_results_raw) == "array" {
-		ti := 0
-		while ti < len(test_results_raw) {
-			tr := test_results_raw[ti]
-			output = output + to_json(tr) + "\n"
-			ti := ti + 1
-		}
+	rows := dict_get_or(results, "test_results", [])
+	if type(rows) != "array" { return "" }
+	lines := range(0, len(rows))
+	index := 0
+	for row in rows {
+		lines[index] = to_json(row) + "\n"
+		index = index + 1
 	}
-	return output
+	return join(lines, "")
 }
 
 #
