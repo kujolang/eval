@@ -625,6 +625,65 @@ func html_escape(text) {
 	return replace(replace(replace(replace(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), "\"", "&quot;")
 }
 
+func render_html_case(row, ordinal) {
+	num := to_string(ordinal)
+	passed_flag := get(row, "passed", false)
+	is_skipped := get(row, "skipped", false)
+	row_class := "row-pass"
+	if is_skipped {
+		row_class = ""
+	} else if passed_flag == false {
+		row_class = "row-fail"
+	}
+	name := html_escape(report_text(row, "name", "unnamed"))
+	check := html_escape(report_text(row, "check", ""))
+	message := html_escape(report_text(row, "message", ""))
+
+	row_html := "<tr class=\"" + row_class + "\">"
+	row_html = row_html + "<td>" + num + "</td>"
+	row_html = row_html + "<td class=\"status-icon\">" + html_escape(report_case_state(row)) + "</td>"
+	row_html = row_html + "<td>" + name + "</td>"
+	row_html = row_html + "<td><code>" + check + "</code></td>"
+	row_html = row_html + "<td>" + message + "</td>"
+	row_html = row_html + "</tr>\n"
+
+	# Collapsible failure details
+	if passed_flag == false && is_skipped == false {
+		details := get(row, "details", {})
+		row_html = row_html + "<tr class=\"" + row_class + "\"><td colspan=\"5\">\n"
+		row_html = row_html + "<details>\n"
+		row_html = row_html + "<summary>Failure details for: " + name + "</summary>\n"
+
+		if type(details) == "dict" {
+			for key in keys(details) {
+				val := details[key]
+				val_str := ""
+				if type(val) == "string" {
+					val_str = html_escape(val)
+				} else if type(val) == "bool" {
+					if val { val_str = "true" } else { val_str = "false" }
+				} else if type(val) == "int" || type(val) == "float" {
+					val_str = to_string(val)
+				} else {
+					val_str = html_escape(to_json(val))
+				}
+				row_html = row_html + "<p><strong>" + html_escape(key) + ":</strong> " + val_str + "</p>\n"
+			}
+		}
+
+		# Render diff specially if present
+		diff_text := normalize_string(dict_get_or(details, "diff", ""), "")
+		if diff_text != "" {
+			row_html = row_html + "<h4>Diff</h4>\n"
+			row_html = row_html + "<pre>" + html_escape(diff_text) + "</pre>\n"
+		}
+
+		row_html = row_html + "</details>\n"
+		row_html = row_html + "</td></tr>\n"
+	}
+	return row_html
+}
+
 export func generate_html_report(results) {
 	suite_name := html_escape(normalize_string(dict_get_or(results, "suite_name", ""), "Eval Suite"))
 	suite_version := html_escape(normalize_string(dict_get_or(results, "suite_version", ""), ""))
@@ -689,70 +748,13 @@ export func generate_html_report(results) {
 		html = html + "<thead><tr><th>#</th><th>Status</th><th>Test</th><th>Check</th><th>Message</th></tr></thead>\n"
 		html = html + "<tbody>\n"
 
-		lines := []
-		ti := 0
-		for tr in test_results_raw {
-			ti = ti + 1
-			if type(tr) == "dict" {
-				num := to_string(ti)
-				passed_flag := get(tr, "passed", false)
-				is_skipped := get(tr, "skipped", false)
-				row_class := "row-pass"
-				if is_skipped {
-					row_class = ""
-				} else if passed_flag == false {
-					row_class = "row-fail"
-				}
-				name := html_escape(report_text(tr, "name", "unnamed"))
-				check := html_escape(report_text(tr, "check", ""))
-				message := html_escape(report_text(tr, "message", ""))
-
-				row_html := "<tr class=\"" + row_class + "\">"
-				row_html = row_html + "<td>" + num + "</td>"
-				row_html = row_html + "<td class=\"status-icon\">" + html_escape(report_case_state(tr)) + "</td>"
-				row_html = row_html + "<td>" + name + "</td>"
-				row_html = row_html + "<td><code>" + check + "</code></td>"
-				row_html = row_html + "<td>" + message + "</td>"
-				row_html = row_html + "</tr>\n"
-
-				lines = push(lines, row_html)
-				# Collapsible failure details
-				if passed_flag == false && is_skipped == false {
-					details := get(tr, "details", {})
-					lines = push(lines, "<tr class=\"" + row_class + "\"><td colspan=\"5\">\n")
-					lines = push(lines, "<details>\n")
-					lines = push(lines, "<summary>Failure details for: " + name + "</summary>\n")
-
-					if type(details) == "dict" {
-						for key in keys(details) {
-							val := details[key]
-							val_str := ""
-							if type(val) == "string" {
-								val_str = html_escape(val)
-							} else if type(val) == "bool" {
-								if val { val_str = "true" } else { val_str = "false" }
-							} else if type(val) == "int" || type(val) == "float" {
-								val_str = to_string(val)
-							} else {
-								val_str = html_escape(to_json(val))
-							}
-							lines = push(lines, "<p><strong>" + html_escape(key) + ":</strong> " + val_str + "</p>\n")
-						}
-					}
-
-					# Render diff specially if present
-					diff_text := normalize_string(dict_get_or(details, "diff", ""), "")
-					if diff_text != "" {
-						lines = push(lines, "<h4>Diff</h4>\n")
-						lines = push(lines, "<pre>" + html_escape(diff_text) + "</pre>\n")
-					}
-
-					lines = push(lines, "</details>\n")
-					lines = push(lines, "</td></tr>\n")
-				}
-			}
+		lines := range(0, len(test_results_raw))
+		index := 0
+		for row in test_results_raw {
+			if type(row) == "dict" { lines[index] = render_html_case(row, index + 1) }
+			else { lines[index] = "" }
+			index = index + 1
 		}
-
 		html = html + join(lines, "")
 
 		html = html + "</tbody>\n"
