@@ -119,12 +119,14 @@ def run(runtime, root, workload):
         for name in reversed(backups):
             (output / name).touch()
         (output / "unrelated.txt").touch()
+        # Use the directory's actual spelling. Some filesystems normalize Unicode names.
+        expected_backups = sorted(path.name for path in output.glob("*.bak"))[-25:]
     elapsed, stdout = invoke(runtime, root, args)
     result = json.loads(stdout)["data"]
     assert result["gate"]["verdict"] == "pass"
     if workload == "retention":
         kept = sorted(path.name for path in output.glob("*.bak"))
-        assert kept == sorted(backups)[-25:] and (output / "unrelated.txt").exists()
+        assert kept == expected_backups and (output / "unrelated.txt").exists()
         return elapsed, kept
     planned = [f"case {i}" for priority in (1, 2, 0) for i in range(priority, MIXED_CASES, 3)]
     actual = [(row["name"], row["outcome"]) for row in result["test_results"]]
@@ -155,7 +157,7 @@ def main():
                "sources": {key: {"revision": subprocess.check_output(
                    ["git", "-C", source, "rev-parse", "HEAD"], text=True).strip(),
                    "sha256": source_digest(source)} for key, source in sources.items()},
-               "results": results}
+               "complete": False, "results": results}
     with tempfile.TemporaryDirectory() as tmp:
         roots = {key: Path(tmp) / key for key in sources}
         for key, source in sources.items():
@@ -166,12 +168,20 @@ def main():
             for repetition in range(args.samples + 1):
                 order = list(sources) if repetition % 2 == 0 else list(reversed(sources))
                 for arm in order:
-                    elapsed, evidence[arm] = run(runtime, roots[arm], workload)
+                    try:
+                        elapsed, evidence[arm] = run(runtime, roots[arm], workload)
+                    except subprocess.CalledProcessError as failure:
+                        detail = (failure.stderr or failure.stdout or b"").decode(errors="replace")
+                        raise RuntimeError(
+                            f"{workload} ({arm}) exited {failure.returncode}: {detail[:1000]}"
+                        ) from failure
                     if repetition:
                         timings[arm].append(round(elapsed, 1))
                 assert evidence["baseline"] == evidence["candidate"], workload
             results[workload] = {"samples_ms": timings, "median_ms": {
                 key: median(values) for key, values in timings.items()}, "evidence": evidence["candidate"]}
+            args.output.write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + "\n")
+    receipt["complete"] = True
     args.output.write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + "\n")
 
 
