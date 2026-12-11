@@ -27,7 +27,7 @@ export func print_help() {
     "  kujo run main.kujo list-checks",
     "  kujo run main.kujo snapshots [--snapshot-dir <dir>]",
     "  kujo run main.kujo version",
-    "  kujo run main.kujo watch [--config <path>]",
+    "  kujo run main.kujo watch [<config-path>] [--config <path>]",
     "  kujo run main.kujo lint [<config-path>]",
     "  kujo run main.kujo policy-explain [<config-path>] [--policy-stage <local|ci|release>]",
     "  kujo run main.kujo diff <file-a> <file-b>",
@@ -48,8 +48,8 @@ export func print_help() {
     "  watch         Watch config file and re-run on changes",
     "  lint          Validate eval.json without running tests",
     "  policy-explain  Print effective command/path/env policy for a stage",
-    "  diff          Compare two files line-by-line",
-    "  export        Export eval suite to shell script",
+    "  diff          Compare two files by content and report byte sizes",
+    "  export        Export command cases to a shell script",
     "  verify-manifest  Verify artifact-manifest checksum entries",
     "  completion    Generate shell completion script (--shell bash|zsh|fish)",
     "",
@@ -99,87 +99,53 @@ export func print_help() {
     ])
 }
 
-func value_from_index(text, start_index) {
-    value := ""
-    idx := start_index
-    while idx < len(text) {
-        value = value + text[idx]
-        idx := idx + 1
-    }
-    return value
-}
-
-func is_boolean_flag(arg) {
-    return arg == "--help"||arg == "--update-snapshots"||arg == "--json"||
-    arg == "--rerun"||arg == "--only-failed"||arg == "--quiet"||
-    arg == "--verbose"||arg == "--dry-run"||arg == "--no-color"||
-    arg == "--summary-only"||arg == "--artifact-checksums"||
-    arg == "--history"||arg == "--incremental"||arg == "--incremental-report"
-}
-
 export func parse_cli_flags(args) {
-
+    boolean_flags := ["help", "update-snapshots", "json", "rerun", "only-failed", "quiet",
+        "verbose", "dry-run", "no-color", "summary-only", "artifact-checksums", "history",
+        "incremental", "incremental-report"]
+    value_flags := ["name", "template", "from", "from-scout", "config", "output-dir",
+        "summary-channel-path", "subject-context", "identity", "sha256", "previous-sha256",
+        "manifest", "snapshot-dir", "poll-ms", "max-loops", "filter", "exclude", "policy-stage",
+        "tags", "skip-tags", "format", "repeat", "parallel-workers", "parallel_workers", "seed",
+        "output", "shell"]
+    aliases := {"update-snapshots": "update_snapshots", "json": "json_output",
+        "only-failed": "only_failed", "dry-run": "dry_run", "no-color": "no_color"}
     flags := {}
     positionals := []
-
+    error := ""
     i := 0
     while i < len(args) {
         arg := args[i]
         if starts_with(arg, "--") {
-            if is_boolean_flag(arg) {
-                key := ""
-                k := 2
-                while k < len(arg) {
-                    key = key + arg[k]
-                    k := k + 1
-                }
+            separator := index_of(arg, "=")
+            key := substring(arg, 2, len(arg))
+            if separator >= 0 { key = substring(arg, 2, separator) }
+            if contains(boolean_flags, key) && separator < 0 {
                 flags[key] := true
-                if arg == "--update-snapshots" {
-                    flags["update_snapshots"] := true
-                } else if arg == "--json" {
-                    flags["json_output"] := true
-                } else if arg == "--only-failed" {
-                    flags["only_failed"] := true
-                } else if arg == "--dry-run" {
-                    flags["dry_run"] := true
-                } else if arg == "--no-color" {
-                    flags["no_color"] := true
+                if has_key(aliases, key) == 1 { flags[aliases[key]] := true }
+            } else if contains(value_flags, key) {
+                value := ""
+                if separator >= 0 {
+                    value = substring(arg, separator + 1, len(arg))
+                } else if i + 1 < len(args) && !starts_with(args[i + 1], "--") {
+                    i = i + 1
+                    value = args[i]
                 }
-            } else if starts_with(arg, "--repeat=") {
-                flags["repeat"] := value_from_index(arg, 9)
-            } else if starts_with(arg, "--seed=") {
-                flags["seed"] := value_from_index(arg, 7)
-            } else if starts_with(arg, "--format=") {
-                flags["format"] := value_from_index(arg, 9)
+                if trim(value) == "" {
+                    error = "--" + key + " requires a value"
+                    break
+                }
+                flags[key] := value
             } else {
-                key := ""
-                k := 2
-                while k < len(arg) {
-                    key = key + arg[k]
-                    k := k + 1
-                }
-                if i + 1 < len(args) {
-                    next_arg := args[i + 1]
-                    if starts_with(next_arg, "--") == false {
-                        flags[key] := next_arg
-                        i := i + 1
-                    } else {
-                        flags[key] := true
-                    }
-                } else {
-                    flags[key] := true
-                }
+                error = "Unknown option: " + arg
+                break
             }
         } else {
             positionals := push(positionals, arg)
         }
-        i := i + 1
+        i = i + 1
     }
-
-    return {
-        "flags": flags,
-        "positionals": positionals
-    }
+    return {"flags": flags, "positionals": positionals, "error": error}
 }
 
 export func describe_cli_module() {

@@ -566,8 +566,8 @@ Practical CI guidance:
 | `watch` | Watch config file and re-run on changes |
 | `lint` | Validate eval config without executing tests |
 | `policy-explain` | Print effective merged command/path/env policy for a given stage |
-| `diff` | Compare two files line-by-line |
-| `export` | Export an eval suite as a shell script |
+| `diff` | Compare two files by content and report byte sizes |
+| `export` | Export command cases to a shell script |
 | `verify-manifest` | Verify artifact-manifest checksum entries against current files |
 | `completion` | Generate shell completion script (`--shell bash\|zsh\|fish`) |
 

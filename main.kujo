@@ -8,7 +8,7 @@
 #   kujo run main.kujo list-checks
 #   kujo run main.kujo snapshots [--snapshot-dir <dir>]
 #   kujo run main.kujo version
-#   kujo run main.kujo watch [--config <path>]
+#   kujo run main.kujo watch [<config-path>] [--config <path>]
 #   kujo run main.kujo lint [<config-path>]
 #   kujo run main.kujo policy-explain [<config-path>] [--policy-stage <local|ci|release>]
 #   kujo run main.kujo diff <file-a> <file-b>
@@ -21,11 +21,11 @@
 #   eval report
 #   eval compare
 
-from src.eval_core import run_loaded_suite, compare_runs, index_case_results, contract_version
-from src.config import init_config, load_config, load_config_text, default_config_path, KNOWN_CHECKS, lint_config_file, policy_explain_config
+from src.eval_core import run_loaded_suite, compare_runs, index_case_results, check_uses_command_execution, contract_version
+from src.config import init_config, load_config, load_config_text, default_config_path, KNOWN_CHECKS, lint_config_file, policy_explain_config, canonical_policy_stage, validate_config
 from src.report import save_report_with_options
 from src.snapshot import list_snapshots, delete_snapshot
-from src.common import dict_get_or, normalize_string, normalize_int, make_result, read_selected_text, hash_artifact_file
+from src.common import dict_get_or, normalize_string, normalize_int, single_line, make_result, read_selected_text, hash_artifact_file
 from src.cli import parse_cli_flags, print_help
 from src.control_contracts import load_subject_context, make_evidence_ref, build_evaluation_result
 from src.outcome import percent, case_outcome, exit_for, status_for, trials_result, failed_case_names, retry_case_names
@@ -82,12 +82,11 @@ func should_include_artifact_checksums(loaded_config, flags) {
     return enabled
 }
 
-func canonical_policy_stage(stage_raw) {
-    stage := normalize_string(stage_raw, "")
-    if stage == "local"||stage == "ci"||stage == "release" {
-        return stage
-    }
-    return ""
+func selected_config_path(parsed) {
+    positions := parsed["positionals"]
+    fallback := default_config_path()
+    if len(positions) > 1 { fallback = positions[1] }
+    return normalize_string(get(parsed["flags"], "config", ""), fallback)
 }
 
 func join_string_array(values) {
@@ -426,26 +425,25 @@ func command_init(parsed) {
         from_path = from_scout_path
     }
 
-    if from_path != ""&&path_exists(from_path) == true {
+    if from_path != "" {
         try {
-            raw := read_file(from_path)
-            imported := parse_json(raw)
-            if type(imported) == "array" {
-                config := {
-                    "name": name,
-                    "version": "0.1.0",
-                    "tests": imported
-                }
-                write_file("eval.json", to_json(config))
-                payload := {
-                    "message": "Imported " + to_string(len(imported)) + " tests from " + from_path + " into eval.json",
-                    "path": "eval.json"
-                }
-                print(to_json(make_result(true, "", payload)))
-                return
+            imported := parse_json(read_selected_text(from_path, 1048576))
+            config := {"name": name, "version": "0.1.0", "tests": imported}
+            validation := validate_config(config)
+            if validation["ok"] == false {
+                print(to_json(make_result(false, "Cannot import " + from_path + ": " + validation["error"], {})))
+                exit(1)
             }
+            if !write_file_replace("eval.json", to_json(config)) {
+                print(to_json(make_result(false, "Cannot publish imported eval.json", {})))
+                exit(1)
+            }
+            payload := {"message": "Imported " + to_string(len(imported)) + " tests from " + from_path + " into eval.json",
+                "path": "eval.json"}
+            print(to_json(make_result(true, "", payload)))
+            return
         } except err {
-            print(to_json(make_result(false, "Failed to import from " + from_path, {})))
+            print(to_json(make_result(false, "Failed to import from " + from_path + ": expected a readable JSON file up to 1 MiB", {})))
             exit(1)
         }
     }
@@ -526,17 +524,32 @@ func print_saved_report(report, format) {
     }
 }
 
+func load_history(output_dir) {
+    path := output_dir + "/history.json"
+    if !path_exists(path) { return make_result(true, "", {"entries": []}) }
+    try {
+        history := parse_json(read_file_beneath(output_dir, "history.json", 8388608))
+        if type(history) == "array" { return make_result(true, "", {"entries": history}) }
+    } except err {}
+    return make_result(false, "Cannot read history.json: expected an array up to 8 MiB in " + output_dir, {})
+}
+
 func command_run(parsed, as_report, config_load_result) {
     flags := parsed["flags"]
-    positionals := parsed["positionals"]
     run_started_ms := time()
     report_format := require_report_format(flags)
+    config_path := selected_config_path(parsed)
 
-    config_path := default_config_path()
-    if len(positionals) > 1 {
-        config_path = positionals[1]
+    policy_stage_val := normalize_string(get(flags, "policy-stage", ""), normalize_string(env("KUJO_EVAL_POLICY_STAGE"), ""))
+    if policy_stage_val != "" && canonical_policy_stage(policy_stage_val) == "" {
+        print(to_json(make_result(false, "Invalid policy stage: " + policy_stage_val + ". Expected local, ci, or release.", {})))
+        exit(2)
     }
-    config_path = normalize_string(get(flags, "config", ""), config_path)
+    parallel_workers_val := normalize_int(get(flags, "parallel-workers", get(flags, "parallel_workers", 0)), -1)
+    if parallel_workers_val < 0 {
+        print(to_json(make_result(false, "--parallel-workers must be a nonnegative integer", {})))
+        exit(2)
+    }
 
     if config_load_result == null { config_load_result = load_config(config_path) }
     if config_load_result["ok"] == false { print(to_json(config_load_result)); exit(2) }
@@ -585,7 +598,6 @@ func command_run(parsed, as_report, config_load_result) {
     exclude_val := normalize_string(get(flags, "exclude", ""), "")
     tags_val := normalize_string(get(flags, "tags", ""), "")
     skip_tags_val := normalize_string(get(flags, "skip-tags", ""), "")
-    policy_stage_val := normalize_string(get(flags, "policy-stage", ""), "")
     only_failed := get(flags, "only_failed", false)
     quiet_mode := get(flags, "quiet", false) == true
     verbose_mode := get(flags, "verbose", false) == true
@@ -604,9 +616,9 @@ func command_run(parsed, as_report, config_load_result) {
         print(to_json(identity_result))
         exit(2)
     }
-    parallel_workers_val := normalize_int(get(flags, "parallel-workers", get(flags, "parallel_workers", 0)), 0)
 
     lease := 0
+    history := []
     if dry_run_mode == false && config_load_result["ok"] == true {
         lease = publish_directory_lease(output_dir)
         if summary_channel_path_conflicts(resolve_summary_channel_path(flags, output_dir), output_dir) {
@@ -620,6 +632,9 @@ func command_run(parsed, as_report, config_load_result) {
             print(to_json(make_result(false, "Strict evaluation needs a fresh output directory", {})))
             exit(2)
         }
+        prior_history := load_history(output_dir)
+        if prior_history["ok"] == false { print(to_json(prior_history)); exit(2) }
+        history = prior_history["data"]["entries"]
     }
 
     only_failed_names := []
@@ -675,6 +690,27 @@ func command_run(parsed, as_report, config_load_result) {
         exit(2)
     }
 
+    history_entry := {
+        "suite_name": get(stamped_result, "suite_name", ""),
+        "passed": get(stamped_result, "passed", 0),
+        "failed": get(stamped_result, "failed", 0),
+        "skipped": get(stamped_result, "skipped", 0),
+        "total": get(stamped_result, "total", 0),
+        "duration_ms": get(stamped_result, "duration_ms", 0),
+        "gate": get(stamped_result, "gate", {}),
+        "coverage": get(stamped_result, "coverage", {}),
+        "run_id": subject_data["subject"]["run_id"],
+        "started_at_ms": run_started_ms,
+        "definition_sha256": get(stamped_result, "definition_sha256", "")
+    }
+    history = push(history, history_entry)
+    history = trim_history_entries(history, history_retention_runs)
+    history_json := to_json(history)
+    if byte_length(history_json) > 8388608 {
+        print(to_json(make_result(false, "Updated history.json exceeds 8 MiB. Use a new output directory or reduce history_retention_runs.", {})))
+        exit(2)
+    }
+
     incremental := as_report && (bool_flag(get(flags, "incremental", false), false) ||
         bool_flag(get(flags, "incremental-report", false), false))
     save_result := save_report_with_options(results, output_dir, "eval-report", report_format, {"incremental_mode": incremental})
@@ -697,31 +733,8 @@ func command_run(parsed, as_report, config_load_result) {
     receipt_path := output_dir + "/eval-receipt.json"
     receipt := make_receipt(results_data, subject_data["subject"]["run_id"], last_run_json)
 
-    history_entry := {
-        "suite_name": get(results_data, "suite_name", ""),
-        "passed": get(results_data, "passed", 0),
-        "failed": get(results_data, "failed", 0),
-        "skipped": get(results_data, "skipped", 0),
-        "total": get(results_data, "total", 0),
-        "duration_ms": get(results_data, "duration_ms", 0),
-        "gate": get(results_data, "gate", {}),
-        "coverage": get(results_data, "coverage", {}),
-        "run_id": subject_data["subject"]["run_id"],
-        "started_at_ms": run_started_ms,
-        "definition_sha256": get(results_data, "definition_sha256", "")
-    }
-    history := []
     history_path := output_dir + "/history.json"
-    if path_exists(history_path) == true {
-        try {
-            raw := read_file(history_path)
-            parsed := parse_json(raw)
-            if type(parsed) == "array" {history = parsed}
-        } except err {}
-    }
-    history := push(history, history_entry)
-    history = trim_history_entries(history, history_retention_runs)
-    if write_file_replace(history_path, to_json(history)) == false {
+    if write_file_replace(history_path, history_json) == false {
         print(to_json(make_result(false, "Failed to write history artifact: " + history_path, {})))
         exit(2)
     }
@@ -841,12 +854,7 @@ func command_run(parsed, as_report, config_load_result) {
 
 func command_report(parsed) {
     flags := parsed["flags"]
-    positionals := parsed["positionals"]
-    config_path := default_config_path()
-    if len(positionals) > 1 {
-        config_path = positionals[1]
-    }
-    config_path = normalize_string(get(flags, "config", ""), config_path)
+    config_path := selected_config_path(parsed)
 
     loaded_config := {}
     config_load_result := load_config(config_path)
@@ -868,38 +876,34 @@ func command_report(parsed) {
     }
 
     if show_history {
-        history_path := output_dir + "/history.json"
-        if path_exists(history_path) == true {
-            try {
-                raw := read_file(history_path)
-                history := parse_json(raw)
-                if type(history) == "array" {
-                    print_lines(["Run History (" + to_string(len(history)) + " entries):", ""])
-                    hi := 0
-                    while hi < len(history) {
-                        entry := history[hi]
-                        if type(entry) == "dict" {
-                            name := normalize_string(dict_get_or(entry, "suite_name", ""), "?")
-                            passed := dict_get_or(entry, "passed", 0)
-                            total := dict_get_or(entry, "total", 0)
-                            rate := 0
-                            if total > 0 {rate = (passed * 100) / total}
-                            print_kv(name, to_string(passed) + "/" + to_string(total) + " (" + to_string(rate) + "%)")
-                        }
-                        hi := hi + 1
-                    }
-                } else {
-                    print("No history found.")
-                }
-                return
-            } except err {print("Error reading history."); return}
+        history_result := load_history(output_dir)
+        if history_result["ok"] == false { print(to_json(history_result)); exit(2) }
+        history := history_result["data"]["entries"]
+        if len(history) == 0 {
+            print("No history entries found. Run a suite first.")
+            return
         }
-        print("No history file found. Run a suite first.")
+        print_lines(["Run History (" + to_string(len(history)) + " entries):", ""])
+        for entry in history {
+            if type(entry) == "dict" {
+                name := normalize_string(get(entry, "suite_name", ""), "?")
+                passed := get(entry, "passed", null)
+                total := get(entry, "total", null)
+                if type(passed) == "int" && type(total) == "int" && passed >= 0 && total >= passed {
+                    rate := percent(passed, total)
+                    label := "n/a"
+                    if rate != null { label = to_string(rate) + "%" }
+                    print_kv(name, to_string(passed) + "/" + to_string(total) + " (" + label + ")")
+                } else {
+                    print_kv(name, "counts unavailable")
+                }
+            }
+        }
         return
     }
 
     report_format := require_report_format(flags)
-    if get(flags, "rerun", false) == true {
+    if get(flags, "rerun", false) == true || get(flags, "dry_run", false) == true {
         exit(command_run(parsed, true, config_load_result))
     }
 
@@ -914,12 +918,29 @@ func command_report(parsed) {
         exit(command_run(parsed, true, config_load_result))
     }
 
+    for option in ["update-snapshots", "only-failed", "filter", "exclude", "tags", "skip-tags",
+        "policy-stage", "repeat", "identity", "subject-context", "snapshot-dir", "seed",
+        "parallel-workers", "parallel_workers"] {
+        if has_key(flags, option) == 1 {
+            print(to_json(make_result(false, "--" + option + " requires --rerun when a cached run exists", {})))
+            exit(2)
+        }
+    }
+
     saved := load_saved_run(output_dir)
     if saved["ok"] == false {
         print(to_json(make_result(false, saved["error"] + ". Use --rerun to execute again.", {})))
         exit(1)
     }
     results := saved["data"]
+
+    if len(parsed["positionals"]) > 1 || has_key(flags, "config") == 1 {
+        saved_digest := get(results["data"], "definition_sha256", "")
+        if config_load_result["ok"] == false || saved_digest != get(config_load_result["data"], "sha256", "") {
+            print(to_json(make_result(false, "Config cannot be matched to the cached run. Use --rerun for a new evaluation or omit the config to view historical results.", {})))
+            exit(2)
+        }
+    }
 
     history_path := output_dir + "/history.json"
     evaluation_result_path := output_dir + "/evaluation-result.json"
@@ -1202,11 +1223,7 @@ func command_snapshots(parsed) {
 
 func command_export(parsed) {
     flags := parsed["flags"]
-    positionals := parsed["positionals"]
-
-    config_path := default_config_path()
-    if len(positionals) > 1 {config_path = positionals[1]}
-    config_path = normalize_string(dict_get_or(flags, "config", ""), config_path)
+    config_path := selected_config_path(parsed)
 
     result := load_config(config_path)
     if result["ok"] == false {print("Error: " + dict_get_or(result, "error", "Unknown")); exit(1)}
@@ -1215,25 +1232,23 @@ func command_export(parsed) {
     cfg := dict_get_or(data, "config", {})
     tests := dict_get_or(cfg, "tests", [])
 
-    sh := "#!/bin/sh\n# Generated by Eval — export of " + normalize_string(dict_get_or(cfg, "name", ""), "suite") + "\n\n"
-    ti := 0
-    while ti < len(tests) {
-        td := tests[ti]
-        if type(td) == "dict" {
-            name := normalize_string(dict_get_or(td, "name", ""), "test_" + to_string(ti))
-            check := normalize_string(dict_get_or(td, "check", ""), "")
-            params := dict_get_or(td, "params", {})
-            cmd := normalize_string(dict_get_or(params, "command", ""), "")
-            sh = sh + "# Test: " + name + " (" + check + ")\n"
-            if cmd != "" {sh = sh + cmd + "\n"}
-            sh = sh + "\n"
+    suite_name := single_line(normalize_string(get(cfg, "name", ""), "suite"))
+    sh := "#!/bin/sh\n# Generated by Eval — export of " + suite_name + "\n\n"
+    command_count := 0
+    for definition in tests {
+        check := get(definition, "check", "")
+        params := get(definition, "params", {})
+        cmd := normalize_string(get(params, "command", ""), "")
+        if get(definition, "skip", false) != true && cmd != "" && check_uses_command_execution(check, params) {
+            name := single_line(normalize_string(get(definition, "name", ""), "unnamed"))
+            sh = sh + "# Test: " + name + " (" + check + ")\n" + cmd + "\n\n"
+            command_count = command_count + 1
         }
-        ti := ti + 1
     }
 
-    out_path := normalize_string(dict_get_or(flags, "output", ""), "exported_suite.sh")
-    try {write_file(out_path, sh)} except err {print("Error writing export"); exit(1)}
-    print("Exported " + to_string(len(tests)) + " tests to " + out_path)
+    out_path := normalize_string(get(flags, "output", ""), "exported_suite.sh")
+    if !write_file_replace(out_path, sh) { print("Error writing export"); exit(1) }
+    print("Exported " + to_string(command_count) + " commands to " + out_path)
 }
 
 func command_version() {
@@ -1274,7 +1289,7 @@ func command_completion(parsed) {
     flags := parsed["flags"]
     shell := normalize_string(dict_get_or(flags, "shell", ""), "bash")
 
-    cmds := "init run report compare baseline verify-receipt list-checks snapshots version watch lint policy-explain diff export verify-manifest"
+    cmds := "init run report compare baseline verify-receipt list-checks snapshots version watch lint policy-explain diff export verify-manifest completion"
 
     if shell == "bash" {
         print_lines([
@@ -1293,17 +1308,29 @@ func command_completion(parsed) {
         "  _arguments '1: :(" + cmds + ")'",
         "}"
         ])
-    } else {
+    } else if shell == "fish" {
         print_lines([
         "# Fish completion for eval",
         "complete -c eval -f",
         "complete -c eval -a '" + cmds + "'"
         ])
+    } else {
+        print(to_json(make_result(false, "--shell must be bash, zsh, or fish", {})))
+        exit(2)
+    }
+}
+
+func diff_file_digest(path) {
+    try {
+        resolved := path_absolute(path)
+        return sha256_file_beneath(dirname(resolved), basename(resolved), 134217728)
+    } except err {
+        print("Cannot read file up to 128 MiB: " + path)
+        exit(1)
     }
 }
 
 func command_diff(parsed) {
-    from src.snapshot import compare_snapshot
     positionals := parsed["positionals"]
 
     if len(positionals) < 3 {
@@ -1314,28 +1341,21 @@ func command_diff(parsed) {
     path_a := positionals[1]
     path_b := positionals[2]
 
-    content_a := ""
-    content_b := ""
-    try {content_a = read_file(path_a)} except err {print("Error reading: " + path_a); exit(1)}
-    try {content_b = read_file(path_b)} except err {print("Error reading: " + path_b); exit(1)}
-
-    if content_a == content_b {
+    left := diff_file_digest(path_a)
+    right := diff_file_digest(path_b)
+    if left["sha256"] == right["sha256"] && left["bytes"] == right["bytes"] {
         print("Files are identical.")
     } else {
         print("Files differ:")
-        print_kv(path_a, to_string(len(content_a)) + " bytes")
-        print_kv(path_b, to_string(len(content_b)) + " bytes")
+        print_kv(path_a, to_string(left["bytes"]) + " bytes")
+        print_kv(path_b, to_string(right["bytes"]) + " bytes")
         exit(1)
     }
 }
 
 func command_lint(parsed) {
     flags := parsed["flags"]
-    positionals := parsed["positionals"]
-
-    config_path := default_config_path()
-    if len(positionals) > 1 {config_path = positionals[1]}
-    config_path = normalize_string(dict_get_or(flags, "config", ""), config_path)
+    config_path := selected_config_path(parsed)
     json_output := bool_flag(dict_get_or(flags, "json_output", false), false)
     if bool_flag(dict_get_or(flags, "json", false), false) {
         json_output = true
@@ -1383,11 +1403,7 @@ func command_lint(parsed) {
 
 func command_policy_explain(parsed) {
     flags := parsed["flags"]
-    positionals := parsed["positionals"]
-
-    config_path := default_config_path()
-    if len(positionals) > 1 {config_path = positionals[1]}
-    config_path = normalize_string(dict_get_or(flags, "config", ""), config_path)
+    config_path := selected_config_path(parsed)
 
     requested_stage := normalize_string(dict_get_or(flags, "policy-stage", ""), "")
     if requested_stage == "" {
@@ -1457,7 +1473,7 @@ func command_policy_explain(parsed) {
 
 func command_watch(parsed) {
     flags := parsed["flags"]
-    config_path := normalize_string(dict_get_or(flags, "config", ""), "eval.json")
+    config_path := selected_config_path(parsed)
     poll_ms := normalize_int(dict_get_or(flags, "poll-ms", 2000), 2000)
     if poll_ms < 0 {poll_ms = 0}
     max_loops := normalize_int(dict_get_or(flags, "max-loops", 500), 500)
@@ -1481,12 +1497,20 @@ func command_watch(parsed) {
 
     last_code := 0
     loop_count := 0
+    previously_readable := true
     while loop_count < max_loops {
         loop_count = loop_count + 1
-        current := ""
-        try {current = read_selected_text(config_path, 1048576)} except err {}
+        if poll_ms > 0 { sleep(poll_ms) }
+        current := null
+        try { current = read_selected_text(config_path, 1048576) } except err {}
+        if current == null {
+            if previously_readable { print("Cannot read watched config: " + config_path) }
+            previously_readable = false
+            last_code = 2
+            continue
+        }
 
-        if current != last_content&&current != "" {
+        if current != last_content || !previously_readable {
             print("Change detected — re-running suite...")
             loaded := load_config_text(current, config_path)
             if loaded["ok"] == true {
@@ -1498,8 +1522,7 @@ func command_watch(parsed) {
             print("---")
             last_content = current
         }
-
-        if poll_ms > 0 { sleep(poll_ms) }
+        previously_readable = true
     }
     return last_code
 }
@@ -1509,6 +1532,10 @@ func command_watch(parsed) {
 # ---------------------------------------------------------------------------
 
 parsed := parse_cli_flags(args())
+if parsed["error"] != "" {
+    print(to_json(make_result(false, parsed["error"], {})))
+    exit(2)
+}
 
 if dict_get_or(parsed["flags"], "help", false) == true {
     print_help()
@@ -1523,6 +1550,14 @@ if len(parsed["positionals"]) > 0 {
 if subcommand == "" {
     print_help()
     exit(0)
+}
+
+positional_limits := {"init": 0, "run": 1, "report": 1, "compare": 2, "baseline": 2,
+    "verify-receipt": 1, "list-checks": 0, "snapshots": 0, "version": 0, "watch": 1,
+    "lint": 1, "policy-explain": 1, "diff": 2, "export": 1, "verify-manifest": 0, "completion": 0}
+if has_key(positional_limits, subcommand) == 1 && len(parsed["positionals"]) - 1 > positional_limits[subcommand] {
+    print(to_json(make_result(false, "Too many positional arguments for " + subcommand, {})))
+    exit(2)
 }
 
 if subcommand == "init" {

@@ -1193,6 +1193,72 @@ def mixed_scheduler_order(d):
         assert {row["name"]: row["outcome"] for row in data["test_results"]} == {
             "low": "passed", "medium": "passed", "high": "skipped"}
 
+def cli_rejects_ambiguous_flags(d):
+    d.path.write_text(json.dumps({"name": "options", "setup": "touch marker",
+                                  "tests": [file_case("control")]}))
+    for bad in [("--identitty", "unknown.json"), ("--filter",), ("--filter=",),
+                ("--policy-stage", "relase"), ("--parallel-workers", "many"),
+                ("unexpected.json",)]:
+        run = d.cli("run", str(d.path), "--output-dir", "out", "--json", *bad)
+        assert run.returncode == 2 and json.loads(run.stdout)["ok"] is False, bad
+        assert not (d.cwd / "marker").exists() and not d.output.exists(), bad
+    run = d.cli("run", "--config=" + str(d.path), "--output-dir=out", "--filter=control", "--json")
+    assert run.returncode == 0 and (d.cwd / "marker").exists()
+
+
+def invalid_policy_environment(d):
+    d.path.write_text(json.dumps({"name": "environment policy", "setup": "touch marker",
+                                 "tests": [file_case("control")]}))
+    cmd = [d.runtime, "run", str(d.source / "main.kujo"), "run", str(d.path), "--json"]
+    environment = {**os.environ, "KUJO_EVAL_POLICY_STAGE": "relase"}
+    result = subprocess.run(cmd, cwd=d.cwd, capture_output=True, text=True, timeout=15, env=environment)
+    assert result.returncode == 2 and "policy stage" in json.loads(result.stdout)["error"]
+    assert not (d.cwd / "marker").exists()
+    result = subprocess.run(cmd + ["--policy-stage", "local"], cwd=d.cwd,
+                            capture_output=True, text=True, timeout=15, env=environment)
+    assert result.returncode == 0 and (d.cwd / "marker").exists()
+
+
+def explicit_import_errors(d):
+    target = d.cwd / "eval.json"
+    for payload in (None, '{}', '[]', '[{}]', '['):
+        if payload is not None:
+            d.path.write_text(payload)
+        rejected = d.cli("init", "--from", str(d.path))
+        assert rejected.returncode == 1 and json.loads(rejected.stdout)["ok"] is False
+        assert not target.exists()
+    d.path.write_text(json.dumps([file_case("imported")]))
+    assert d.cli("init", "--from-scout", str(d.path)).returncode == 0
+    original = target.read_bytes()
+    d.path.write_text('[]')
+    assert d.cli("init", "--from", str(d.path)).returncode == 1
+    assert target.read_bytes() == original
+
+
+def watch_empty_and_missing(d):
+    for positional, remove in ((False, False), (True, True)):
+        d.path.write_text(json.dumps({"name": "initial", "tests": [file_case("control")]}))
+        selector = [str(d.path)] if positional else ["--config", str(d.path)]
+        cmd = [d.runtime, "run", str(d.source / "main.kujo"), "watch", *selector,
+               "--output-dir", "out", "--poll-ms", "50", "--max-loops", "14"]
+        with subprocess.Popen(cmd, cwd=d.cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+            try:
+                assert process.stdout.readline().startswith(f"Watching {d.path} ")
+                if remove:
+                    d.path.unlink()
+                else:
+                    pending = d.cwd / "replacement.json"
+                    pending.write_text("")
+                    pending.replace(d.path)
+                out, err = process.communicate(timeout=15)
+                expected = "Cannot read watched config" if remove else '"ok":false'
+                assert process.returncode == 2 and expected in out, (out, err)
+                assert not d.output.exists()
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
+
 def compare_rejects_inconsistent_observations(d):
     run, _ = d.run([file_case("first"), file_case("second", skip=True)], "--output-dir", "out")
     assert run.returncode == 0
@@ -1238,6 +1304,76 @@ def comparable_trial_provenance(d):
     assert comparison["eligibility"] == "partially_comparable" and "trial_completion" in comparison["differences"]
 
 
+def keep_unreadable_history(d):
+    run, _ = d.run([file_case("old")], "--output-dir", "out", "--artifact-checksums")
+    assert run.returncode == 0
+    old_run = (d.output / "last_run.json").read_bytes()
+    history = d.output / "history.json"
+    corrupt = b'{"unexpected":true}'
+    history.write_bytes(corrupt)
+    result, _ = d.run([file_case("new")], "--output-dir", "out", setup="touch marker")
+    assert result.returncode == 2 and "history.json" in json.loads(result.stdout)["error"]
+    assert history.read_bytes() == corrupt and (d.output / "last_run.json").read_bytes() == old_run
+    assert not (d.cwd / "marker").exists()
+    report = d.cli("report", "--history", "--output-dir", "out")
+    assert report.returncode == 2 and "history.json" in report.stdout
+    history.write_text("[]")
+    result, _ = d.run([file_case("new")], "--output-dir", "out", setup="touch marker")
+    assert result.returncode == 0 and (d.cwd / "marker").exists()
+    assert len(json.loads(history.read_text())) == 1
+
+
+def cached_report_selection(d):
+    run, _ = d.run([file_case("old")], "--output-dir", "out")
+    assert run.returncode == 0
+    old = (d.output / "last_run.json").read_bytes()
+    args = ("report", str(d.path), "--output-dir", "out", "--json")
+    assert d.cli(*args).returncode == 0
+    for flag in (("--policy-stage", "release"), ("--filter", "absent"), ("--only-failed",)):
+        rejected = d.cli(*args, *flag)
+        assert rejected.returncode == 2 and "--rerun" in json.loads(rejected.stdout)["error"], flag
+    d.path.write_text(json.dumps({"name": "different", "setup": "touch marker",
+                                 "tests": [file_case("new")]}))
+    rejected = d.cli(*args)
+    assert rejected.returncode == 2 and "--rerun" in json.loads(rejected.stdout)["error"]
+    plan = d.cli(*args, "--dry-run")
+    assert plan.returncode == 0 and json.loads(plan.stdout)["data"]["test_names"] == ["new"]
+    assert not (d.cwd / "marker").exists() and (d.output / "last_run.json").read_bytes() == old
+    archived = d.cli("report", "--output-dir", "out", "--json")
+    assert archived.returncode == 0 and json.loads(archived.stdout)["data"]["from_cache"]
+    assert d.cli(*args, "--rerun").returncode == 0 and (d.cwd / "marker").exists()
+
+
+def byte_diff_and_completion(d):
+    left, right = d.cwd / "left", d.cwd / "right"
+    left.write_bytes(b"\xff\x00")
+    right.write_bytes(left.read_bytes())
+    assert d.cli("diff", "left", "right").returncode == 0
+    right.write_text("é🌍")
+    result = d.cli("diff", "left", "right")
+    assert result.returncode == 1 and "2 bytes" in result.stdout and "6 bytes" in result.stdout
+    assert d.cli("diff", "left", "absent").returncode == 1
+    bad = d.cli("completion", "--shell", "oops")
+    assert bad.returncode == 2 and "shell" in json.loads(bad.stdout)["error"]
+    for name in ("bash", "zsh", "fish"):
+        completion = d.cli("completion", "--shell", name)
+        assert completion.returncode == 0 and "verify-manifest completion" in completion.stdout
+
+
+def export_command_selection(d):
+    observed = file_case("file")
+    observed["params"]["command"] = "not-an-executed-file-command"
+    checks = [command_case("command\ncase description", "test -e present"),
+              command_case("excluded", "touch excluded", skip=True), observed]
+    d.path.write_text(json.dumps({"name": "suite\r\nsecond line", "tests": checks}))
+    result = d.cli("export", str(d.path))
+    assert result.returncode == 0
+    lines = (d.cwd / "exported_suite.sh").read_text().splitlines()
+    assert [line for line in lines if line and not line.startswith("#")] == ["test -e present"]
+    assert "# Generated by Eval — export of suite second line" in lines
+    assert "# Test: command case description (command_succeeds)" in lines
+
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -1259,7 +1395,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           command_timing_requires_success, command_truncated_stdout, command_signal_state,
           command_length_limit_bytes, file_byte_thresholds, invalid_file_threshold,
           binary_file_comparison, bounded_file_diagnostics, existence_batch_parity, mixed_scheduler_order,
-          compare_rejects_inconsistent_observations, comparable_trial_provenance]
+          cli_rejects_ambiguous_flags, invalid_policy_environment, explicit_import_errors, watch_empty_and_missing,
+          compare_rejects_inconsistent_observations, comparable_trial_provenance, keep_unreadable_history, cached_report_selection,
+          byte_diff_and_completion, export_command_selection]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reject ambiguous CLI arguments and invalid policy stages before running a suite. Validate explicit imports and surface missing or empty watched configurations.
+- Reject inconsistent saved case evidence in comparisons and baselines. Identify interrupted trials and live, replay, model or experiment differences.
+- Bind cached reports to the selected suite and reject execution flags on cached evidence. Preserve unreadable history, compare binary files by byte content, and export only enabled command cases with single-line labels.
+
 - Verify receipt attempt and trial evidence against the recorded gate. Make directory checks inspect the actual tree or regular-file population, and enforce explicit, typed JSON expectations.
 
 - Speed up HTML, JUnit, TAP, and NDJSON rendering, mixed-suite scheduling, failed-case selection, and backup retention.

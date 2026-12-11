@@ -23,6 +23,10 @@ export func hash_artifact_file(path) {
 	try { return sha256_file_beneath(parent, basename(path), 134217728)["sha256"] } except err { return "" }
 }
 
+export func single_line(text) {
+    return replace(replace(replace(text, "\r\n", " "), "\r", " "), "\n", " ")
+}
+
 export func normalize_string(value, fallback) {
 	if type(value) == "string" {
 		trimmed := trim(value)

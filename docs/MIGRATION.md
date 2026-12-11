@@ -17,4 +17,14 @@ Existing suite configuration remains the entry point. `acceptance` defaults to `
 | Directory equality checks the immediate filenames and readable text | Compare bounded trees of regular files and directories, including binary contents. Replace symbolic links with regular fixture entries when the contents are part of the assertion. |
 | Receipt digest agreement is enough to verify a repeated run | Retain each trial, its attempts, and the flattened observations. Verification checks whether they agree with the summary and gate. |
 
+CLI options with values accept either `--option value` or `--option=value`. Correct unknown flags, missing values and extra positional arguments before rerunning the command. If `KUJO_EVAL_POLICY_STAGE` is set, use `local`, `ci` or `release`. An explicit `--policy-stage` overrides the variable.
+
+Explicit `init --from` and `--from-scout` imports require a valid JSON array of cases in a file up to 1 MiB. On import failure, correct the input and retry. `watch` accepts a positional config path or `--config`. Empty and unreadable updates produce a diagnostic and an incomplete status until a subsequent evaluation succeeds.
+
+A cached `report` must match any explicitly selected configuration. Use `--rerun` to change the configuration or execution flags. Use `--dry-run` to plan a new evaluation, or omit the configuration to render historical evidence from its output directory.
+
+A reused output directory with unreadable or malformed `history.json` returns exit 2 before running cases. Preserve that file for investigation and choose a new output directory. The history limit is 8 MiB. Set `history_retention_runs` to bound the retained history.
+
+`diff` compares binary or text files up to 128 MiB and reports byte sizes. `export` emits commands from enabled command cases. Run the Eval suite for lifecycle hooks, policy enforcement, assertions and receipt generation.
+
 Archived suites should be validated offline and left in place. The compatibility harness reads original hashes and invokes configuration admission only. Historical outcomes remain historical. Legacy reports can be rendered and compared descriptively, but they do not gain absent identity or coverage by being read through the current CLI. Choose a fresh output directory and emit a new receipt for a new strict gate.

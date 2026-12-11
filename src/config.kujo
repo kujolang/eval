@@ -401,7 +401,7 @@ func append_lint_diagnostic(diagnostics, code, location, message, suggested_fix)
 	})
 }
 
-func canonical_policy_stage(stage_raw) {
+export func canonical_policy_stage(stage_raw) {
 	stage := normalize_string(stage_raw, "")
 	if stage == "local" || stage == "ci" || stage == "release" {
 		return stage

@@ -3,15 +3,11 @@
 # Generates a markdown report summarizing eval suite results,
 # including pass/fail counts, per-test details, and timing info.
 
-from src.common import dict_get_or, normalize_string, contains_text, make_result
+from src.common import single_line, dict_get_or, normalize_string, contains_text, make_result
 from src.outcome import case_outcome, percent, status_for, exit_for
 
 # Bump when changes to a renderer can invalidate previously cached bytes.
 REPORT_RENDERER_VERSION := 2
-
-func single_line(text) {
-	return replace(replace(replace(text, "\r\n", " "), "\r", " "), "\n", " ")
-}
 
 func markdown_cell(text) {
 	if !regex_match(text, "[\\r\\n\\\\|]") { return text }

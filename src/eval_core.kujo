@@ -8,7 +8,7 @@
 #   run_single_test(test, config) - Run a single test
 #   compare_runs(results_a, results_b) - Compare two run results
 
-from src.config import load_config, KNOWN_CHECKS
+from src.config import load_config, KNOWN_CHECKS, canonical_policy_stage
 from src.checks import run_check, run_shell_with_command_policy, evidence_file_allowed, snapshot_update_requested, run_file_existence_batch
 from src.common import make_result, normalize_int, dict_get_or, normalize_string, contains_text
 from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, attach_case_identities, finalize_trial, case_outcome_states
@@ -294,7 +294,7 @@ func is_stage_policy_enforced(stage_name) {
 	return false
 }
 
-func check_uses_command_execution(check_type, params) {
+export func check_uses_command_execution(check_type, params) {
 	if check_type == "command_succeeds" || check_type == "command_fails" || check_type == "exit_code_equals" || check_type == "output_contains" || check_type == "output_does_not_contain" || check_type == "output_matches_glob" || check_type == "stdout_json_matches_shape" || check_type == "command_stdout_json_path_equals" || check_type == "command_timing_less_than" {
 		return true
 	}
@@ -818,6 +818,9 @@ export func run_loaded_suite(result, options) {
 	policy_stage := normalize_string(dict_get_or(opts, "policy_stage", ""), "")
 	if policy_stage == "" {
 		policy_stage = normalize_string(env("KUJO_EVAL_POLICY_STAGE"), "")
+	}
+	if policy_stage != "" && canonical_policy_stage(policy_stage) == "" {
+		return make_result(false, "Invalid policy stage: " + policy_stage + ". Expected local, ci, or release.", {})
 	}
 
 	start_time := time()

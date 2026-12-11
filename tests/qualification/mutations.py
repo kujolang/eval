@@ -29,6 +29,13 @@ MUTATIONS = [
     ("skip-cohort-validation", "src/receipt.kujo",
      'if !cohort_matches_run(data, rows, lifecycle, policy, coverage_check["gate"]) {',
      'if false {', "receipt_cohort_consistency"),
+    ("ignore-comparison-counts", "src/eval_core.kujo",
+     'if type(observed) != "int" || observed != counts[field] {',
+     'if false {', "compare_rejects_inconsistent_observations"),
+    ("hide-unreadable-history", "main.kujo",
+     'if prior_history["ok"] == false { print(to_json(prior_history)); exit(2) }',
+     'if prior_history["ok"] == false { prior_history = make_result(true, "", {"entries": []}) }',
+     "keep_unreadable_history"),
 ]
 
 def main():

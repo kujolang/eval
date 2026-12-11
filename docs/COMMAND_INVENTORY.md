@@ -18,8 +18,8 @@ Generated from `kujo run main.kujo` help output. Do not edit manually; regenerat
 | `watch` | Watch config file and re-run on changes |
 | `lint` | Validate eval.json without running tests |
 | `policy-explain` | Print effective command/path/env policy for a stage |
-| `diff` | Compare two files line-by-line |
-| `export` | Export eval suite to shell script |
+| `diff` | Compare two files by content and report byte sizes |
+| `export` | Export command cases to a shell script |
 | `verify-manifest` | Verify artifact-manifest checksum entries |
 | `completion` | Generate shell completion script (--shell bash|zsh|fish) |
 
