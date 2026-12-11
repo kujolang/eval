@@ -170,6 +170,9 @@ func cohort_matches_run(data, rows, lifecycle, policy, computed_gate) {
     planned := get(summary, "planned", 0)
     if type(planned) != "int" || planned < len(trials) || planned > 10 { return false }
     counts := {"pass": 0, "fail": 0, "inconclusive": 0}
+    duration := 0
+    all_evidence_verified := true
+    cancelled := false
     row_index := 0
     operation_index := 0
     ordinal := 0
@@ -181,11 +184,20 @@ func cohort_matches_run(data, rows, lifecycle, policy, computed_gate) {
         if type(trial_rows) != "array" || type(operations) != "array" { return false }
         verdict := dict_get_or(get(trial, "gate", {}), "verdict", "")
         if has_key(counts, verdict) == 0 { return false }
+        observed_duration := get(trial, "duration_ms", 0)
+        if type(observed_duration) != "int" || observed_duration < 0 { return false }
+        duration = duration + observed_duration
+        cancelled = cancelled || get(trial, "cancelled", false) == true
+        all_evidence_verified = all_evidence_verified && get(trial, "evidence_verified", false) == true
         if get(trial, "definition_sha256", "") == data["definition_sha256"] && get(trial, "policy", {}) == policy {
+            for field in ["identity", "selection", "comparison_context"] {
+                if get(trial, field, {}) != get(data, field, {}) { return false }
+            }
             observed := case_counts(trial_rows, operations, policy)
             if observed["gate"]["verdict"] != verdict { return false }
-        } else if verdict != "inconclusive" {
-            return false
+        } else {
+            if verdict != "inconclusive" { return false }
+            all_evidence_verified = false
         }
         counts[verdict] = counts[verdict] + 1
         for row in trial_rows {
@@ -202,6 +214,8 @@ func cohort_matches_run(data, rows, lifecycle, policy, computed_gate) {
         "inconclusive": counts["inconclusive"], "not_executed": planned - len(trials),
         "mixed_pass_fail": (counts["pass"] > 0 && counts["fail"] > 0)}
     return row_index == len(rows) && operation_index == len(lifecycle) &&
+        duration == get(data, "duration_ms", null) && cancelled == get(data, "cancelled", false) &&
+        (all_evidence_verified && len(trials) == planned) == get(data, "evidence_verified", false) &&
         summary == observed_summary && cohort_gate(computed_gate, policy, observed_summary)["verdict"] == data["gate"]["verdict"]
 }
 

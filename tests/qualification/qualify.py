@@ -201,7 +201,7 @@ def freshness(d):
 
 def signed_digest(d):
     options = identity(d)
-    run, data = d.run([file_case("proof")], "--output-dir", "out", *options,
+    run, data = d.run([file_case("proof")], "--output-dir", "out", "--repeat", "2", *options,
                       acceptance={"mode": "strict"}, artifact_checksums=True)
     assert run.returncode == 0 and data["evidence_verified"] is True
     path = "out/eval-receipt.json"
@@ -795,6 +795,14 @@ def receipt_cohort_consistency(d):
     assert check.returncode == 2, check.stdout
     saved = json.loads(original)
     saved["data"]["trial_summary"]["failed"] = 0
+    check = rewrite_bound_result(d, saved, receipt)
+    assert check.returncode == 2, check.stdout
+    saved = json.loads(original)
+    saved["data"]["trials"][0]["identity"] = {"subject": {"id": "different-subject"}}
+    check = rewrite_bound_result(d, saved, receipt)
+    assert check.returncode == 2, check.stdout
+    saved = json.loads(original)
+    saved["data"]["trials"][0]["duration_ms"] += 10
     check = rewrite_bound_result(d, saved, receipt)
     assert check.returncode == 2, check.stdout
     saved = json.loads(original)
