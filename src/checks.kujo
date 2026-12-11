@@ -10,7 +10,7 @@
 #
 # The public check inventory is in KNOWN_CHECKS() in src/config.kujo.
 
-from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result
+from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result, json_expectation_error
 
 # ---------------------------------------------------------------------------
 # Shell command execution helper
@@ -1359,129 +1359,98 @@ export func check_snapshot_matches(params) {
 	}, compare_data["outcome"])
 }
 
+MAX_TREE_ENTRIES := 10000
+MAX_TREE_BYTES := 268435456
+
+func collect_directory_evidence(root) {
+	if !path_is_dir(root) || path_has_symlink_segment(root) {
+		return make_result(false, "Expected a readable directory without symbolic links: " + root, {})
+	}
+	directories := [""]
+	entries := {}
+	total := 0
+	remaining := MAX_TREE_BYTES
+	index := 0
+	while index < len(directories) {
+		parent := directories[index]
+		directory := root
+		if parent != "" { directory = path_join(root, parent) }
+		page := list_dir_page(directory, "", MAX_TREE_ENTRIES, "")
+		total = total + len(page["entries"])
+		if page["truncated"] || total > MAX_TREE_ENTRIES {
+			return make_result(false, "Directory tree exceeds 10000 entries: " + root, {})
+		}
+		for name in page["entries"] {
+			relative := name
+			if parent != "" { relative = parent + "/" + name }
+			path := path_join(root, relative)
+			if path_is_symlink(path) {
+				return make_result(false, "Symbolic link is outside directory evidence: " + path, {})
+			}
+			if path_is_dir(path) {
+				entries[relative] := {"kind": "directory"}
+				directories = push(directories, relative)
+			} else {
+				if !path_is_file(path) {
+					return make_result(false, "Expected a regular file: " + path, {})
+				}
+				observed := {}
+				try { observed = sha256_file_beneath(root, relative, to_int(max(remaining, 1))) } except err {
+					return make_result(false, "Could not read file within directory byte budget: " + path, {})
+				}
+				remaining = remaining - observed["bytes"]
+				if remaining < 0 { return make_result(false, "Directory tree exceeds 256 MiB: " + root, {}) }
+				entries[relative] := {"kind": "file", "sha256": observed["sha256"], "bytes": observed["bytes"]}
+			}
+		}
+		index = index + 1
+	}
+	return make_result(true, "", entries)
+}
+
 export func check_directory_diff(params) {
 	dir_a := normalize_string(dict_get_or(params, "dir_a", ""), "")
 	dir_b := normalize_string(dict_get_or(params, "dir_b", ""), "")
 	allowed_paths := resolve_allowed_paths(params)
+	roots := {"dir_a": dir_a, "dir_b": dir_b}
 
 	if dir_a == "" || dir_b == "" {
-		return make_check_error("directory_diff", "Both dir_a and dir_b must be specified", {"dir_a": dir_a, "dir_b": dir_b})
+		return classified_check_error("directory_diff", "Both dir_a and dir_b must be specified", roots, "invalid_input")
 	}
 
-	safety_a := is_path_safe(dir_a, allowed_paths)
-	safety_b := is_path_safe(dir_b, allowed_paths)
-	if safety_a["safe"] == false {
-		return make_check_error("directory_diff", "Directory A rejected: " + safety_a["reason"], {"dir_a": dir_a, "dir_b": dir_b})
-	}
-	if safety_b["safe"] == false {
-		return make_check_error("directory_diff", "Directory B rejected: " + safety_b["reason"], {"dir_a": dir_a, "dir_b": dir_b})
+	for directory in [dir_a, dir_b] {
+		safety := is_path_safe(directory, allowed_paths)
+		if !safety["safe"] {
+			return classified_check_error("directory_diff", "Directory rejected: " + safety["reason"], roots, "invalid_input")
+		}
 	}
 
-	if path_exists(dir_a) == false {
-		return make_check_error("directory_diff", "Directory A not found: " + dir_a, {"dir_a": dir_a, "dir_b": dir_b})
+	trees := []
+	for directory in [dir_a, dir_b] {
+		tree := {}
+		try { tree = collect_directory_evidence(directory) } except err {
+			return classified_check_error("directory_diff", "Could not fully observe directory tree: " + directory, roots, "evaluator_error")
+		}
+		if !tree["ok"] { return classified_check_error("directory_diff", tree["error"], roots, "evaluator_error") }
+		trees = push(trees, tree["data"])
 	}
-
-	if path_exists(dir_b) == false {
-		return make_check_error("directory_diff", "Directory B not found: " + dir_b, {"dir_a": dir_a, "dir_b": dir_b})
-	}
-
-	a_files := []
-	try {
-		a_files = list_dir(dir_a)
-	} except err {
-		return make_check_error("directory_diff", "Failed to list directory A: " + dir_a, {"dir_a": dir_a, "dir_b": dir_b})
-	}
-
-	b_files := []
-	try {
-		b_files = list_dir(dir_b)
-	} except err {
-		return make_check_error("directory_diff", "Failed to list directory B: " + dir_b, {"dir_a": dir_a, "dir_b": dir_b})
-	}
-
+	left := trees[0]
+	right := trees[1]
 	only_in_a := []
 	only_in_b := []
 	different := []
-
-	b_map := {}
-	bi := 0
-	while bi < len(b_files) {
-		b_map[b_files[bi]] := 1
-		bi := bi + 1
+	for relative in sort(keys(left)) {
+		if has_key(right, relative) == 0 { only_in_a = push(only_in_a, relative) }
+		else if left[relative] != right[relative] { different = push(different, relative) }
 	}
-
-	ai := 0
-	while ai < len(a_files) {
-		afile := a_files[ai]
-		if has_key(b_map, afile) == 0 {
-			only_in_a := push(only_in_a, afile)
-		} else {
-			a_content := ""
-			b_content := ""
-			try {
-				a_content = read_file(dir_a + "/" + afile)
-				b_content = read_file(dir_b + "/" + afile)
-			} except err {}
-
-			if a_content != b_content {
-				different := push(different, afile)
-			}
-		}
-		ai := ai + 1
+	for relative in sort(keys(right)) {
+		if has_key(left, relative) == 0 { only_in_b = push(only_in_b, relative) }
 	}
-
-	a_map := {}
-	aj := 0
-	while aj < len(a_files) {
-		a_map[a_files[aj]] := 1
-		aj := aj + 1
+	details := {...roots, "only_in_a": only_in_a, "only_in_b": only_in_b, "different": different}
+	if len(only_in_a) == 0 && len(only_in_b) == 0 && len(different) == 0 {
+		return make_check_success("directory_diff", "Directories are identical", details)
 	}
-
-	bj := 0
-	while bj < len(b_files) {
-		if has_key(a_map, b_files[bj]) == 0 {
-			only_in_b := push(only_in_b, b_files[bj])
-		}
-		bj := bj + 1
-	}
-
-	has_diff := len(only_in_a) > 0 || len(only_in_b) > 0 || len(different) > 0
-	message := ""
-	if has_diff == false {
-		message = "Directories are identical"
-	} else {
-		msg_parts := []
-		if len(only_in_a) > 0 {
-			msg_parts := push(msg_parts, to_string(len(only_in_a)) + " files only in A")
-		}
-		if len(only_in_b) > 0 {
-			msg_parts := push(msg_parts, to_string(len(only_in_b)) + " files only in B")
-		}
-		if len(different) > 0 {
-			msg_parts := push(msg_parts, to_string(len(different)) + " files differ")
-		}
-		message = "Directories differ: "
-		pi := 0
-		while pi < len(msg_parts) {
-			if pi > 0 {
-				message = message + ", "
-			}
-			message = message + msg_parts[pi]
-			pi := pi + 1
-		}
-	}
-
-	details := {
-		"dir_a": dir_a,
-		"dir_b": dir_b,
-		"only_in_a": only_in_a,
-		"only_in_b": only_in_b,
-		"different": different
-	}
-	if has_diff == false {
-		return make_check_success("directory_diff", message, details)
-	}
-	return make_check_error("directory_diff", message, details)
+	return make_check_error("directory_diff", "Directories differ", details)
 }
 
 # ---------------------------------------------------------------------------
@@ -1603,37 +1572,16 @@ func stringify_json_value(value) {
 	return to_json(value)
 }
 
-func normalize_expected_json_type(raw_type) {
-	type_name := to_lower(normalize_string(raw_type, ""))
-	if type_name == "string" || type_name == "number" || type_name == "int" || type_name == "float" || type_name == "bool" || type_name == "boolean" || type_name == "array" || type_name == "object" || type_name == "dict" {
-		return type_name
-	}
-	return ""
+func value_matches_expected_json_type(value, expected_type) {
+	actual := type(value)
+	if expected_type == "number" { return actual == "int" || actual == "float" }
+	if expected_type == "boolean" { return actual == "bool" }
+	if expected_type == "object" { return actual == "dict" }
+	return actual == expected_type
 }
 
-func value_matches_expected_json_type(value, expected_type) {
-	type_name := normalize_expected_json_type(expected_type)
-	if type_name == "" {
-		return true
-	}
-
-	if type_name == "string" {
-		return type(value) == "string"
-	}
-	if type_name == "number" || type_name == "int" || type_name == "float" {
-		return type(value) == "int" || type(value) == "float"
-	}
-	if type_name == "bool" || type_name == "boolean" {
-		return type(value) == "bool"
-	}
-	if type_name == "array" {
-		return type(value) == "array"
-	}
-	if type_name == "object" || type_name == "dict" {
-		return type(value) == "dict"
-	}
-
-	return false
+func classified_check_error(check, message, details, state) {
+	return make_result(false, message, {"check": check, "message": message, "details": details, "outcome": state})
 }
 
 func parse_json_path_tokens(json_path) {
@@ -1788,10 +1736,12 @@ func resolve_json_path_value(data, json_path) {
 }
 
 export func check_json_value_equals(params) {
+	definition_error := json_expectation_error(params)
+	if definition_error != "" { return classified_check_error("json_value_equals", definition_error, {}, "invalid_input") }
 	path := normalize_string(dict_get_or(params, "path", ""), "")
 	json_path := normalize_string(dict_get_or(params, "json_path", ""), "")
 	expected := dict_get_or(params, "expected", "")
-	expected_type := normalize_expected_json_type(dict_get_or(params, "expected_type", ""))
+	expected_type := to_lower(trim(get(params, "expected_type", "")))
 
 	source := ""
 	if path != "" {
@@ -1858,7 +1808,7 @@ export func check_json_value_equals(params) {
 	actual_str := stringify_json_value(current)
 	expected_str := stringify_json_value(expected)
 
-	if actual_str == expected_str {
+	if current == expected {
 		return make_check_success("json_value_equals", "Value matches at " + json_path, {
 			"json_path": json_path,
 			"expected": expected_str,
@@ -1875,10 +1825,12 @@ export func check_json_value_equals(params) {
 }
 
 export func check_command_stdout_json_path_equals(params) {
+	definition_error := json_expectation_error(params)
+	if definition_error != "" { return classified_check_error("command_stdout_json_path_equals", definition_error, {}, "invalid_input") }
 	command := normalize_string(dict_get_or(params, "command", ""), "")
 	json_path := normalize_string(dict_get_or(params, "json_path", ""), "")
 	expected := dict_get_or(params, "expected", "")
-	expected_type := normalize_expected_json_type(dict_get_or(params, "expected_type", ""))
+	expected_type := to_lower(trim(get(params, "expected_type", "")))
 	command_policy := command_policy_from_params(params)
 
 	if command == "" { return make_check_error("command_stdout_json_path_equals", "No command specified", {"json_path": json_path}) }
@@ -1962,7 +1914,7 @@ export func check_command_stdout_json_path_equals(params) {
 	}
 	details = maybe_add_redaction_audit(details, command_policy, result)
 
-	if actual_str == expected_str {
+	if current == expected {
 		return make_check_success("command_stdout_json_path_equals", "Value matches at " + json_path, details)
 	}
 	return make_check_error("command_stdout_json_path_equals", "Expected " + expected_str + " but got " + actual_str, details)
@@ -2073,25 +2025,33 @@ export func check_file_line_count(params) {
 export func check_directory_contains(params) {
 	dir := normalize_string(dict_get_or(params, "dir", ""), "")
 	pattern := normalize_string(dict_get_or(params, "pattern", ""), "")
-	min_files := normalize_int(dict_get_or(params, "min_files", 1), 1)
-	if dir == "" { return make_check_error("directory_contains", "No directory specified", {"dir": "", "pattern": pattern}) }
+	min_files := normalize_int(dict_get_or(params, "min_files", 1), -1)
+	if dir == "" || min_files < 0 {
+		return classified_check_error("directory_contains", "Directory and a nonnegative min_files are required",
+			{"dir": dir, "pattern": pattern}, "invalid_input")
+	}
 
 	safety := is_path_safe(dir, resolve_allowed_paths(params))
 	if safety["safe"] == false { return make_check_error("directory_contains", "Directory path rejected", {"dir": dir}) }
 
-	if path_exists(dir) == false { return make_check_error("directory_contains", "Directory not found: " + dir, {"dir": dir}) }
+	if !path_is_dir(dir) || path_has_symlink_segment(dir) {
+		return classified_check_error("directory_contains", "Expected a readable directory without symbolic links",
+			{"dir": dir}, "evaluator_error")
+	}
 
-	files := []
-	try { files = list_dir(dir) } except err {
-		return make_check_error("directory_contains", "Failed to list directory: " + dir, {"dir": dir})
+	page := {}
+	try { page = list_dir_page(dir, "", MAX_TREE_ENTRIES, "") } except err {
+		return classified_check_error("directory_contains", "Failed to list directory: " + dir, {"dir": dir}, "evaluator_error")
+	}
+	if page["truncated"] {
+		return classified_check_error("directory_contains", "Directory exceeds 10000 entries: " + dir, {"dir": dir}, "evaluator_error")
 	}
 
 	matched := 0
-	i := 0
-	while i < len(files) {
-		f := files[i]
-		if pattern == "" || contains_text(f, pattern) { matched = matched + 1 }
-		i := i + 1
+	for name in page["entries"] {
+		if pattern != "" && !contains_text(name, pattern) { continue }
+		path := path_join(dir, name)
+		if path_is_file(path) && !path_is_symlink(path) { matched = matched + 1 }
 	}
 
 	if matched >= min_files {

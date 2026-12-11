@@ -30,7 +30,7 @@ DEFAULT_HISTORY_RETENTION_RUNS := 200
 DEFAULT_AUX_ARTIFACT_RETENTION_FILES := 25
 DEFAULT_PARALLEL_WORKERS := 1
 
-from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text
+from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error
 
 func is_known_policy_profile(profile_name) {
 	if profile_name == "strict-ci" || profile_name == "local-dev" || profile_name == "release-gate" {
@@ -401,14 +401,6 @@ func append_lint_diagnostic(diagnostics, code, location, message, suggested_fix)
 	})
 }
 
-func valid_expected_json_type(raw_type) {
-	type_name := to_lower(normalize_string(raw_type, ""))
-	if type_name == "string" || type_name == "number" || type_name == "int" || type_name == "float" || type_name == "bool" || type_name == "boolean" || type_name == "array" || type_name == "object" || type_name == "dict" {
-		return true
-	}
-	return false
-}
-
 func canonical_policy_stage(stage_raw) {
 	stage := normalize_string(stage_raw, "")
 	if stage == "local" || stage == "ci" || stage == "release" {
@@ -673,9 +665,15 @@ export func lint_config_file(config_path) {
 			}
 
 			if check_type == "json_value_equals" || check_type == "command_stdout_json_path_equals" {
-				expected_type := normalize_string(dict_get_or(params, "expected_type", ""), "")
-				if expected_type != "" && valid_expected_json_type(expected_type) == false {
-					diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_EXPECTED_TYPE_INVALID", "tests[" + to_string(ti) + "].params.expected_type", "Unsupported expected_type: " + expected_type, "Use one of: string, number, int, float, bool, boolean, array, object, dict.")
+				problem := json_expectation_error(params)
+				if problem != "" {
+					location := "tests[" + to_string(ti) + "].params"
+					code := "CFG_TEST_JSON_EXPECTATION"
+					if starts_with(problem, "Unsupported expected_type") {
+						location = location + ".expected_type"
+						code = "CFG_TEST_EXPECTED_TYPE_INVALID"
+					}
+					diagnostics = append_lint_diagnostic(diagnostics, code, location, problem, "Supply expected, use dotted keys and bracket indices, and choose a supported expected_type.")
 				}
 			}
 		}

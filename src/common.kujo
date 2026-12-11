@@ -130,3 +130,24 @@ export func describe_common_module() {
 		"contract_version": "2.0.0"
 	}
 }
+
+
+export func json_expectation_error(params) {
+	if type(params) != "dict" || has_key(params, "expected") == 0 {
+		return "JSON assertion requires an explicit expected value"
+	}
+	raw_type := get(params, "expected_type", "")
+	if type(raw_type) != "string" {
+		return "Unsupported expected_type: expected a type name"
+	}
+	kind := to_lower(trim(raw_type))
+	if kind != "" && !contains(["string", "number", "int", "float", "bool", "boolean", "array", "object", "dict", "null"], kind) {
+		return "Unsupported expected_type: " + kind
+	}
+	path := normalize_string(get(params, "json_path", ""), "")
+	key := "[^.\\[\\]]+"
+	index := "(\\[(0|[1-9][0-9]{0,17})\\])"
+	pattern := "^(" + key + index + "*|" + index + "+)(\\." + key + index + "*)*$"
+	if !regex_match(path, pattern) { return "Invalid json_path: use dotted keys and nonnegative bracket indices" }
+	return ""
+}
