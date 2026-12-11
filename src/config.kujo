@@ -26,11 +26,12 @@ DEFAULT_SNAPSHOT_DIR := "./snapshots"
 MAX_CONFIG_SIZE_BYTES := 1048576
 MAX_TESTS := 1000
 MAX_STRING_LENGTH := 10000
+MAX_TIMEOUT_SECONDS := 9223372036854775
 DEFAULT_HISTORY_RETENTION_RUNS := 200
 DEFAULT_AUX_ARTIFACT_RETENTION_FILES := 25
 DEFAULT_PARALLEL_WORKERS := 1
 
-from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error
+from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error, json_shape_keys_error
 
 func is_known_policy_profile(profile_name) {
 	if profile_name == "strict-ci" || profile_name == "local-dev" || profile_name == "release-gate" {
@@ -220,29 +221,55 @@ func invalid_path_policy_profile_diagnostic(cfg) {
 	}
 }
 
+func policy_field_types() {
+	return {"allowed_commands": "array", "allowed_command_patterns": "array", "blocked_arg_patterns": "array",
+		"redact_output_patterns": "array", "allowed_paths": "array", "allowed_http_hosts": "array",
+		"blocked_http_hosts": "array", "allowed_env_vars": "array", "require_command_policy": "bool",
+		"redaction_audit_mode": "bool", "command_pattern_match_mode": "string",
+		"path_policy_mode": "string", "path_policy_profile": "string"}
+}
+
+func stage_policy_error(overlays) {
+	if type(overlays) != "dict" { return "policy_stage_overlays must be an object" }
+	fields := policy_field_types()
+	for stage in keys(overlays) {
+		location := "policy_stage_overlays." + stage
+		if !contains(["local", "ci", "release"], stage) { return location + " is not a supported stage" }
+		overlay := overlays[stage]
+		if type(overlay) != "dict" { return location + " must be an object" }
+		for key in keys(overlay) {
+			field := location + "." + key
+			value := overlay[key]
+			expected := get(fields, key, "")
+			if expected == "" { return field + " is not a supported policy field" }
+			if type(value) != expected { return field + " must have type " + expected }
+			if expected == "array" {
+				for entry in value {
+					if type(entry) != "string" || trim(entry) == "" { return field + " needs non-empty strings" }
+				}
+			}
+			if key == "command_pattern_match_mode" && !contains(["substring", "token"], trim(value)) {
+				return field + " must be substring or token"
+			}
+			if key == "path_policy_mode" && !contains(["open", "allowlist-required"], trim(value)) {
+				return field + " must be open or allowlist-required"
+			}
+		}
+	}
+	return ""
+}
+
 func normalize_policy_stage_overlay(raw_overlay) {
 	overlay := apply_path_policy_profile(raw_overlay)
-
-	command_pattern_match_mode := normalize_string(dict_get_or(overlay, "command_pattern_match_mode", "substring"), "substring")
-	if command_pattern_match_mode != "token" {
-		command_pattern_match_mode = "substring"
+	sparse := {}
+	for key in keys(policy_field_types()) {
+		if has_key(overlay, key) == 1 {
+			value := overlay[key]
+			if type(value) == "string" { value = trim(value) }
+			sparse[key] := value
+		}
 	}
-
-	return {
-		"path_policy_profile": normalize_string(dict_get_or(overlay, "path_policy_profile", ""), ""),
-		"allowed_commands": normalize_array(dict_get_or(overlay, "allowed_commands", [])),
-		"allowed_command_patterns": normalize_array(dict_get_or(overlay, "allowed_command_patterns", [])),
-		"blocked_arg_patterns": normalize_array(dict_get_or(overlay, "blocked_arg_patterns", [])),
-		"command_pattern_match_mode": command_pattern_match_mode,
-		"require_command_policy": normalize_bool(dict_get_or(overlay, "require_command_policy", false), false),
-		"path_policy_mode": normalize_path_policy_mode(dict_get_or(overlay, "path_policy_mode", "open"), "open"),
-		"redaction_audit_mode": normalize_bool(dict_get_or(overlay, "redaction_audit_mode", false), false),
-		"redact_output_patterns": normalize_array(dict_get_or(overlay, "redact_output_patterns", [])),
-		"allowed_paths": normalize_array(dict_get_or(overlay, "allowed_paths", [])),
-		"allowed_http_hosts": normalize_array(dict_get_or(overlay, "allowed_http_hosts", [])),
-		"blocked_http_hosts": normalize_array(dict_get_or(overlay, "blocked_http_hosts", [])),
-		"allowed_env_vars": normalize_array(dict_get_or(overlay, "allowed_env_vars", []))
-	}
+	return sparse
 }
 
 func append_policy_hint(hints, code, severity, message) {
@@ -412,74 +439,26 @@ export func canonical_policy_stage(stage_raw) {
 export func policy_explain_config(config, policy_stage) {
 	normalized := normalize_dict(config)
 	active_stage := canonical_policy_stage(policy_stage)
-	stage_overlay := {}
+	overlays := normalize_dict(get(normalized, "policy_stage_overlays", {}))
+	stage_overlay := normalize_policy_stage_overlay(get(overlays, active_stage, {}))
+	effective := {...normalized, ...stage_overlay}
 
-	allowed_commands := normalize_array(dict_get_or(normalized, "allowed_commands", []))
-	allowed_command_patterns := normalize_array(dict_get_or(normalized, "allowed_command_patterns", []))
-	blocked_arg_patterns := normalize_array(dict_get_or(normalized, "blocked_arg_patterns", []))
-	command_pattern_match_mode := normalize_string(dict_get_or(normalized, "command_pattern_match_mode", "substring"), "substring")
+	allowed_commands := normalize_array(dict_get_or(effective, "allowed_commands", []))
+	allowed_command_patterns := normalize_array(dict_get_or(effective, "allowed_command_patterns", []))
+	blocked_arg_patterns := normalize_array(dict_get_or(effective, "blocked_arg_patterns", []))
+	command_pattern_match_mode := normalize_string(dict_get_or(effective, "command_pattern_match_mode", "substring"), "substring")
 	if command_pattern_match_mode != "token" {
 		command_pattern_match_mode = "substring"
 	}
-	require_command_policy := normalize_bool(dict_get_or(normalized, "require_command_policy", false), false)
-	path_policy_mode := normalize_path_policy_mode(dict_get_or(normalized, "path_policy_mode", "open"), "open")
-	redaction_audit_mode := normalize_bool(dict_get_or(normalized, "redaction_audit_mode", false), false)
-	redact_output_patterns := normalize_array(dict_get_or(normalized, "redact_output_patterns", []))
-	allowed_paths := normalize_array(dict_get_or(normalized, "allowed_paths", []))
-	allowed_http_hosts := normalize_array(dict_get_or(normalized, "allowed_http_hosts", []))
-	blocked_http_hosts := normalize_array(dict_get_or(normalized, "blocked_http_hosts", []))
-	allowed_env_vars := normalize_array(dict_get_or(normalized, "allowed_env_vars", []))
-	path_policy_profile := normalize_string(dict_get_or(normalized, "path_policy_profile", ""), "")
-
-	if active_stage != "" {
-		overlays := normalize_dict(dict_get_or(normalized, "policy_stage_overlays", {}))
-		overlay_raw := normalize_dict(dict_get_or(overlays, active_stage, {}))
-		if len(keys(overlay_raw)) > 0 {
-			stage_overlay = normalize_policy_stage_overlay(overlay_raw)
-			if has_key(stage_overlay, "path_policy_profile") == 1 {
-				path_policy_profile = normalize_string(dict_get_or(stage_overlay, "path_policy_profile", path_policy_profile), path_policy_profile)
-			}
-			if has_key(stage_overlay, "allowed_commands") == 1 {
-				allowed_commands = normalize_array(dict_get_or(stage_overlay, "allowed_commands", allowed_commands))
-			}
-			if has_key(stage_overlay, "allowed_command_patterns") == 1 {
-				allowed_command_patterns = normalize_array(dict_get_or(stage_overlay, "allowed_command_patterns", allowed_command_patterns))
-			}
-			if has_key(stage_overlay, "blocked_arg_patterns") == 1 {
-				blocked_arg_patterns = normalize_array(dict_get_or(stage_overlay, "blocked_arg_patterns", blocked_arg_patterns))
-			}
-			if has_key(stage_overlay, "command_pattern_match_mode") == 1 {
-				command_pattern_match_mode = normalize_string(dict_get_or(stage_overlay, "command_pattern_match_mode", command_pattern_match_mode), command_pattern_match_mode)
-				if command_pattern_match_mode != "token" {
-					command_pattern_match_mode = "substring"
-				}
-			}
-			if has_key(stage_overlay, "require_command_policy") == 1 {
-				require_command_policy = normalize_bool(dict_get_or(stage_overlay, "require_command_policy", require_command_policy), require_command_policy)
-			}
-			if has_key(stage_overlay, "path_policy_mode") == 1 {
-				path_policy_mode = normalize_path_policy_mode(dict_get_or(stage_overlay, "path_policy_mode", path_policy_mode), path_policy_mode)
-			}
-			if has_key(stage_overlay, "redaction_audit_mode") == 1 {
-				redaction_audit_mode = normalize_bool(dict_get_or(stage_overlay, "redaction_audit_mode", redaction_audit_mode), redaction_audit_mode)
-			}
-			if has_key(stage_overlay, "redact_output_patterns") == 1 {
-				redact_output_patterns = normalize_array(dict_get_or(stage_overlay, "redact_output_patterns", redact_output_patterns))
-			}
-			if has_key(stage_overlay, "allowed_paths") == 1 {
-				allowed_paths = normalize_array(dict_get_or(stage_overlay, "allowed_paths", allowed_paths))
-			}
-			if has_key(stage_overlay, "allowed_http_hosts") == 1 {
-				allowed_http_hosts = normalize_array(dict_get_or(stage_overlay, "allowed_http_hosts", allowed_http_hosts))
-			}
-			if has_key(stage_overlay, "blocked_http_hosts") == 1 {
-				blocked_http_hosts = normalize_array(dict_get_or(stage_overlay, "blocked_http_hosts", blocked_http_hosts))
-			}
-			if has_key(stage_overlay, "allowed_env_vars") == 1 {
-				allowed_env_vars = normalize_array(dict_get_or(stage_overlay, "allowed_env_vars", allowed_env_vars))
-			}
-		}
-	}
+	require_command_policy := normalize_bool(dict_get_or(effective, "require_command_policy", false), false)
+	path_policy_mode := normalize_path_policy_mode(dict_get_or(effective, "path_policy_mode", "open"), "open")
+	redaction_audit_mode := normalize_bool(dict_get_or(effective, "redaction_audit_mode", false), false)
+	redact_output_patterns := normalize_array(dict_get_or(effective, "redact_output_patterns", []))
+	allowed_paths := normalize_array(dict_get_or(effective, "allowed_paths", []))
+	allowed_http_hosts := normalize_array(dict_get_or(effective, "allowed_http_hosts", []))
+	blocked_http_hosts := normalize_array(dict_get_or(effective, "blocked_http_hosts", []))
+	allowed_env_vars := normalize_array(dict_get_or(effective, "allowed_env_vars", []))
+	path_policy_profile := normalize_string(dict_get_or(effective, "path_policy_profile", ""), "")
 
 	stage_enforced := active_stage == "ci" || active_stage == "release"
 	strict_command_policy_enforced := false
@@ -664,6 +643,14 @@ export func lint_config_file(config_path) {
 				diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_COMMAND_REQUIRED", "tests[" + to_string(ti) + "].params.command", "Command-backed check requires params.command", "Add a non-empty command string.")
 			}
 
+			if check_type == "json_matches_shape" || check_type == "stdout_json_matches_shape" {
+				problem := json_shape_keys_error(get(params, "required_keys", []))
+				if problem != "" {
+					diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_REQUIRED_KEYS",
+						"tests[" + to_string(ti) + "].params.required_keys", problem, "Use an array of JSON property names.")
+				}
+			}
+
 			if check_type == "json_value_equals" || check_type == "command_stdout_json_path_equals" {
 				problem := json_expectation_error(params)
 				if problem != "" {
@@ -825,8 +812,8 @@ export func validate_config(cfg) {
 			}
 		}
 		retries := get(tdef, "retry", 0)
-		if type(retries) != "int" { retries = normalize_int(retries, 0) }
-		if retries < 0 || retries > 10 { return make_result(false, "retry must be between 0 and 10", {}) }
+		if type(retries) != "int" { retries = normalize_int(retries, -1) }
+		if retries < 0 || retries > 10 { return make_result(false, "retry must be an integer from 0 to 10 for " + test_name, {}) }
 		groups := get(tdef, "groups", [])
 		if type(groups) != "array" { return make_result(false, "groups must be an array", {}) }
 		for group in groups {
@@ -843,7 +830,10 @@ export func validate_config(cfg) {
 		dependencies := get(tdef, "depends_on", [])
 		if type(dependencies) != "array" { dependencies = [] }
 		timeout := get(tdef, "timeout_seconds", 0)
-		if type(timeout) != "int" { timeout = normalize_int(timeout, 0) }
+		if type(timeout) != "int" { timeout = normalize_int(timeout, -1) }
+		if timeout < 0 || timeout > MAX_TIMEOUT_SECONDS {
+			return make_result(false, "timeout_seconds must be a nonnegative integer within the supported range for " + test_name, {})
+		}
 
 		skip := get(tdef, "skip", false)
 		vt_entry := {
@@ -866,6 +856,21 @@ export func validate_config(cfg) {
 
 		i := i + 1
 	}
+
+	suite_timeout := normalize_int(get(normalized, "timeout_seconds", 0), -1)
+	if suite_timeout < 0 || suite_timeout > MAX_TIMEOUT_SECONDS {
+		return make_result(false, "Suite timeout_seconds must be a nonnegative integer within the supported range", {})
+	}
+	pattern_mode := normalize_string(get(normalized, "command_pattern_match_mode", "substring"), "")
+	if !contains(["substring", "token"], pattern_mode) {
+		return make_result(false, "command_pattern_match_mode must be substring or token", {})
+	}
+	path_policy := normalize_string(get(normalized, "path_policy_mode", "open"), "")
+	if !contains(["open", "allowlist-required"], path_policy) {
+		return make_result(false, "path_policy_mode must be open or allowlist-required", {})
+	}
+	overlay_error := stage_policy_error(get(normalized, "policy_stage_overlays", {}))
+	if overlay_error != "" { return make_result(false, overlay_error, {}) }
 
 	policy_profile := normalize_string(dict_get_or(normalized, "policy_profile", ""), "")
 	if policy_profile != "" && is_known_policy_profile(policy_profile) == false {
@@ -989,7 +994,7 @@ export func validate_config(cfg) {
 		"version": normalize_string(dict_get_or(normalized, "version", ""), "0.0.0"),
 		"output_dir": normalize_string(dict_get_or(normalized, "output_dir", ""), DEFAULT_OUTPUT_DIR),
 		"snapshot_dir": normalize_string(dict_get_or(normalized, "snapshot_dir", ""), DEFAULT_SNAPSHOT_DIR),
-		"timeout_seconds": normalize_int(dict_get_or(normalized, "timeout_seconds", 0), 0),
+		"timeout_seconds": suite_timeout,
 		"setup": normalize_string(dict_get_or(normalized, "setup", ""), ""),
 		"teardown": normalize_string(dict_get_or(normalized, "teardown", ""), ""),
 		"before_each": normalize_string(dict_get_or(normalized, "before_each", ""), ""),

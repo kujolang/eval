@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Preserve inherited suite policy settings in partial stage overlays. Reject malformed overlay keys and invalid command execution budgets.
+- Account for unavailable prerequisites in dry runs. Honor cleanup failures when scheduling dependents and stopping after failure.
+- Validate JSON shape keys, environment expectations and expected exit statuses before evaluation. Compare environment values exactly.
+- Bound parallel prefetch to 32 MiB of admitted file sizes, honor case selection, and preserve observation order across snapshot updates.
+- Reject malformed watch intervals and loop counts before polling.
+
 - Preserve operator backups and prevent the machine summary from overwriting active suite or identity inputs.
 - Check portable verdicts against saved observations, refresh evidence references after cached rendering, and include receipts in artifact checksums.
 - Validate structured subject context and recorded receipts against their identity contracts. Apply numeric tolerance consistently to file and command JSON assertions.

@@ -10,7 +10,7 @@
 #
 # The public check inventory is in KNOWN_CHECKS() in src/config.kujo.
 
-from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result, json_expectation_error
+from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result, json_expectation_error, json_shape_keys_error
 
 # ---------------------------------------------------------------------------
 # Shell command execution helper
@@ -917,7 +917,10 @@ export func check_command_fails(params) {
 export func check_exit_code_equals(params) {
 	command := normalize_string(dict_get_or(params, "command", ""), "")
 	timeout_ms := normalize_int(dict_get_or(params, "timeout_ms", 0), 0)
-	expected_code := normalize_int(dict_get_or(params, "expected", 0), 0)
+	expected_code := normalize_int(dict_get_or(params, "expected", 0), -1)
+	if expected_code < 0 {
+		return classified_check_error("exit_code_equals", "Expected exit status must be a nonnegative integer", {}, "invalid_input")
+	}
 	command_policy := command_policy_from_params(params)
 	if command == "" {
 		return make_check_error("exit_code_equals", "No command specified in params.command", {"command": "", "expected": expected_code})
@@ -1163,7 +1166,21 @@ export func check_output_does_not_contain(params) {
 
 export func check_json_matches_shape(params) {
 	path := normalize_string(dict_get_or(params, "path", ""), "")
-	expected_shape := normalize_string(dict_get_or(params, "shape", ""), "")
+	shape := get(params, "shape", "")
+	if type(shape) != "string" {
+		return classified_check_error("json_matches_shape", "shape must be a string", {}, "invalid_input")
+	}
+	expected_shape := trim(shape)
+	required_keys := get(params, "required_keys", [])
+	problem := json_shape_keys_error(required_keys)
+	if problem != "" {
+		return classified_check_error("json_matches_shape", problem, {}, "invalid_input")
+	}
+	if len(required_keys) == 0 && expected_shape != "" {
+		for part in split(expected_shape, ",") {
+			if trim(part) != "" { required_keys = push(required_keys, trim(part)) }
+		}
+	}
 
 	source := ""
 	if path != "" {
@@ -1197,66 +1214,23 @@ export func check_json_matches_shape(params) {
 		return make_check_error("json_matches_shape", "JSON root must be an object for shape matching", {"path": path, "shape": expected_shape, "actual_type": type(data)})
 	}
 
-	required_keys_raw := dict_get_or(params, "required_keys", [])
-	required_keys := []
-	if type(required_keys_raw) == "array" {
-		required_keys = required_keys_raw
-	}
-	if len(required_keys) == 0 && expected_shape != "" {
-		parts := split(expected_shape, ",")
-		k := 0
-		while k < len(parts) {
-			trimmed := trim(parts[k])
-			if trimmed != "" {
-				required_keys := push(required_keys, trimmed)
-			}
-			k := k + 1
-		}
-	}
-
 	if len(required_keys) == 0 {
 		return make_check_success("json_matches_shape", "No shape requirements specified (trivially passes)", {"path": path, "matched": true})
 	}
 
+	required_index := {}
 	missing_keys := []
-	extra_keys := []
-
-	for data_key in keys(data) {
-		found_in_required := false
-		m := 0
-		while m < len(required_keys) {
-			if required_keys[m] == data_key {
-				found_in_required := true
-			}
-			m := m + 1
-		}
-		if found_in_required == false {
-			extra_keys := push(extra_keys, data_key)
-		}
+	for key in required_keys {
+		required_index[key] := true
+		if has_key(data, key) == 0 { missing_keys = push(missing_keys, key) }
 	}
-
-	n := 0
-	while n < len(required_keys) {
-		key := required_keys[n]
-		if has_key(data, key) == 0 {
-			missing_keys := push(missing_keys, key)
-		}
-		n := n + 1
+	extra_keys := []
+	for data_key in keys(data) {
+		if has_key(required_index, data_key) == 0 { extra_keys = push(extra_keys, data_key) }
 	}
 
 	if len(missing_keys) > 0 {
-		msg := ""
-		if len(missing_keys) > 0 {
-			msg = "Missing required keys: "
-			p := 0
-			while p < len(missing_keys) {
-				if p > 0 {
-					msg = msg + ", "
-				}
-				msg = msg + missing_keys[p]
-				p := p + 1
-			}
-		}
+		msg := "Missing required keys: " + join(missing_keys, ", ")
 		return make_check_error("json_matches_shape", msg, {
 			"path": path,
 			"required_keys": required_keys,
@@ -2126,7 +2100,10 @@ export func check_file_size_less_than(params) {
 
 export func check_env_var_equals(params) {
 	name := normalize_string(dict_get_or(params, "name", ""), "")
-	expected_val := normalize_string(dict_get_or(params, "expected", ""), "")
+	expected_val := get(params, "expected", null)
+	if type(expected_val) != "string" {
+		return classified_check_error("env_var_equals", "expected must be a string", {"name": name}, "invalid_input")
+	}
 	allowed_raw := dict_get_or(params, "allowed_env_vars", [])
 	allowed := []
 	if type(allowed_raw) == "array" { allowed = allowed_raw }
@@ -2141,7 +2118,9 @@ export func check_env_var_equals(params) {
 		if is_allowed == false { return make_check_error("env_var_equals", "Env var '" + name + "' not in allowed list", {"name": name}) }
 	}
 	actual := env(name)
-	if type(actual) != "string" { actual = "" }
+	if actual == "" && env_or(name, "absent") != "" {
+		return make_check_error("env_var_equals", "Env var " + name + " is unset", {"name": name, "present": false})
+	}
 	if actual == expected_val {
 		return make_check_success("env_var_equals", "Env var " + name + " matches", {"name": name, "expected": expected_val})
 	}
@@ -2150,7 +2129,11 @@ export func check_env_var_equals(params) {
 
 export func check_stdout_json_matches_shape(params) {
 	command := normalize_string(dict_get_or(params, "command", ""), "")
-	required_keys_raw := dict_get_or(params, "required_keys", [])
+	required_keys := get(params, "required_keys", [])
+	problem := json_shape_keys_error(required_keys)
+	if problem != "" {
+		return classified_check_error("stdout_json_matches_shape", problem, {}, "invalid_input")
+	}
 	command_policy := command_policy_from_params(params)
 	if command == "" { return make_check_error("stdout_json_matches_shape", "No command specified", {}) }
 
@@ -2184,8 +2167,6 @@ export func check_stdout_json_matches_shape(params) {
 		return make_check_error("stdout_json_matches_shape", "Command stdout is not valid JSON", details)
 	}
 
-	required_keys := []
-	if type(required_keys_raw) == "array" { required_keys = required_keys_raw }
 	if len(required_keys) == 0 {
 		details := {
 			"command": command_for_evidence(command, params),
@@ -2198,13 +2179,13 @@ export func check_stdout_json_matches_shape(params) {
 		return make_check_success("stdout_json_matches_shape", "No shape requirements (trivially passes)", details)
 	}
 
+	if type(data) != "dict" {
+		return make_check_error("stdout_json_matches_shape", "JSON root must be an object when required_keys is set",
+			{"actual_type": type(data), "required_keys": required_keys})
+	}
 	missing_keys := []
-	ki := 0
-	while ki < len(required_keys) {
-		if has_key(data, required_keys[ki]) == 0 {
-			missing_keys := push(missing_keys, required_keys[ki])
-		}
-		ki := ki + 1
+	for key in required_keys {
+		if has_key(data, key) == 0 { missing_keys = push(missing_keys, key) }
 	}
 
 	if len(missing_keys) > 0 {

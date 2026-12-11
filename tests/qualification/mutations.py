@@ -41,6 +41,14 @@ MUTATIONS = [
      "reject_inconsistent_cached_projection"),
     ("skip-receipt-identity-validation", "src/receipt.kujo",
      "if !valid_recorded_identity(identity) {", "if false {", "receipt_identity_structure"),
+    ("reset-inherited-command-policy", "src/config.kujo",
+     'return sparse', 'return {...sparse, "require_command_policy": false}', "partial_stage_inherits_settings"),
+    ("allow-dependent-after-failed-cleanup", "src/eval_core.kujo",
+     "if cleanup_passed { passed_names[test_name] := true }", "passed_names[test_name] := true",
+     "cleanup_controls_dependencies_and_stop"),
+    ("prefetch-across-snapshot-updates", "src/eval_core.kujo",
+     '(check == "snapshot_matches" && (update_snapshots || snapshot_update_requested(get(params, "update", false))))',
+     "false", "snapshot_update_preserves_read_order"),
 ]
 
 def main():

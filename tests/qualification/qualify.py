@@ -1552,6 +1552,197 @@ def summary_channel_preserves_control_inputs(d):
         assert path.read_bytes() == original and not (d.cwd / "marker").exists()
 
 
+def partial_stage_inherits_settings(d):
+    checks = [command_case("allowed command", "echo ok")]
+    checks[0]["params"].pop("allowed_commands", None)
+    options = {"require_command_policy": True, "path_policy_mode": "allowlist-required",
+               "allowed_commands": ["echo"], "allowed_paths": ["./present"],
+               "policy_stage_overlays": {"ci": {"redaction_audit_mode": True}}}
+    result, _ = d.run(checks, "--policy-stage", "ci", "--output-dir", "out", **options)
+    assert result.returncode == 0, result.stdout[:450]
+    inspection = d.cli("policy-explain", str(d.path), "--policy-stage", "ci", "--json")
+    assert inspection.returncode == 0
+    view = json.loads(inspection.stdout)["data"]
+    policy = view["effective_policy"]
+    assert policy["allowed_commands"] == ["echo"] and policy["allowed_paths"] == ["./present"]
+    assert view["strict_command_policy_enforced"] and view["path_allowlist_enforced"]
+    assert view["stage_overlay"] == {"redaction_audit_mode": True}
+    options["policy_stage_overlays"]["ci"]["allowed_commands"] = []
+    result, _ = d.run(checks, "--policy-stage", "ci", "--output-dir", "out", **options)
+    assert result.returncode == 2
+    profiled, _ = d.run(checks, "--policy-stage", "ci", "--output-dir", "out", policy_profile="strict-ci",
+                        policy_stage_overlays={"ci": {"redaction_audit_mode": True}})
+    assert profiled.returncode == 0, profiled.stdout[:450]
+
+
+def malformed_policy_overlays(d):
+    for overlay in ({"relase": {}}, {"": {}}, {"ci": True}, {"ci": {"require_command_policy": "true"}},
+                    {"ci": {"allowed_commands": ["echo", 1]}},
+                    {"ci": {"path_policy_mode": "allowlist-requred"}}):
+        result, _ = d.run([file_case("control")], "--policy-stage", "ci", "--output-dir", "out",
+                          setup="touch marker", policy_stage_overlays=overlay)
+        assert result.returncode == 2 and "policy_stage_overlays" in json.loads(result.stdout)["error"], overlay
+        assert not (d.cwd / "marker").exists()
+        lint = d.cli("lint", str(d.path), "--json")
+        assert lint.returncode == 1 and "policy_stage_overlays" in lint.stdout
+
+
+def invalid_execution_budgets(d):
+    for key, value, suite_field in (("timeout_seconds", "1s", True), ("timeout_seconds", -1, False),
+                                    ("timeout_seconds", 10**16, False), ("retry", "twice", False)):
+        check = command_case("control", "touch observed")
+        settings = {"setup": "touch marker"}
+        if suite_field:
+            settings[key] = value
+        else:
+            check[key] = value
+        run, _ = d.run([check], "--output-dir", "out", **settings)
+        assert run.returncode == 2 and key in json.loads(run.stdout)["error"], (key, value)
+        assert not (d.cwd / "marker").exists() and not (d.cwd / "observed").exists()
+    run, data = d.run([command_case("valid", "touch observed", retry="1", timeout_seconds="2")],
+                      "--output-dir", "out", timeout_seconds="3")
+    assert run.returncode == 0 and data["passed"] == 1
+
+
+def dry_plan_blocks_unavailable_dependencies(d):
+    checks = [file_case("leaf", depends_on=["middle"]), file_case("middle", depends_on=["root"]),
+              file_case("root", skip=True), file_case("other")]
+    plan, data = d.run(checks, "--dry-run", setup="touch marker")
+    assert plan.returncode == 0 and data["test_names"] == ["other"] and data["test_count"] == 1
+    assert data["blocked_test_names"] == ["middle", "leaf"] and data["planned_cases"] == 4
+    assert not (d.cwd / "marker").exists()
+    run, actual = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 0
+    assert [row["name"] for row in actual["test_results"] if row["outcome"] == "blocked"] == data["blocked_test_names"]
+
+
+def cleanup_controls_dependencies_and_stop(d):
+    checks = [file_case("upstream"), command_case("dependent", "touch marker", depends_on=["upstream"]),
+              file_case("later")]
+    result, data = d.run(checks, "--output-dir", "out", after_each="false")
+    assert result.returncode == 2
+    assert [row["outcome"] for row in data["test_results"]] == ["passed", "blocked", "passed"]
+    assert not (d.cwd / "marker").exists()
+    stopped, data = d.run(checks, "--output-dir", "out", after_each="false", stop_on_failure=True)
+    assert stopped.returncode == 2
+    assert [row["outcome"] for row in data["test_results"]] == ["passed", "not_executed", "not_executed"]
+    assert data["lifecycle"][0]["outcome"] == "evaluator_error"
+    assert d.cli("verify-receipt", "out/eval-receipt.json", "--json").returncode == 0
+
+
+def teardown_cancellation_ends_cohort(d):
+    result, data = d.run([file_case("control")], "--output-dir", "out", "--repeat", "3",
+                         teardown="kill -TERM $$")
+    assert result.returncode == 2
+    assert data["cancelled"] is True and data["trial_summary"]["recorded"] == 1
+    assert data["trial_summary"]["not_executed"] == 2 and data["lifecycle"][-1]["outcome"] == "cancelled"
+    assert d.cli("verify-receipt", "out/eval-receipt.json", "--json").returncode == 0
+
+
+def json_shape_rejects_invalid_key_spec(d):
+    for required in ("name", [4], [""]):
+        local = {"name": "file", "check": "json_matches_shape",
+                 "params": {"json": '{"name":1}', "required_keys": required}}
+        cmd = {"name": "cmd", "check": "stdout_json_matches_shape",
+               "params": {"command": "touch marker && echo '{}'", "required_keys": required}}
+        run, data = d.run([local, cmd], "--output-dir", "out")
+        assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 2
+        assert not (d.cwd / "marker").exists()
+    good = {"name": "shape", "check": "json_matches_shape",
+            "params": {"json": '{"key":1,"extra":2}', "shape": " key "}}
+    run, data = d.run([good], "--output-dir", "out")
+    assert run.returncode == 0 and data["test_results"][0]["details"]["extra_keys"] == ["extra"]
+
+
+def environment_values_are_exact(d):
+    variable = "KUJO_EVAL_QUALIFY_EXACT_ENV"
+    check = {"name": "environment", "check": "env_var_equals", "params": {"name": variable, "expected": ""}}
+    cmd = [d.runtime, "run", str(d.source / "main.kujo"), "run", str(d.path), "--json", "--output-dir", "out"]
+    env = {k: v for k, v in os.environ.items() if k != variable}
+    for expected, observed, status in (("", None, 1), ("", "", 0), (" hi ", " hi ", 0),
+                                       (" hi ", "hi", 1), (None, "", 2)):
+        check["params"]["expected"] = expected
+        d.path.write_text(json.dumps({"name": "environment", "tests": [check]}))
+        process = subprocess.run(cmd, cwd=d.cwd, env=env if observed is None else {**env, variable: observed},
+                                 capture_output=True, text=True, timeout=15)
+        assert process.returncode == status, (expected, observed, process.stdout[:500])
+
+
+def reject_malformed_exit_status(d):
+    check = {"name": "exit", "check": "exit_code_equals", "params": {"command": "touch marker", "expected": "zero"}}
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+    assert not (d.cwd / "marker").exists()
+    check["params"].update(expected="3", command="exit 3")
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 0 and data["passed"] == 1
+
+
+def snapshot_update_preserves_read_order(d):
+    folder = d.cwd / "snapshots"
+    folder.mkdir()
+    snapshot = folder / "state.snap"
+    checks = [
+        {"name": "update", "check": "snapshot_matches", "params": {"name": "state", "content": "fresh"}},
+        {"name": "observe", "check": "file_contains", "params": {"path": "snapshots/state.snap", "expected": "fresh"}},
+    ]
+    for flags, update in ((("--update-snapshots",), False), ((), True)):
+        snapshot.write_text("old")
+        checks[0]["params"]["update"] = update
+        result, data = d.run(checks, "--parallel-workers", "4", "--output-dir", "out", *flags)
+        assert result.returncode == 0 and data["passed"] == 2
+        assert data["cache_metric_hits"] == 0 and snapshot.read_text() == "fresh"
+
+
+def mixed_prefetch_respects_selection(d):
+    selected = d.cwd / "selected.json"
+    data = '{"value":"é🌍"}'.encode()
+    selected.write_bytes(data)
+    (d.cwd / "excluded.json").write_text('{"value":"unselected"}')
+    checks = [
+        {"name": "selected", "check": "json_value_equals",
+         "params": {"path": selected.name, "json_path": "value", "expected": "é🌍"}},
+        {"name": "excluded", "check": "json_value_equals",
+         "params": {"path": "excluded.json", "json_path": "value", "expected": "unselected"}},
+    ]
+    result, run = d.run(checks, "--parallel-workers", "4", "--filter", "selected", "--output-dir", "out")
+    assert result.returncode == 0 and run["passed"] == run["skipped"] == 1
+    assert run["cache_metric_unique_files"] == run["cache_metric_hits"] == 1
+    assert run["cache_metric_bytes_reused"] == len(data)
+    result, guarded = d.run(checks, "--parallel-workers", "4", "--filter", "selected", "--output-dir", "out",
+                            allowed_paths=[selected.name])
+    assert result.returncode == 0 and guarded["cache_metric_unique_files"] == 0
+
+
+def prefetch_budget_falls_back_to_reads(d):
+    checks = []
+    for index in range(5):
+        name = f"input-{index}"
+        with (d.cwd / name).open("wb") as handle:
+            handle.write(b"marker")
+            handle.truncate(7 * 1024 * 1024)
+        checks.append({"name": name, "check": "file_contains", "params": {"path": name, "expected": "marker"}})
+    for mixed in (False, True):
+        suite = checks + [{"name": "mixed", "check": "json_value_equals",
+                           "params": {"json": '{"v":1}', "json_path": "v", "expected": 1}}] if mixed else checks
+        result, data = d.run(suite, "--parallel-workers", "4", "--output-dir", "out")
+        assert result.returncode == 0 and data["passed"] == len(suite)
+        assert data["cache_metric_hits"] == 4 and data["cache_metric_misses"] == 1
+        assert data["cache_metric_bytes_reused"] == 28 * 1024 * 1024
+
+
+def watch_rejects_invalid_bounds(d):
+    d.path.write_text(json.dumps({"name": "initial", "tests": [file_case("control")]}))
+    for flags in (("--max-loops", "1", "--poll-ms", "oops"),
+                  ("--max-loops", "oops", "--poll-ms", "0"),
+                  ("--max-loops", "0", "--poll-ms", "0")):
+        result = d.cli("watch", str(d.path), *flags)
+        assert result.returncode == 2 and json.loads(result.stdout)["ok"] is False
+        assert not d.output.exists()
+    result = d.cli("watch", str(d.path), "--poll-ms", "0", "--max-loops", "1")
+    assert result.returncode == 0
+
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -1578,7 +1769,12 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           byte_diff_and_completion, export_command_selection, preserve_unowned_backups,
           reject_invalid_context_options, receipt_identity_structure, manifest_binds_receipt,
           cached_projection_integrity, reject_inconsistent_cached_projection, numeric_tolerance_parity, summary_channel_preserves_control_inputs,
-          reject_non_baseline_replacement, manifest_rejects_path_aliases]
+          reject_non_baseline_replacement, manifest_rejects_path_aliases,
+          partial_stage_inherits_settings, malformed_policy_overlays, invalid_execution_budgets,
+          dry_plan_blocks_unavailable_dependencies, cleanup_controls_dependencies_and_stop,
+          teardown_cancellation_ends_cohort, json_shape_rejects_invalid_key_spec,
+          environment_values_are_exact, reject_malformed_exit_status, snapshot_update_preserves_read_order,
+          mixed_prefetch_respects_selection, prefetch_budget_falls_back_to_reads, watch_rejects_invalid_bounds]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

@@ -25,7 +25,7 @@ Complete reference for the `eval.json` suite configuration format.
 | `redaction_audit_mode` | bool | No | `false` | Include redaction telemetry fields in command-check details. |
 | `redact_output_patterns` | array | No | `[]` | Organization-specific output redaction patterns layered on built-ins. |
 | `policy_stage_overlays` | object | No | `{}` | Stage-specific policy overrides keyed by `local`, `ci`, `release` (selected via `--policy-stage` or `KUJO_EVAL_POLICY_STAGE`) |
-| `stop_on_failure` | bool | No | `false` | Halt suite on first failure |
+| `stop_on_failure` | bool | No | `false` | Stop scheduling cases after an assertion or case lifecycle failure |
 | `history_retention_runs` | int | No | `200` | Max entries retained in `history.json` |
 | `aux_artifact_retention_files` | int | No | `25` | Maximum retained backups of Eval-owned output artifacts in the output directory |
 | `artifact_checksums` | bool | No | `false` | Include SHA-256 checksums in `artifact-manifest.json` for generated artifacts |
@@ -33,7 +33,7 @@ Complete reference for the `eval.json` suite configuration format.
 
 ## Policy Profiles
 
-`policy_profile` controls command/path/env defaults across the suite. `path_policy_profile` is narrower: it only expands path-policy defaults and can be used either at top level or in `policy_stage_overlays`.
+`policy_profile` controls command/path/env defaults across the suite. A stage overlay changes the fields it explicitly supplies. Other fields inherit suite or profile defaults. An explicit list replaces the inherited list. `path_policy_profile` is narrower: it only expands path-policy defaults and can be used either at top level or in `policy_stage_overlays`.
 
 | Path Profile | Default Behavior |
 |--------------|------------------|
@@ -68,7 +68,7 @@ Each test in the `tests` array:
 | `retry` | int | No | Number of retries on failure (default: 0) |
 | `timeout_seconds` | int | No | Per-test timeout budget (seconds) for command checks; overrides suite `timeout_seconds` when set |
 | `tags` | array | No | String tags for filtering (`--tags`, `--skip-tags`) |
-| `depends_on` | array | No | Test dependency names; if any dependency fails, this test is skipped |
+| `depends_on` | array | No | Prerequisite case names. A prerequisite must pass its assertion and cleanup for a dependent to run |
 
 ## Check Parameters
 
@@ -227,7 +227,11 @@ Use `two_files_equal` with `path_a` and `path_b` for exact byte equality. A miss
 | `command` | string | Yes | Shell command to execute |
 | `expected` | string | Yes | Substring that should NOT be in stdout |
 
+Environment equality requires an explicit string expectation and compares it exactly. An unset variable fails an empty-string expectation.
+
 ### `json_matches_shape`
+
+In file and command JSON shape checks, `required_keys` must be an array of non-empty property names. A command with an invalid key specification is rejected before execution.
 
 ```json
 {

@@ -1554,10 +1554,12 @@ func command_policy_explain(parsed) {
 func command_watch(parsed) {
     flags := parsed["flags"]
     config_path := selected_config_path(parsed)
-    poll_ms := normalize_int(dict_get_or(flags, "poll-ms", 2000), 2000)
-    if poll_ms < 0 {poll_ms = 0}
-    max_loops := normalize_int(dict_get_or(flags, "max-loops", 500), 500)
-    if max_loops <= 0 {max_loops = 1}
+    poll_ms := normalize_int(get(flags, "poll-ms", 2000), -1)
+    max_loops := normalize_int(get(flags, "max-loops", 500), 0)
+    if poll_ms < 0 || max_loops < 1 {
+        print(to_json(make_result(false, "--poll-ms must be a nonnegative integer and --max-loops a positive integer", {})))
+        return 2
+    }
 
     if path_exists(config_path) == false {
         print("Config file not found: " + config_path)

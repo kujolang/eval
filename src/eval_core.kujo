@@ -227,7 +227,7 @@ func order_dependencies(tests) {
 			state[dependency] := "active"
 		}
 	}
-	return make_result(true, "", {"tests": ordered})
+	return make_result(true, "", {"tests": ordered, "has_dependencies": true})
 }
 
 func normalize_parallel_workers(opts, config) {
@@ -254,9 +254,12 @@ func is_parallel_file_check_supported(check_type) {
 	return false
 }
 
-func suite_has_command_backed_checks(tests) {
+func suite_can_modify_files(tests, update_snapshots) {
 	for definition in tests {
-		if check_uses_command_execution(definition["check"], definition["params"]) {
+		check := definition["check"]
+		params := definition["params"]
+		if check_uses_command_execution(check, params) ||
+			(check == "snapshot_matches" && (update_snapshots || snapshot_update_requested(get(params, "update", false)))) {
 			return true
 		}
 	}
@@ -492,16 +495,33 @@ func build_mixed_parallel_schedule(tests) {
 	}
 }
 
-func build_mixed_prefetch_cache(tests, parallel_workers) {
+MAX_PREFETCH_BYTES := 33554432
+
+func prefetch_file_size(path) {
+	if !evidence_file_allowed(path) || !path_is_file(path) { return -1 }
+	size := -1
+	try { size = file_size(path) } except err { return -1 }
+	if size < 0 || size > 8388608 { return -1 }
+	return size
+}
+
+func build_mixed_prefetch_cache(tests, parallel_workers, selection, failed_index) {
 	paths := []
 	seen := {}
+	remaining := MAX_PREFETCH_BYTES
 	for definition in tests {
-		check_type := definition["check"]
-		if skip_reason(definition, {}, null) == "" && check_uses_cached_file_content(check_type) {
-			path := dict_get_or(definition["params"], "path", "")
-			if type(path) == "string" && path != "" && has_key(seen, path) == 0 {
+		params := definition["params"]
+		allowed_paths := get(params, "allowed_paths", [])
+		if check_uses_cached_file_content(definition["check"]) && skip_reason(definition, selection, failed_index) == "" &&
+			type(allowed_paths) == "array" && len(allowed_paths) == 0 {
+			path := normalize_string(get(params, "path", ""), "")
+			if path != "" && has_key(seen, path) == 0 {
 				seen[path] := true
-				if evidence_file_allowed(path) && path_is_file(path) && file_size(path) <= 8388608 { paths = push(paths, path) }
+				size := prefetch_file_size(path)
+				if size >= 0 && size <= remaining {
+					paths = push(paths, path)
+					remaining = remaining - size
+				}
 			}
 		}
 	}
@@ -571,6 +591,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 	batch_existence := quiet_mode && !filtered
 	cache_paths := []
 	seen_paths := {}
+	cache_remaining := MAX_PREFETCH_BYTES
 	for test_def in tests {
 		if len(test_def["depends_on"]) > 0 {
 			return {"used": false, "reason": "dependency constraints present"}
@@ -600,8 +621,10 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 			path := normalize_string(get(params, "path", ""), "")
 			if path != "" && has_key(seen_paths, path) == 0 {
 				seen_paths[path] := true
-				if evidence_file_allowed(path) && path_is_file(path) && file_size(path) <= 8388608 {
+				size := prefetch_file_size(path)
+				if size >= 0 && size <= cache_remaining {
 					cache_paths = push(cache_paths, path)
+					cache_remaining = cache_remaining - size
 				}
 			}
 		}
@@ -625,7 +648,7 @@ func try_run_parallel_file_fastpath(tests, config, runtime_opts) {
 		pi := 0
 		while pi < len(cache_paths) {
 			file_cache[cache_paths[pi]] = contents[pi]
-			file_sizes[cache_paths[pi]] := file_size(cache_paths[pi])
+			file_sizes[cache_paths[pi]] := byte_length(contents[pi])
 			pi := pi + 1
 		}
 		prefetch_duration_ms = time() - prefetch_start
@@ -906,30 +929,37 @@ export func run_loaded_suite(result, options) {
 
 	if dry_run {
 		names := range(0, len(tests))
+		available := {}
+		blocked := []
 		count := 0
-		ordinal := 0
+		has_dependencies := get(dependency_plan["data"], "has_dependencies", false)
 		for definition in tests {
-			if type(definition) == "dict" && skip_reason(definition, selection, failed_index) == "" {
-				name := get(definition, "name", "")
-				if type(name) == "string" { name = trim(name) }
-				if type(name) != "string" || name == "" { name = "test_" + to_string(ordinal) }
+			if skip_reason(definition, selection, failed_index) != "" { continue }
+			name := definition["name"]
+			planned := true
+			if has_dependencies {
+				for dependency in definition["depends_on"] {
+					if has_key(available, dependency) == 0 { planned = false; break }
+				}
+			}
+			if planned {
 				names[count] = name
 				count = count + 1
+				if has_dependencies { available[name] := true }
+			} else {
+				blocked = push(blocked, name)
 			}
-			ordinal = ordinal + 1
 		}
 		names = slice(names, 0, count)
 		if quiet_mode == false {
 			print_bullet_items(names)
 			print("Dry run: " + to_string(len(names)) + " tests would be executed")
+			if len(blocked) > 0 { print("Blocked by selection: " + join(blocked, ", ")) }
 		}
-		return make_result(true, "", {
-			"suite_name": normalize_string(dict_get_or(config, "name", ""), "unnamed"),
-			"dry_run": true,
-			"test_count": len(names),
-			"planned_cases": len(tests),
-			"test_names": names
-		})
+		plan := {"suite_name": config["name"], "dry_run": true, "test_count": count,
+			"planned_cases": len(tests), "test_names": names}
+		if len(blocked) > 0 { plan["blocked_test_names"] := blocked }
+		return make_result(true, "", plan)
 	}
 
 	command_policy_validation := enforce_strict_command_policy(config, tests, active_policy_stage)
@@ -1091,7 +1121,7 @@ export func run_loaded_suite(result, options) {
 	}
 
 	prefetch_safe := parallel_requested && setup_cmd == "" && teardown_cmd == "" && before_each_cmd == "" && after_each_cmd == "" &&
-		suite_has_command_backed_checks(tests) == false && len(keys(identity)) == 0
+		suite_can_modify_files(tests, update_snapshots) == false && len(keys(identity)) == 0
 	if prefetch_safe && stop_on_failure == false {
 		schedule := build_mixed_parallel_schedule(tests)
 		if dict_get_or(schedule, "reordered", false) == true {
@@ -1109,8 +1139,8 @@ export func run_loaded_suite(result, options) {
 	cache_metric_hits := 0
 	cache_metric_misses := 0
 	cache_metric_bytes_reused := 0
-	if parallel_requested && prefetch_safe {
-		mixed_prefetch := build_mixed_prefetch_cache(execution_tests, parallel_workers)
+	if prefetch_safe && len(suite_allowed_paths) == 0 {
+		mixed_prefetch := build_mixed_prefetch_cache(execution_tests, parallel_workers, selection, failed_index)
 		if dict_get_or(mixed_prefetch, "ok", false) == true {
 			mixed_file_cache = dict_get_or(mixed_prefetch, "cache", {})
 			mixed_prefetched_files = normalize_int(dict_get_or(mixed_prefetch, "prefetched_files", 0), 0)
@@ -1162,21 +1192,6 @@ export func run_loaded_suite(result, options) {
 				}
 			}
 
-			if check_uses_cached_file_content(check_type) {
-				cache_path := normalize_string(dict_get_or(params, "path", ""), "")
-				if cache_path != "" {
-					cache_metric_candidates = cache_metric_candidates + 1
-					if has_key(mixed_file_cache, cache_path) == 1 {
-						cached_content := mixed_file_cache[cache_path]
-						params["cached_file_content"] := cached_content
-						cache_metric_hits = cache_metric_hits + 1
-						cache_metric_bytes_reused = cache_metric_bytes_reused + len(cached_content)
-					} else {
-						cache_metric_misses = cache_metric_misses + 1
-					}
-				}
-			}
-
 			reason := skip_reason(test_def, selection, failed_index)
 			is_skipped := reason != ""
 			if is_skipped {
@@ -1208,6 +1223,21 @@ export func run_loaded_suite(result, options) {
 					test_results = push(test_results, attach_case_identity(blocked_entry, test_def))
 					i := i + 1
 					continue
+				}
+
+				if check_uses_cached_file_content(check_type) {
+					cache_path := normalize_string(dict_get_or(params, "path", ""), "")
+					if cache_path != "" {
+						cache_metric_candidates = cache_metric_candidates + 1
+						if has_key(mixed_file_cache, cache_path) == 1 {
+							cached_content := mixed_file_cache[cache_path]
+							params["cached_file_content"] := cached_content
+							cache_metric_hits = cache_metric_hits + 1
+							cache_metric_bytes_reused = cache_metric_bytes_reused + byte_length(cached_content)
+						} else {
+							cache_metric_misses = cache_metric_misses + 1
+						}
+					}
 				}
 
 				if check_type == "snapshot_matches" && dict_get_or(params, "snapshot_dir", "") == "" && snapshot_dir != "" {
@@ -1348,6 +1378,7 @@ export func run_loaded_suite(result, options) {
 				state := "not_executed"
 				check_msg := ""
 				check_details := {}
+				cleanup_passed := true
 				while retry_attempt <= retry_count + 1 {
 					started := time()
 					ready := true
@@ -1369,7 +1400,6 @@ export func run_loaded_suite(result, options) {
 						check_details = bounded_check_details(dict_get_or(check_data, "details", {}))
 					}
 
-					cleanup_passed := true
 					if after_each_cmd != "" {
 						operation := run_hook("after_each", after_each_cmd, suite_command_policy, test_name, retry_attempt)
 						lifecycle = push(lifecycle, operation)
@@ -1389,7 +1419,7 @@ export func run_loaded_suite(result, options) {
 
 				if test_passed {
 					passed := passed + 1
-					passed_names[test_name] := true
+					if cleanup_passed { passed_names[test_name] := true }
 				} else {
 					failed := failed + 1
 				}
@@ -1416,7 +1446,7 @@ export func run_loaded_suite(result, options) {
 				}
 
 				if state == "cancelled" { cancelled = true }
-				if cancelled || (test_passed == false && stop_on_failure) { stopped = true }
+				if cancelled || (stop_on_failure && (!test_passed || !cleanup_passed)) { stopped = true }
 			}
 		}
 

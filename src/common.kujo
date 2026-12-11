@@ -163,3 +163,12 @@ export func json_expectation_error(params) {
 	if !regex_match(path, pattern) { return "Invalid json_path: use dotted keys and nonnegative bracket indices" }
 	return ""
 }
+
+
+export func json_shape_keys_error(required_keys) {
+	if type(required_keys) != "array" { return "required_keys must be an array" }
+	for key in required_keys {
+		if type(key) != "string" || trim(key) == "" { return "required_keys must contain non-empty strings" }
+	}
+	return ""
+}

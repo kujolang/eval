@@ -42,6 +42,8 @@
     },
     "timeout_seconds": {
       "type": "integer",
+      "minimum": 0,
+      "maximum": 9223372036854775,
       "description": "Suite-level timeout budget (seconds) propagated to command checks. Timed-out commands are terminated."
     },
     "parallel_workers": {
@@ -90,7 +92,8 @@
     },
     "policy_stage_overlays": {
       "type": "object",
-      "description": "Optional stage-specific policy overlays applied when --policy-stage or KUJO_EVAL_POLICY_STAGE is set.",
+      "description": "Sparse stage-specific policy overlays applied when --policy-stage or KUJO_EVAL_POLICY_STAGE is set.",
+      "additionalProperties": false,
       "properties": {
         "local": {"$ref": "#/definitions/policyOverlay"},
         "ci": {"$ref": "#/definitions/policyOverlay"},
@@ -226,6 +229,8 @@
           },
           "timeout_seconds": {
             "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775,
             "description": "Per-test timeout budget (seconds) for command checks. Timed-out commands are terminated."
           },
           "tags": {
@@ -245,6 +250,7 @@
   "definitions": {
     "policyOverlay": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "allowed_commands": {
           "type": "array",

@@ -65,6 +65,12 @@ kujo run --isolated-imports /path/to/eval/main.kujo verify-receipt out/eval-rece
 
 Supply a digest from a trusted independent channel to detect rewriting of the receipt itself. An unpinned verification detects inconsistent or corrupted artifacts. Verification checks ordered attempts against case observations, reconciles repeated trials with the flattened cases and lifecycle records, and checks that those trials support the summary and gate verdict. Receipt wall time must match the saved run. Unobserved token counts and cost remain null in this receipt version. Byte integrity establishes neither authorship nor truthfulness. Verify evidence in a stable, access-controlled workspace. Eval runs trusted suite commands with host permissions. Use Workcell or another isolated runner for untrusted candidate code.
 
+## Execution planning and prefetch
+
+A dry run reports cases eligible under the current selection and lists selected dependents with unavailable prerequisites in `blocked_test_names`. Eligibility assumes the planned prerequisites pass when they run. Prerequisites excluded by filters stay excluded. A failed case cleanup blocks its dependents while preserving the assertion outcome. With `stop_on_failure`, Eval stops scheduling later cases after a case lifecycle failure.
+
+Parallel prefetch admits at most 32 MiB of observed file sizes. Files outside the cache budget use ordinary reads. Prefetch reads selected cases and the mixed scheduler stays serial when a snapshot update can change subsequent observations.
+
 ## Comparisons and baselines
 
 ```sh
