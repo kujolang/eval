@@ -1,0 +1,390 @@
+{
+  "baseline_release_gate_count": 20,
+  "baseline_reproductions": {
+    "runtime": "kujo 1.10.0",
+    "revision": "029fcb64ba09109466174be7b54331e88d606249",
+    "fixtures": [
+      "receipt_cohort_consistency",
+      "receipt_attempt_consistency",
+      "directory_tree_evidence",
+      "directory_file_count",
+      "json_numeric_type_evidence",
+      "json_oracle_definition_evidence"
+    ]
+  },
+  "candidate_qualifications": [
+    {
+      "runtime": "kujo 1.8.1",
+      "revision": "b005f007525dbbdbed53ae9d9447ec72b9a8da5b",
+      "source_digest": "a046f9dfc1b7fe43552749a500f415d6f9bdea4884158bcede86e23828d613e0",
+      "passed": 85,
+      "fixtures": [
+        "passing",
+        "mixed",
+        "mixed_skip",
+        "all_skip",
+        "filtered",
+        "empty",
+        "setup",
+        "teardown",
+        "stopped",
+        "repeats",
+        "retries",
+        "swapped",
+        "all_fail",
+        "dry_plan",
+        "missing_executable",
+        "interrupted_command",
+        "duplicate",
+        "strict_exclusions",
+        "missing_group",
+        "freshness",
+        "signed_digest",
+        "external_report",
+        "model_output",
+        "baseline",
+        "incompatible_subjects",
+        "non_kujo_behavior",
+        "independent_release",
+        "interrupted_run",
+        "symlink_and_binary",
+        "missing_input",
+        "lifecycle_prefetch",
+        "file_path_parity",
+        "minimum_trials",
+        "strict_negative_absence",
+        "concurrent_publication",
+        "subjective_oracle",
+        "coherent_report_publication",
+        "safe_report_cache",
+        "manifest_completeness",
+        "frozen_cli_trials",
+        "receipt_semantics",
+        "dependency_order",
+        "retry_suite_binding",
+        "cohort_projection",
+        "watch_resume",
+        "baseline_archive_integrity",
+        "reject_non_run_inputs",
+        "compare_execution_controls",
+        "retry_case_identity",
+        "junit_character_roundtrip",
+        "tap_case_labels",
+        "interchange_missing_case_evidence",
+        "markdown_table_boundaries",
+        "html_escaped_case_details",
+        "report_format_validation",
+        "clean_machine_report_stdout",
+        "incremental_renderer_version",
+        "cached_receipt_binding",
+        "receipt_aggregate_consistency",
+        "receipt_cohort_consistency",
+        "receipt_attempt_consistency",
+        "directory_tree_evidence",
+        "directory_file_count",
+        "json_numeric_type_evidence",
+        "json_oracle_definition_evidence",
+        "cached_machine_summary",
+        "cached_report_manifest_integrity",
+        "compact_execution_rate",
+        "snapshot_literal_bytes",
+        "snapshot_requires_successful_producer",
+        "strict_snapshot_update_modes",
+        "snapshot_empty_line_diff",
+        "snapshot_missing_oracle",
+        "snapshot_file_input",
+        "command_unavailable_status",
+        "command_timing_requires_success",
+        "command_truncated_stdout",
+        "command_signal_state",
+        "command_length_limit_bytes",
+        "file_byte_thresholds",
+        "invalid_file_threshold",
+        "binary_file_comparison",
+        "bounded_file_diagnostics",
+        "existence_batch_parity",
+        "mixed_scheduler_order"
+      ]
+    },
+    {
+      "runtime": "kujo 1.10.0",
+      "revision": "b005f007525dbbdbed53ae9d9447ec72b9a8da5b",
+      "source_digest": "a046f9dfc1b7fe43552749a500f415d6f9bdea4884158bcede86e23828d613e0",
+      "passed": 85,
+      "fixtures": [
+        "passing",
+        "mixed",
+        "mixed_skip",
+        "all_skip",
+        "filtered",
+        "empty",
+        "setup",
+        "teardown",
+        "stopped",
+        "repeats",
+        "retries",
+        "swapped",
+        "all_fail",
+        "dry_plan",
+        "missing_executable",
+        "interrupted_command",
+        "duplicate",
+        "strict_exclusions",
+        "missing_group",
+        "freshness",
+        "signed_digest",
+        "external_report",
+        "model_output",
+        "baseline",
+        "incompatible_subjects",
+        "non_kujo_behavior",
+        "independent_release",
+        "interrupted_run",
+        "symlink_and_binary",
+        "missing_input",
+        "lifecycle_prefetch",
+        "file_path_parity",
+        "minimum_trials",
+        "strict_negative_absence",
+        "concurrent_publication",
+        "subjective_oracle",
+        "coherent_report_publication",
+        "safe_report_cache",
+        "manifest_completeness",
+        "frozen_cli_trials",
+        "receipt_semantics",
+        "dependency_order",
+        "retry_suite_binding",
+        "cohort_projection",
+        "watch_resume",
+        "baseline_archive_integrity",
+        "reject_non_run_inputs",
+        "compare_execution_controls",
+        "retry_case_identity",
+        "junit_character_roundtrip",
+        "tap_case_labels",
+        "interchange_missing_case_evidence",
+        "markdown_table_boundaries",
+        "html_escaped_case_details",
+        "report_format_validation",
+        "clean_machine_report_stdout",
+        "incremental_renderer_version",
+        "cached_receipt_binding",
+        "receipt_aggregate_consistency",
+        "receipt_cohort_consistency",
+        "receipt_attempt_consistency",
+        "directory_tree_evidence",
+        "directory_file_count",
+        "json_numeric_type_evidence",
+        "json_oracle_definition_evidence",
+        "cached_machine_summary",
+        "cached_report_manifest_integrity",
+        "compact_execution_rate",
+        "snapshot_literal_bytes",
+        "snapshot_requires_successful_producer",
+        "strict_snapshot_update_modes",
+        "snapshot_empty_line_diff",
+        "snapshot_missing_oracle",
+        "snapshot_file_input",
+        "command_unavailable_status",
+        "command_timing_requires_success",
+        "command_truncated_stdout",
+        "command_signal_state",
+        "command_length_limit_bytes",
+        "file_byte_thresholds",
+        "invalid_file_threshold",
+        "binary_file_comparison",
+        "bounded_file_diagnostics",
+        "existence_batch_parity",
+        "mixed_scheduler_order"
+      ]
+    }
+  ],
+  "candidate_release_gate_count": 20,
+  "candidate_exit_codes": {
+    "release_gate": 0,
+    "qualification110": 0,
+    "mutations": 0,
+    "artifact": 0,
+    "native_benchmark": 0,
+    "native_cli_integration": 0,
+    "native_contract": 0,
+    "native_control_contract": 0,
+    "native_coverage": 0,
+    "native_quality": 0,
+    "native_security": 0,
+    "native_stress": 0,
+    "native_watchdog_telemetry": 0,
+    "snapshots_vm": 0,
+    "snapshots_interpreter": 0,
+    "dispatch": 0,
+    "corpus": 0
+  },
+  "native": {
+    "benchmark": {
+      "passed": 14,
+      "failed": 0
+    },
+    "cli_integration": {
+      "passed": 41,
+      "failed": 0
+    },
+    "contract": {
+      "passed": 149,
+      "failed": 0
+    },
+    "control_contract": {
+      "passed": 3,
+      "failed": 0
+    },
+    "coverage": {
+      "passed": 106,
+      "failed": 0
+    },
+    "quality": {
+      "passed": 4,
+      "failed": 0
+    },
+    "security": {
+      "passed": 75,
+      "failed": 0
+    },
+    "stress": {
+      "passed": 6,
+      "failed": 0
+    },
+    "watchdog_telemetry": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  "mutations": [
+    {
+      "mutation": "empty-is-success",
+      "fixture": "all_skip",
+      "detected": true
+    },
+    {
+      "mutation": "discard-late-failure",
+      "fixture": "repeats",
+      "detected": true
+    },
+    {
+      "mutation": "ignore-case-regression",
+      "fixture": "swapped",
+      "detected": true
+    },
+    {
+      "mutation": "ignore-directory-content",
+      "fixture": "directory_tree_evidence",
+      "detected": true
+    },
+    {
+      "mutation": "collapse-numeric-types",
+      "fixture": "json_numeric_type_evidence",
+      "detected": true
+    },
+    {
+      "mutation": "skip-cohort-validation",
+      "fixture": "receipt_cohort_consistency",
+      "detected": true
+    }
+  ],
+  "corpus": {
+    "baseline": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+    "corpus_rows": 920,
+    "checked": 901,
+    "before": {
+      "accepted": 901
+    },
+    "after": {
+      "accepted": 901
+    },
+    "changes": [],
+    "historical_checks_executed": 0
+  },
+  "dispatch": {
+    "dispatch_revision": "18b5c737a73904ae942f0bd1c3baa1f77c2bfb40",
+    "results": [
+      {
+        "fixture": "assertion-pass",
+        "eval_exit": 0,
+        "dispatch_accepted": true,
+        "verdict": "pass",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "assertion-fail",
+        "eval_exit": 1,
+        "dispatch_accepted": true,
+        "verdict": "fail",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "selection-blocked",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "blocked"
+      },
+      {
+        "fixture": "setup-error",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "error"
+      }
+    ]
+  },
+  "shipcheck": {
+    "revision": "417a94fd2869e56947c45963f27ac5c9e7b9e49b",
+    "isolated_gate_passed": true,
+    "selection": "gate JSON",
+    "binary": "kujo 1.10.0",
+    "default_invocation": "Both source revisions exited 4 on Kujo 1.8.1 and 1.10.0 while loading src.report from the caller project.",
+    "isolated_imports_version": "Both runtime versions resolved the correct module when used with --isolated-imports."
+  },
+  "receipt_scale": {
+    "wall_ms": {
+      "baseline": [
+        567.0,
+        544.6,
+        710.2
+      ],
+      "candidate": [
+        888.0,
+        792.4,
+        777.2
+      ]
+    },
+    "median_ms": {
+      "baseline": 567.0,
+      "candidate": 792.4
+    },
+    "cpu_ms": {
+      "baseline": [
+        521.2,
+        508.5,
+        547.3
+      ],
+      "candidate": [
+        720.9,
+        708.4,
+        707.8
+      ]
+    },
+    "median_cpu_ms": {
+      "baseline": 521.2,
+      "candidate": 708.4
+    },
+    "cases": 1000,
+    "evidence_sha256": "ba96865c775ede4bc3ef4cd0b573bfd8fc4b9ec183e6a89ced1ee66ed12176be",
+    "runtime": "kujo 1.8.1",
+    "method": "Existing 1000-case fixture, warm-up pair plus three alternating process pairs. Wall and child CPU measured under concurrent desktop load."
+  },
+  "signalbox": {
+    "capture": "cap_365e6e67-208b-4b34-9ffb-5c63dad32c80",
+    "signal": "sig_7d19788f-7e8c-40c2-a697-d8b25cc6afe9",
+    "project": "kujo"
+  }
+}
