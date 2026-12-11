@@ -84,8 +84,12 @@ def inspect(name, output, root):
                    for case in data["cases"])
         return data
     if name == "verify_manifest":
-        assert data["verified_count"] > 0
-        return data["verified_count"]
+        manifest = json_path(root / "seed" / "artifact-manifest.json")
+        entries = manifest["checksums"]["entries"]
+        assert data["verified_count"] == len(entries) == len(manifest["artifacts"]) > 0
+        for entry in entries:
+            assert sha256((root / entry["path"]).read_bytes()).hexdigest() == entry["sha256"]
+        return data["algorithm"]
     if name == "verify_receipt":
         assert data["integrity"] == "sha256" and data["verdict"] == "pass"
         return data["verdict"]

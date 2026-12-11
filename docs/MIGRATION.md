@@ -28,3 +28,7 @@ A reused output directory with unreadable or malformed `history.json` returns ex
 `diff` compares binary or text files up to 128 MiB and reports byte sizes. `export` emits commands from enabled command cases. Run the Eval suite for lifecycle hooks, policy enforcement, assertions and receipt generation.
 
 Archived suites should be validated offline and left in place. The compatibility harness reads original hashes and invokes configuration admission only. Historical outcomes remain historical. Legacy reports can be rendered and compared descriptively, but they do not gain absent identity or coverage by being read through the current CLI. Choose a fresh output directory and emit a new receipt for a new strict gate.
+
+Cached reports preserve the evaluation ID and refresh the derived evidence references. Reference IDs are opaque and can change when artifact bytes change or a new run writes the same output path. A cached report also adds an existing receipt to older manifests that omitted it.
+
+Supply an object to `--identity`. If using `--subject-context`, give each supplied subject ID a non-empty string and list each input evidence ID once. Keep the summary channel separate from configuration and identity inputs.

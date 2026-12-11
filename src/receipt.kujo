@@ -219,6 +219,16 @@ func cohort_matches_run(data, rows, lifecycle, policy, computed_gate) {
         summary == observed_summary && cohort_gate(computed_gate, policy, observed_summary)["verdict"] == data["gate"]["verdict"]
 }
 
+func valid_recorded_identity(identity) {
+    if len(keys(identity)) == 0 { return true }
+    context := get(identity, "context", null)
+    links := get(identity, "links", null)
+    if type(context) != "dict" || type(links) != "dict" { return false }
+    flattened := {...context, ...links, "subject": get(identity, "subject", null), "evidence": get(identity, "evidence", null)}
+    validation := validate_identity(flattened)
+    return validation["ok"] && validation["data"] == identity
+}
+
 export func verify_receipt(receipt_path, expected_digest) {
     receipt := {}
     result := {}
@@ -242,6 +252,9 @@ export func verify_receipt(receipt_path, expected_digest) {
         return make_result(false, "Receipt does not reference a completed result", {})
     }
     identity := dict_get_or(receipt, "identity", {})
+    if !valid_recorded_identity(identity) {
+        return make_result(false, "Receipt has a malformed evaluation identity", {})
+    }
     policy := get(data, "policy", {})
     gate := receipt["gate"]
     verdict := dict_get_or(gate, "verdict", "")

@@ -1380,6 +1380,111 @@ def export_command_selection(d):
     assert "# Test: command case description (command_succeeds)" in lines
 
 
+def preserve_unowned_backups(d):
+    d.output.mkdir()
+    unrelated = d.output / "operator-notes.txt.bak"
+    unrelated.write_bytes(b"handwritten evidence")
+    derived = d.output / "eval-report.md.bak"
+    derived.write_bytes(b"old generated report")
+    result, _ = d.run([file_case("ok")], "--output-dir", "out", aux_artifact_retention_files=0)
+    assert result.returncode == 0
+    assert unrelated.exists() and unrelated.read_bytes() == b"handwritten evidence"
+    assert not derived.exists()
+
+
+def reject_invalid_context_options(d):
+    d.path.write_text(json.dumps({"name": "context control", "setup": "touch marker",
+                                 "tests": [file_case("ok")]}))
+    for flag, value in (("--identity", []), ("--identity", None),
+                        ("--subject-context", {"run_id": 5}),
+                        ("--subject-context", {"input_evidence_ids": ["ref", " ref "]})):
+        context = d.cwd / "context.json"
+        context.write_text(json.dumps(value))
+        result = d.cli("run", str(d.path), "--json", "--output-dir", "out", flag, str(context))
+        assert result.returncode == 2 and json.loads(result.stdout)["ok"] is False, (flag, value)
+        assert not (d.cwd / "marker").exists() and not d.output.exists()
+    context.write_text(json.dumps({"run_id": "workflow-42", "input_evidence_ids": ["ref-1", "ref-2"]}))
+    result = d.cli("run", str(d.path), "--json", "--output-dir", "out", "--subject-context", str(context))
+    assert result.returncode == 0 and (d.cwd / "marker").exists()
+    projected = json.loads(d.read("evaluation-result.json"))
+    assert projected["subject"]["run_id"] == "workflow-42" and projected["input_evidence_ids"] == ["ref-1", "ref-2"]
+
+
+def receipt_identity_structure(d):
+    run, _ = d.run([file_case("ok")], "--output-dir", "out", *identity(d), acceptance={"mode": "strict"})
+    assert run.returncode == 0
+    saved = json.loads(d.read("last_run.json"))
+    receipt = json.loads(d.read("eval-receipt.json"))
+    changed = saved["data"]["identity"]
+    changed["context"]["oracle_sha256"] = "not-a-digest"
+    receipt["identity"] = changed
+    rewrite_bound_result(d, saved, receipt)
+    verify = d.cli("verify-receipt", "out/eval-receipt.json", "--json")
+    assert verify.returncode == 2 and json.loads(verify.stdout)["ok"] is False
+
+
+def manifest_binds_receipt(d):
+    result, _ = d.run([file_case("ok")], "--output-dir", "out", "--artifact-checksums")
+    assert result.returncode == 0
+    manifest_path = d.output / "artifact-manifest.json"
+    path = d.output / "eval-receipt.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    assert any(row.get("path") == "out/eval-receipt.json" for row in manifest["artifacts"])
+    original = path.read_bytes()
+    path.write_bytes(original + b" ")
+    assert d.cli("verify-manifest", "--output-dir", "out", "--json").returncode == 1
+    original_manifest = manifest_path.read_bytes()
+    assert d.cli("report", "--output-dir", "out", "--json").returncode == 1
+    assert manifest_path.read_bytes() == original_manifest
+    path.write_bytes(original)
+    # A legacy manifest may predate the receipt entry and can be upgraded without a rerun.
+    for rows in (manifest["artifacts"], manifest["checksums"]["entries"]):
+        rows[:] = [row for row in rows if row["path"] != "out/eval-receipt.json"]
+    manifest_path.write_text(json.dumps(manifest))
+    assert d.cli("report", "--output-dir", "out", "--json").returncode == 0
+    promoted = json.loads(manifest_path.read_bytes())
+    assert any(row["path"] == "out/eval-receipt.json" and row["sha256"] == digest(original)
+               for row in promoted["checksums"]["entries"])
+
+
+def cached_projection_integrity(d):
+    def projection():
+        return json.loads(d.read("evaluation-result.json"))
+    def verify_links(record):
+        assert {r["$ref"] for r in record["evidence"]} == {r["id"] for r in record["evidence_refs"]}
+        for ref in record["evidence_refs"]:
+            assert ref["integrity"]["sha256"] == digest((d.cwd / ref["uri"].removeprefix("file:")).read_bytes())
+    assert d.run([file_case("ok")], "--output-dir", "out", "--artifact-checksums")[0].returncode == 0
+    initial = projection()
+    verify_links(initial)
+    receipt = (d.output / "eval-receipt.json").read_bytes()
+    assert d.cli("report", "--output-dir", "out", "--format", "junit").returncode == 0
+    rendered = projection()
+    verify_links(rendered)
+    for key in ("result_id", "subject", "verdict", "started_at", "finished_at", "evaluator"):
+        assert rendered[key] == initial[key], key
+    assert any(r["uri"].endswith("eval-report.xml") for r in rendered["evidence_refs"])
+    assert (d.output / "eval-receipt.json").read_bytes() == receipt
+    assert d.cli("verify-manifest", "--output-dir", "out").returncode == 0
+    assert d.run([file_case("next")], "--output-dir", "out")[0].returncode == 0
+    assert not ({r["id"] for r in initial["evidence_refs"]} & {r["id"] for r in projection()["evidence_refs"]})
+
+
+def reject_inconsistent_cached_projection(d):
+    assert d.run([file_case("ok")], "--output-dir", "out")[0].returncode == 0
+    path = d.output / "evaluation-result.json"
+    original = path.read_bytes()
+    manifest = (d.output / "artifact-manifest.json").read_bytes()
+    for changes in ({"verdict": "fail"}, {"checks": {"passed": 42}}, {"evaluation_status": "error"}):
+        projection = {**json.loads(original), **changes}
+        path.write_text(json.dumps(projection))
+        refused = d.cli("report", "--output-dir", "out", "--json")
+        assert refused.returncode == 1 and json.loads(refused.stdout)["ok"] is False
+        assert (d.output / "artifact-manifest.json").read_bytes() == manifest
+    path.write_bytes(original)
+    assert d.cli("report", "--output-dir", "out", "--json").returncode == 0
+
+
 def numeric_tolerance_parity(d):
     (d.cwd / "measure.json").write_text('{"value":104}')
     local = {"name": "file", "check": "json_value_equals",
@@ -1405,6 +1510,46 @@ def numeric_tolerance_parity(d):
     assert run.returncode == 1 and data["failed"] == 1
 
 
+def reject_non_baseline_replacement(d):
+    assert d.run([file_case("ok")], "--output-dir", "out")[0].returncode == 0
+    target = d.cwd / "other.json"
+    original = b'{"operator_notes":"carry forward"}'
+    target.write_bytes(original)
+    previous = digest(original)
+    result = d.cli("baseline", "out/last_run.json", "other.json", "--previous-sha256", previous)
+    assert result.returncode == 2 and json.loads(result.stdout)["ok"] is False
+    assert target.read_bytes() == original and not (d.cwd / f"other.json.{previous}").exists()
+
+
+def manifest_rejects_path_aliases(d):
+    assert d.run([file_case("ok")], "--output-dir", "out", "--artifact-checksums")[0].returncode == 0
+    manifest = json.loads(d.read("artifact-manifest.json"))
+    artifact = manifest["artifacts"][0]
+    checksum = next(row for row in manifest["checksums"]["entries"] if row["path"] == artifact["path"])
+    alias = "./" + artifact["path"]
+    manifest["artifacts"].append({**artifact, "path": alias})
+    manifest["checksums"]["entries"].append({**checksum, "path": alias})
+    (d.output / "altered.json").write_text(json.dumps(manifest))
+    result = d.cli("verify-manifest", "--manifest", "out/altered.json", "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["ok"] is False
+
+
+def summary_channel_preserves_control_inputs(d):
+    d.path.write_text(json.dumps({"name": "protected inputs", "setup": "touch marker",
+                                 "tests": [file_case("ok")]}))
+    base = ("run", str(d.path), "--json", "--output-dir", "out")
+    identity_options = identity(d)
+    subject = d.cwd / "context.json"
+    subject.write_text('{"run_id":"workflow-42"}')
+    for selected, options in (("suite.json", ()), ("identity.json", identity_options),
+                              ("context.json", ("--subject-context", "context.json"))):
+        path = d.cwd / selected
+        original = path.read_bytes()
+        run = d.cli(*base, *options, "--summary-channel-path", selected)
+        assert run.returncode == 2 and json.loads(run.stdout)["ok"] is False
+        assert path.read_bytes() == original and not (d.cwd / "marker").exists()
+
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -1428,7 +1573,10 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           binary_file_comparison, bounded_file_diagnostics, existence_batch_parity, mixed_scheduler_order,
           cli_rejects_ambiguous_flags, invalid_policy_environment, explicit_import_errors, watch_empty_and_missing,
           compare_rejects_inconsistent_observations, comparable_trial_provenance, keep_unreadable_history, cached_report_selection,
-          byte_diff_and_completion, export_command_selection, numeric_tolerance_parity]
+          byte_diff_and_completion, export_command_selection, preserve_unowned_backups,
+          reject_invalid_context_options, receipt_identity_structure, manifest_binds_receipt,
+          cached_projection_integrity, reject_inconsistent_cached_projection, numeric_tolerance_parity, summary_channel_preserves_control_inputs,
+          reject_non_baseline_replacement, manifest_rejects_path_aliases]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

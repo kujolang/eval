@@ -27,7 +27,7 @@ Complete reference for the `eval.json` suite configuration format.
 | `policy_stage_overlays` | object | No | `{}` | Stage-specific policy overrides keyed by `local`, `ci`, `release` (selected via `--policy-stage` or `KUJO_EVAL_POLICY_STAGE`) |
 | `stop_on_failure` | bool | No | `false` | Halt suite on first failure |
 | `history_retention_runs` | int | No | `200` | Max entries retained in `history.json` |
-| `aux_artifact_retention_files` | int | No | `25` | Max auxiliary backup artifacts (`*.bak`) retained in output dir |
+| `aux_artifact_retention_files` | int | No | `25` | Maximum retained backups of Eval-owned output artifacts in the output directory |
 | `artifact_checksums` | bool | No | `false` | Include SHA-256 checksums in `artifact-manifest.json` for generated artifacts |
 | `tests` | array | Yes | — | Array of test definitions |
 
@@ -255,7 +255,7 @@ Use `two_files_equal` with `path_a` and `path_b` for exact byte equality. A miss
 | `json_path` | string | Yes | Dotted object keys and nonnegative bracket indices, such as `items[0].ready` or `[0][1]` |
 | `expected` | JSON value | Yes | Value to compare, including an explicit empty string or null |
 | `expected_type` | string | No | `string`, `number`, `int`, `float`, `bool`/`boolean`, `array`, `object`/`dict`, or `null` |
-| `tolerance` | number | No | Nonnegative numeric tolerance for `json_value_equals` |
+| `tolerance` | number | No | Nonnegative numeric tolerance for `json_value_equals` and `command_stdout_json_path_equals` |
 
 Equality preserves JSON value types. A boolean `true` differs from the string `"true"`. Use `number` to accept either integer or floating-point representation. A bad path expression, omitted expectation, or unsupported type name is invalid input. A well-formed path that fails to resolve, a type mismatch, or a value mismatch fails the assertion.
 

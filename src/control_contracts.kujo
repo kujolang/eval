@@ -8,21 +8,6 @@ func iso_at_ms(timestamp_ms) {
     return format_date(seconds, "YYYY-MM-DDTHH:mm:ss") + "Z"
 }
 
-func normalized_subject(subject_context, default_run_id) {
-    subject := {"run_id": default_run_id}
-    if type(subject_context) != "dict" {
-        return subject
-    }
-
-    run_id := normalize_string(dict_get_or(subject_context, "run_id", ""), "")
-    if run_id != "" {subject["run_id"] := run_id}
-    step_id := normalize_string(dict_get_or(subject_context, "step_id", ""), "")
-    if step_id != "" {subject["step_id"] := step_id}
-    attempt_id := normalize_string(dict_get_or(subject_context, "attempt_id", ""), "")
-    if attempt_id != "" {subject["attempt_id"] := attempt_id}
-    return subject
-}
-
 export func load_subject_context(path, default_run_id) {
     requested_path := normalize_string(path, "")
     if requested_path == "" {
@@ -45,20 +30,32 @@ export func load_subject_context(path, default_run_id) {
         return make_result(false, "Subject context must be a JSON object: " + requested_path, {"path": requested_path})
     }
 
-    subject := normalized_subject(payload, default_run_id)
+    subject := {"run_id": default_run_id}
+    for key in ["run_id", "step_id", "attempt_id"] {
+        if has_key(payload, key) == 1 {
+            label := normalize_string(payload[key], "")
+            if label == "" {
+                return make_result(false, "Subject context " + key + " must be a non-empty string", {"path": requested_path})
+            }
+            subject[key] := label
+        }
+    }
     input_evidence_ids := dict_get_or(payload, "input_evidence_ids", [])
     if type(input_evidence_ids) != "array" {
         return make_result(false, "Subject context input_evidence_ids must be an array", {"path": requested_path})
     }
     clean_ids := []
-    i := 0
-    while i < len(input_evidence_ids) {
-        entry := input_evidence_ids[i]
-        if type(entry) != "string"||trim(entry) == "" {
+    seen := {}
+    for entry in input_evidence_ids {
+        if type(entry) != "string" || trim(entry) == "" {
             return make_result(false, "Subject context input_evidence_ids must contain non-empty strings", {"path": requested_path})
         }
-        clean_ids = push(clean_ids, trim(entry))
-        i = i + 1
+        id := trim(entry)
+        if has_key(seen, id) == 1 {
+            return make_result(false, "Subject context input_evidence_ids must be unique", {"path": requested_path})
+        }
+        seen[id] := true
+        clean_ids = push(clean_ids, id)
     }
 
     return make_result(true, "", {
@@ -71,6 +68,7 @@ export func make_evidence_ref(id, kind, path, media_type, subject, created_at) {
     integrity := {"status": "unverified"}
     digest := hash_artifact_file(path)
     if digest != "" { integrity = {"status": "sha256", "sha256": digest} }
+    if id == "" { id = evidence_ref_id(subject, kind, path, digest) }
     return {
         "schema": "kujo.evidence-ref/v1",
         "id": id,
@@ -84,7 +82,19 @@ export func make_evidence_ref(id, kind, path, media_type, subject, created_at) {
     }
 }
 
-export func build_evaluation_result(results_data, config_path, subject_data, started_ms, finished_ms, evidence_refs) {
+func evidence_ref_id(subject, kind, path, digest) {
+    return "ev_" + substring(sha256(to_json([subject, kind, path, digest])), 0, 24)
+}
+
+export func with_evidence_refs(payload, evidence_refs) {
+    evidence := []
+    for entry in evidence_refs {
+        if type(entry) == "dict" { evidence = push(evidence, {"$ref": dict_get_or(entry, "id", "")}) }
+    }
+    return {...payload, "evidence": evidence, "evidence_refs": evidence_refs}
+}
+
+export func workflow_outcome(results_data) {
     if type(results_data) != "dict" { results_data = {} }
     failed := get(results_data, "failed", 0)
     verdict := verdict_for(results_data)
@@ -97,49 +107,40 @@ export func build_evaluation_result(results_data, config_path, subject_data, sta
         execution_status = "blocked"
         if get(results_data, "execution_errors", 0) > 0 {execution_status = "error"}
     }
+    gate_failures := get(results_data, "gate_failures", failed)
+    return {
+        "verdict": verdict, "evaluation_status": execution_status, "severity": severity,
+        "checks": {
+            "passed": get(results_data, "passed", 0), "failed": gate_failures,
+            "warned": failed - gate_failures, "skipped": get(results_data, "skipped", 0)
+        }
+    }
+}
+
+export func build_evaluation_result(results_data, config_path, subject_data, started_ms, finished_ms, evidence_refs) {
     config_sha256 := get(results_data, "definition_sha256", "")
     if config_sha256 == "" && path_exists(config_path) == true {
         try { config_sha256 = sha256(read_selected_text(config_path, 1048576)) } except err { config_sha256 = "" }
     }
     evaluator := {"name": "eval", "version": "2.0.0"}
     if config_sha256 != "" { evaluator["configuration_sha256"] := config_sha256 }
-    gate_failures := get(results_data, "gate_failures", failed)
 
     subject := dict_get_or(subject_data, "subject", {})
     run_id := normalize_string(dict_get_or(subject, "run_id", ""), "")
     step_id := normalize_string(dict_get_or(subject, "step_id", ""), "")
     attempt_id := normalize_string(dict_get_or(subject, "attempt_id", ""), "")
-    result_id := "er_" + substring(sha256(run_id + "::" + step_id + "::" + attempt_id + "::" + config_sha256 + "::" + to_string(finished_ms)), 0, 24)
+    result_id := "er_" + substring(sha256(to_json([run_id, step_id, attempt_id, config_sha256, finished_ms])), 0, 24)
 
-    evidence := []
-    i := 0
-    while i < len(evidence_refs) {
-        entry := evidence_refs[i]
-        if type(entry) == "dict" {
-            evidence = push(evidence, {"$ref": dict_get_or(entry, "id", "")})
-        }
-        i = i + 1
-    }
-
-    return {
+    payload := {
         "schema": "kujo.evaluation-result/v1",
         "result_id": result_id,
         "evaluator": evaluator,
         "subject": subject,
-        "verdict": verdict,
-        "evaluation_status": execution_status,
-        "severity": severity,
-        "checks": {
-            "passed": get(results_data, "passed", 0),
-            "failed": gate_failures,
-            "warned": failed - gate_failures,
-            "skipped": get(results_data, "skipped", 0)
-        },
+        ...workflow_outcome(results_data),
         "started_at": iso_at_ms(started_ms),
         "finished_at": iso_at_ms(finished_ms),
         "input_evidence_ids": dict_get_or(subject_data, "input_evidence_ids", []),
-        "evidence": evidence,
-        "evidence_refs": evidence_refs,
         "annotations": []
     }
+    return with_evidence_refs(payload, evidence_refs)
 }

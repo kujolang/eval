@@ -473,7 +473,7 @@ Top-level optional controls for enterprise rollout:
 | `policy_profile` | string | `""` | Preset security/governance baseline (`strict-ci`, `local-dev`, `release-gate`) |
 | `policy_stage_overlays` | object | `{}` | Stage-specific policy overrides keyed by `local`, `ci`, `release` (selected with `--policy-stage`) |
 | `history_retention_runs` | int | `200` | Maximum entries retained in `history.json` |
-| `aux_artifact_retention_files` | int | `25` | Maximum retained auxiliary backup artifacts (`*.bak`) |
+| `aux_artifact_retention_files` | int | `25` | Maximum retained backups of Eval-owned output artifacts |
 | `artifact_checksums` | bool | `false` | Include SHA-256 checksums in `artifact-manifest.json` |
 
 Run/report outputs now include:

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Preserve operator backups and prevent the machine summary from overwriting active suite or identity inputs.
+- Check portable verdicts against saved observations, refresh evidence references after cached rendering, and include receipts in artifact checksums.
+- Validate structured subject context and recorded receipts against their identity contracts. Apply numeric tolerance consistently to file and command JSON assertions.
+- Bound comparison reads, reject manifest path aliases, and require an actual baseline envelope before replacing it.
+
 - Reject ambiguous CLI arguments and invalid policy stages before running a suite. Validate explicit imports and surface missing or empty watched configurations.
 - Reject inconsistent saved case evidence in comparisons and baselines. Identify interrupted trials and live, replay, model or experiment differences.
 - Bind cached reports to the selected suite and reject execution flags on cached evidence. Preserve unreadable history, compare binary files by byte content, and export only enabled command cases with single-line labels.

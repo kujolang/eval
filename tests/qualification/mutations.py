@@ -36,6 +36,11 @@ MUTATIONS = [
      'if prior_history["ok"] == false { print(to_json(prior_history)); exit(2) }',
      'if prior_history["ok"] == false { prior_history = make_result(true, "", {"entries": []}) }',
      "keep_unreadable_history"),
+    ("ignore-cached-projection-disagreement", "main.kujo",
+     "if get(projection, key, null) != outcome[key] {", "if false {",
+     "reject_inconsistent_cached_projection"),
+    ("skip-receipt-identity-validation", "src/receipt.kujo",
+     "if !valid_recorded_identity(identity) {", "if false {", "receipt_identity_structure"),
 ]
 
 def main():
