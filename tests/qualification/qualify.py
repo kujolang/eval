@@ -595,6 +595,8 @@ def baseline_archive_integrity(d):
 def reject_non_run_inputs(d):
     d.run([file_case("first")], "--output-dir", "out", "--artifact-checksums")
     source = "out/last_run.json"
+    (d.cwd / "selected.json").symlink_to(source)
+    assert d.cli("compare", source, "selected.json").returncode == 0
     for artifact in ("out/artifact-manifest.json", "out/evaluation-result.json"):
         assert d.cli("compare", source, artifact).returncode == 2
     broken = json.loads(d.read("last_run.json"))

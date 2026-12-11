@@ -1159,8 +1159,9 @@ func show_rendered_report(flags, results, save_data, report_format, loaded_from_
 func read_comparison_input(path, read_archive_source) {
     try {
         if !path_is_file(path) { return make_result(false, "Comparison input must be a regular file", {}) }
-        if file_size(path) > 67108864 { return make_result(false, "Comparison input exceeds 64 MiB", {}) }
-        raw := read_selected_text(path, 67108864)
+        bytes := file_size(path)
+        if bytes > 67108864 { return make_result(false, "Comparison input exceeds 64 MiB", {}) }
+        raw := read_selected_text(path, to_int(max(1, bytes)))
         value := parse_json(raw)
         if type(value) != "dict" { return make_result(false, "Expected a result object", {}) }
         result := value
