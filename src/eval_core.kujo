@@ -1532,6 +1532,9 @@ export func index_case_results(data) {
 	states := case_outcome_states()
 	index := {}
 	counts := {"passed": 0, "failed": 0, "skipped": 0}
+	digests := []
+	if modern { digests = range(0, len(rows)) }
+	digest_index := 0
 	for row in rows {
 		if type(row) != "dict" { return make_result(false, "Comparison input contains a malformed case result", {}) }
 		explicit := get(row, "outcome", "")
@@ -1548,13 +1551,16 @@ export func index_case_results(data) {
 		if modern {
 			passed := get(row, "passed", null)
 			skipped := get(row, "skipped", null)
-			if get(row, "id", "") == "" || !valid_digest(get(row, "definition_sha256", "")) || trial > recorded_trials {
+			case_digest := get(row, "definition_sha256", "")
+			if get(row, "id", "") == "" || type(case_digest) != "string" || byte_length(case_digest) != 64 || trial > recorded_trials {
 				return make_result(false, "Invalid canonical case definition or trial identity: " + id, {})
 			}
 			if type(passed) != "bool" || type(skipped) != "bool" ||
 				passed != (explicit == "passed") || skipped != (explicit == "skipped") {
 				return make_result(false, "Contradictory outcome flags for case: " + id, {})
 			}
+			digests[digest_index] = case_digest
+			digest_index = digest_index + 1
 			if has_key(counts, explicit) == 1 { counts[explicit] := counts[explicit] + 1 }
 		}
 		key := to_json([id, trial])
@@ -1562,6 +1568,10 @@ export func index_case_results(data) {
 		index[key] := row
 	}
 	if modern {
+		// Width is checked per row above. One alphabet check avoids a regex call for every case.
+		if regex_match(join(digests, ""), "[^a-f0-9]") {
+			return make_result(false, "Invalid canonical case definition digest", {})
+		}
 		for field in keys(counts) {
 			observed := get(data, field, null)
 			if type(observed) != "int" || observed != counts[field] {

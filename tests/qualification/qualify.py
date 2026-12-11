@@ -1268,7 +1268,9 @@ def compare_rejects_inconsistent_observations(d):
     assert run.returncode == 0
     source = "out/last_run.json"
     for field, value in (("counts", None), ("passed", False), ("skipped", True),
-                         ("definition_sha256", ""), ("id", ""), ("trial", 2)):
+                         ("definition_sha256", ""), ("definition_sha256", "g" * 64),
+                         ("definition_sha256", "é" * 32), ("definition_sha256", "a" * 63 + "\n"),
+                         ("id", ""), ("trial", 2)):
         saved = json.loads(d.read("last_run.json"))
         if field == "counts":
             saved["data"].update(passed=2, skipped=0)
