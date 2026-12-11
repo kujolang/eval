@@ -690,6 +690,23 @@ def interchange_missing_case_evidence(d):
     assert "case evidence" in xml.find("testcase/error").attrib["message"]
     assert d.read("last_run.json") == original
 
+def interchange_preserves_failed_acceptance_gate(d):
+    d.output.mkdir()
+    saved = {"ok": True, "error": "", "data": {
+        "suite_name": "cohort", "total": 1, "passed": 1, "failed": 0, "skipped": 0,
+        "gate": {"verdict": "fail", "reason": "one or more trials failed"},
+        "test_results": [{"name": "last trial", "outcome": "passed", "passed": True}]}}
+    (d.output / "last_run.json").write_text(json.dumps(saved))
+    for fmt in ("tap", "junit"):
+        result = d.cli("report", "--output-dir", "out", "--format", fmt, "--json")
+        assert result.returncode == 0, result.stdout
+    tap = d.read("eval-report.tap").splitlines()
+    assert tap[:2] == ["1..2", "ok 1 - last trial"]
+    assert tap[2].startswith("not ok 2 - Eval acceptance gate")
+    xml = ElementTree.fromstring(d.read("eval-report.xml"))
+    assert xml.attrib["tests"] == "2" and xml.attrib["errors"] == "1"
+    assert xml.find("testcase[@name='Eval acceptance gate']/error") is not None
+
 def markdown_table_boundaries(d):
     check = file_case("verify | record\nsecond line", False)
     run, data = d.run([check], "--output-dir", "out", name="suite | café\r\nnext line")
@@ -1753,6 +1770,7 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           dependency_order, retry_suite_binding, cohort_projection, watch_resume,
           baseline_archive_integrity, reject_non_run_inputs, compare_execution_controls, retry_case_identity,
           junit_character_roundtrip, tap_case_labels, interchange_missing_case_evidence,
+          interchange_preserves_failed_acceptance_gate,
           markdown_table_boundaries, html_escaped_case_details, report_format_validation,
           clean_machine_report_stdout, incremental_renderer_version,
           cached_receipt_binding, receipt_aggregate_consistency, receipt_cohort_consistency,

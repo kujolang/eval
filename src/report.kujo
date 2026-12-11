@@ -3,11 +3,11 @@
 # Generates a markdown report summarizing eval suite results,
 # including pass/fail counts, per-test details, and timing info.
 
-from src.common import single_line, dict_get_or, normalize_string, contains_text, make_result
-from src.outcome import case_outcome, percent, status_for, exit_for
+from src.common import single_line, dict_get_or, normalize_string, contains_text, make_result, normalize_array
+from src.outcome import case_outcome, valid_case_outcome, percent, status_for, exit_for
 
 # Bump when changes to a renderer can invalidate previously cached bytes.
-REPORT_RENDERER_VERSION := 2
+REPORT_RENDERER_VERSION := 3
 
 func markdown_cell(text) {
 	if !regex_match(text, "[\\r\\n\\\\|]") { return text }
@@ -256,8 +256,9 @@ func build_report_section_signatures(results_data, fmt) {
 	if fmt == "md" {
 		failed_entries := []
 		for entry in tests {
-			if type(entry) == "dict" && get(entry, "passed", false) == false {
-				failed_entries = push(failed_entries, entry)
+			if type(entry) == "dict" {
+				state := report_case_state(entry)
+				if state != "passed" && state != "skipped" { failed_entries = push(failed_entries, entry) }
 			}
 		}
 
@@ -274,8 +275,12 @@ func build_report_section_signatures(results_data, fmt) {
 			"passed": get(fields, "passed", 0),
 			"failed": get(fields, "failed", 0),
 			"skipped": get(fields, "skipped", 0),
+			"total": get(fields, "total", null),
+			"timestamp": get(fields, "timestamp", ""),
 			"duration_ms": get(fields, "duration_ms", 0),
 			"parallel_mode": get(fields, "parallel_mode", ""),
+			"parallel_requested": get(fields, "parallel_requested", false),
+			"parallel_used": get(fields, "parallel_used", false),
 			"parallel_workers": get(fields, "parallel_workers", 1),
 			"parallel_prefetched_files": get(fields, "parallel_prefetched_files", 0),
 			"cache_metric_candidates": get(fields, "cache_metric_candidates", 0),
@@ -359,15 +364,18 @@ export func save_report_with_options(results, output_dir, report_name, format, o
 	fmt := normalize_string(format, "md")
 	incremental_mode := dict_get_or(options, "incremental_mode", false) == true
 
+	ext := report_format_extension(fmt)
+	filename := normalize_string(report_name, "report")
+	if filename == "." || filename == ".." || contains_text(filename, "/") || contains_text(filename, "\\") {
+		return make_result(false, "Report name must be a single filename", {"path": ""})
+	}
+	if !ends_with(filename, ext) { filename = filename + ext }
 	if path_exists(dir) == false {
 		try { create_dir(dir) } except err {
 			return make_result(false, "Failed to create output directory: " + dir, {"path": ""})
 		}
 	}
 
-	ext := report_format_extension(fmt)
-	filename := normalize_string(report_name, "report")
-	if contains_text(filename, ext) == false { filename = filename + ext }
 	file_path := dir + "/" + filename
 	cache_path := file_path + ".cache.json"
 	section_signatures := {}
@@ -498,6 +506,7 @@ func xml_escape_attribute(text) {
 func interchange_outcome(row) {
 	if type(row) != "dict" { return "failed" }
 	state := report_case_state(row)
+	if !valid_case_outcome(state) { return "evaluator_error" }
 	if get(row, "requirement", "") == "informational" && state == "failed" { return "skipped" }
 	return state
 }
@@ -508,17 +517,20 @@ func interchange_text(row, key, fallback) {
 }
 
 # An aggregate cannot stand in for absent testcase records in interchange reports.
-func interchange_gate_error(results, rows, errors) {
-	if dict_get_or(results, "total", len(rows)) != len(rows) {
+func interchange_gate_error(results, rows, failures, errors) {
+	if type(dict_get_or(results, "test_results", [])) != "array" ||
+		dict_get_or(results, "total", len(rows)) != len(rows) {
 		return "Missing or inconsistent case evidence"
 	}
-	if exit_for(results) == 2 && errors == 0 { return "Evaluation inconclusive" }
+	code := exit_for(results)
+	if code == 2 && errors == 0 { return "Evaluation inconclusive" }
+	if code == 1 && failures == 0 && errors == 0 { return "Evaluation acceptance gate failed" }
 	return ""
 }
 
 export func generate_junit_report(results) {
 	suite_name := xml_escape_attribute(normalize_string(dict_get_or(results, "suite_name", ""), "Eval Suite"))
-	rows := dict_get_or(results, "test_results", [])
+	rows := normalize_array(dict_get_or(results, "test_results", []))
 	failures := 0
 	skips := 0
 	errors := 0
@@ -542,7 +554,7 @@ export func generate_junit_report(results) {
 		}
 		lines = push(lines, testcase + "  </testcase>\n")
 	}
-	gate_error := interchange_gate_error(results, rows, errors)
+	gate_error := interchange_gate_error(results, rows, failures, errors)
 	total := len(rows)
 	if gate_error != "" {
 		total = total + 1
@@ -556,8 +568,9 @@ export func generate_junit_report(results) {
 }
 
 export func generate_tap_report(results) {
-	rows := dict_get_or(results, "test_results", [])
+	rows := normalize_array(dict_get_or(results, "test_results", []))
 	lines := []
+	failures := 0
 	errors := 0
 	index := 0
 	for row in rows {
@@ -570,13 +583,14 @@ export func generate_tap_report(results) {
 		else if state == "skipped" || state == "blocked" || state == "not_executed" {
 			lines = push(lines, "ok " + label + " # SKIP " + state + "\n")
 		} else {
-			if state != "failed" { errors = errors + 1 }
+			if state == "failed" { failures = failures + 1 }
+			else { errors = errors + 1 }
 			message := interchange_text(row, "message", "")
 			lines = push(lines, "not ok " + label + "\n" +
 				"  ---\n  message: " + to_json(message) + "\n  outcome: " + state + "\n  ...\n")
 		}
 	}
-	gate_error := interchange_gate_error(results, rows, errors)
+	gate_error := interchange_gate_error(results, rows, failures, errors)
 	total := len(rows)
 	if gate_error != "" {
 		total = total + 1
@@ -802,18 +816,20 @@ export func write_github_summary(results) {
 	total := dict_get_or(results_data, "total", 0)
 	duration := dict_get_or(results_data, "duration_ms", 0)
 
-	icon := "✅"
-	if failed > 0 { icon = "❌" }
+	status := status_for(results_data)
+	icon := "⚠️"
+	if status == "PASS" { icon = "✅" }
+	if status == "FAIL" { icon = "❌" }
 
-	md := "## " + icon + " Eval Results: " + suite_name + "\n\n"
+	md := "\n## " + icon + " Eval Results: " + single_line(suite_name) + "\n\n"
 	md = md + "| Metric | Value |\n|--------|-------|\n"
-	md = md + "| Verdict | " + status_for(results_data) + " |\n"
+	md = md + "| Verdict | " + status + " |\n"
 	md = md + "| Total | " + to_string(total) + " |\n"
 	md = md + "| Passed | " + to_string(passed) + " |\n"
 	md = md + "| Failed | " + to_string(failed) + " |\n"
 	md = md + "| Duration | " + to_string(duration) + "ms |\n"
 
-	try { write_file(summary_env, md) } except err {
+	try { append_file(summary_env, md) } except err {
 		return make_result(false, "Failed to write GitHub summary", {})
 	}
 	return make_result(true, "", {"message": "GitHub step summary written"})

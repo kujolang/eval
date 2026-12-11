@@ -15,7 +15,7 @@ test_setup {
 	from src.checks import check_directory_diff, check_snapshot_matches, run_shell, run_shell_timed
 	from src.checks import check_file_matches_glob, check_output_matches_glob, check_json_value_equals, check_file_size_greater_than
 	from src.snapshot import save_snapshot, compare_snapshot, list_snapshots, delete_snapshot
-	from src.report import generate_markdown_report, generate_junit_report, generate_tap_report, save_report, print_report
+	from src.report import generate_markdown_report, generate_junit_report, generate_tap_report, save_report, save_report_with_options, print_report, write_github_summary
 	from src.common import make_result, make_success_result, make_error_result, contains_text, dict_get_or
 }
 
@@ -726,6 +726,60 @@ test "generate_markdown_report handles all passed" {
 
 	report := generate_markdown_report(results)
 	assert_true(contains(report, "ALL PASSED") == 1)
+}
+
+test "interchange reports retain a failing gate when the visible case passed" {
+	row := {"name": "last trial", "outcome": "passed", "passed": true}
+	fixture := {"total": 1, "passed": 1, "gate": {"verdict": "fail"}, "test_results": [row]}
+	xml := generate_junit_report(fixture)
+	tap := generate_tap_report(fixture)
+	assert_true(contains_text(xml, "tests=\"2\" failures=\"0\" skipped=\"0\" errors=\"1\""))
+	assert_true(contains_text(xml, "Evaluation acceptance gate failed"))
+	assert_true(contains_text(tap, "1..2\nok 1 - last trial\nnot ok 2"))
+
+	fixture["test_results"] = "invalid evidence"
+	assert_true(contains_text(generate_tap_report(fixture), "Missing or inconsistent case evidence"))
+}
+
+test "report paths use their format suffix and summary cache reflects rendered fields" {
+	dir := ".eval_report_boundary_out"
+	for leaf in ["report.md-copy.md", "report.md-copy.md.cache.json", "report.md-copy.md.bak"] {
+		path := path_join(dir, leaf)
+		if path_exists(path) { remove_test_path(path) }
+	}
+	if path_exists(dir) { remove_test_path(dir) }
+	fixture := {"suite_name": "fixture", "passed": 1, "failed": 0, "total": 1, "timestamp": "first", "test_results": []}
+	options := {"incremental_mode": true}
+	first := save_report_with_options(fixture, dir, "report.md-copy", "md", options)
+	assert_true(first["ok"])
+	assert_true(ends_with(first["data"]["path"], "report.md-copy.md"))
+	assert_false(save_report(fixture, dir, "nested/report", "md")["ok"])
+
+	fixture["timestamp"] = "second"
+	updated := save_report_with_options(fixture, dir, "report.md-copy", "md", options)
+	assert_true(updated["ok"])
+	assert_true(contains(updated["data"]["changed_sections"], "summary"))
+	assert_true(contains_text(updated["data"]["report"], "second"))
+	for leaf in ["report.md-copy.md", "report.md-copy.md.cache.json", "report.md-copy.md.bak"] {
+		remove_test_path(path_join(dir, leaf))
+	}
+	remove_test_path(dir)
+}
+
+test "GitHub summaries append and display the acceptance verdict" {
+	path := ".eval_github_summary_fixture.md"
+	if path_exists(path) { remove_test_path(path) }
+	write_file(path, "Existing summary")
+	previous := env("GITHUB_STEP_SUMMARY")
+	env_set("GITHUB_STEP_SUMMARY", path)
+	fixture := {"suite_name": "First\nSecond", "passed": 1, "failed": 0, "total": 1, "gate": {"verdict": "fail"}}
+	result := write_github_summary(fixture)
+	env_set("GITHUB_STEP_SUMMARY", previous)
+	assert_true(result["ok"])
+	text := read_file(path)
+	assert_true(contains_text(text, "Existing summary\n## ❌ Eval Results: First Second"))
+	assert_true(contains_text(text, "| Verdict | FAIL |"))
+	remove_test_path(path)
 }
 
 test "generate_junit_report conforms to expected structure" {

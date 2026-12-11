@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Retain failed aggregate acceptance verdicts in JUnit, TAP, and GitHub summaries.
+- Report accurate incremental Markdown summary changes and require a single report filename.
+- Namespace Watchdog event IDs by trace and bound projected text labels.
+
 - Preserve inherited suite policy settings in partial stage overlays. Reject malformed overlay keys and invalid command execution budgets.
 - Account for unavailable prerequisites in dry runs. Honor cleanup failures when scheduling dependents and stopping after failure.
 - Validate JSON shape keys, environment expectations and expected exit statuses before evaluation. Compare environment values exactly.

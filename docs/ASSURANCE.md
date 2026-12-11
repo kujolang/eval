@@ -33,6 +33,11 @@ A cached report checks that a present receipt binds the saved run, including the
 
 Fresh and cached machine summaries carry the same verdict, outcomes, trial counts, and rates. The compact terminal summary shows the planned and executed assertion rates. The executed rate is `n/a` when no assertions completed.
 
+JUnit and TAP include a synthetic acceptance gate error when the suite failed
+without a corresponding failed case in the visible rows. Incremental Markdown
+reports track rendered totals, timestamps, and parallel status. The report API
+accepts a single filename within its output directory.
+
 For completed `run` and `report` commands, JUnit, TAP, and NDJSON go to standard output without progress lines or a save notice. Redirect that output or read the matching artifact. `--json` takes precedence and emits the CLI result envelope. For `run`, `--summary-only` prints the compact summary in place of the selected report. NDJSON contains one record per case. Read `summary.json` or `cli-summary.json` for the gate and coverage. An unsupported or missing `--format` value exits 2 before executing a suite.
 
 JUnit and TAP emit a synthetic case error when a saved aggregate declares a different number of cases than the number of retained case rows. TAP uses the emitted row count in its plan, and only Eval emits skip directives. A successfully rendered report can still contain failed or incomplete checks. The saved historical record is preserved.
