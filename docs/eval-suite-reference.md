@@ -246,6 +246,19 @@ Use `two_files_equal` with `path_a` and `path_b` for exact byte equality. A miss
 | `required_keys` | array | No | Required top-level keys |
 | `shape` | string | No | Comma-separated key names (alternative to `required_keys`) |
 
+### `json_value_equals` and `command_stdout_json_path_equals`
+
+`json_value_equals` reads a JSON file selected by `path` or an inline JSON string supplied as `json`. The command variant reads complete stdout from a successful `command`.
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `json_path` | string | Yes | Dotted object keys and nonnegative bracket indices, such as `items[0].ready` or `[0][1]` |
+| `expected` | JSON value | Yes | Value to compare, including an explicit empty string or null |
+| `expected_type` | string | No | `string`, `number`, `int`, `float`, `bool`/`boolean`, `array`, `object`/`dict`, or `null` |
+| `tolerance` | number | No | Nonnegative numeric tolerance for `json_value_equals` |
+
+Equality preserves JSON value types. A boolean `true` differs from the string `"true"`. Use `number` to accept either integer or floating-point representation. A bad path expression, omitted expectation, or unsupported type name is invalid input. A well-formed path that fails to resolve, a type mismatch, or a value mismatch fails the assertion.
+
 ### `snapshot_matches`
 
 ```json
@@ -287,6 +300,12 @@ Choose one observation source. Eval selects `content`, then `path`, then `comman
 |-------|------|----------|-------------|
 | `dir_a` | string | Yes | First directory to compare |
 | `dir_b` | string | Yes | Second directory to compare |
+
+Eval compares the trees recursively, including empty directories, entry types, regular-file sizes, and SHA-256 digests. Difference lists contain sorted paths relative to each root. A tree with unreadable entries, symbolic links, more than 10,000 entries, or more than 256 MiB of file data produces an evaluator error. Run the comparison against a stable tree.
+
+### `directory_contains`
+
+Use `dir` for the directory, optional `pattern` for a case-sensitive filename substring, and optional `min_files` for the minimum number of matches (default 1). Only direct regular files count. Subdirectories and symbolic links do not count. An incomplete listing produces an evaluator error.
 
 ## Report Format
 

@@ -387,8 +387,10 @@ def minimum_trials(d):
     policy = {"minimum_trials": 2}
     run, data = d.run(checks, "--output-dir", "out", acceptance=policy)
     assert run.returncode == 2 and data["trial_summary"]["recorded"] == 1
+    assert d.cli("verify-receipt", "out/eval-receipt.json").returncode == 0
     run, data = d.run(checks, "--output-dir", "out", "--repeat", "2", acceptance=policy)
     assert run.returncode == 0 and data["trial_summary"]["passed"] == 2
+    assert d.cli("verify-receipt", "out/eval-receipt.json").returncode == 0
 
 def strict_negative_absence(d):
     check = {"name": "no marker in required log", "check": "file_does_not_contain",
@@ -773,6 +775,117 @@ def receipt_aggregate_consistency(d):
     check = d.cli("verify-receipt", "out/eval-receipt.json")
     assert check.returncode == 2 and "aggregates" in json.loads(check.stdout)["error"]
 
+def rewrite_bound_result(d, saved, receipt):
+    encoded = json.dumps(saved).encode()
+    (d.output / "last_run.json").write_bytes(encoded)
+    (d.output / "eval-receipt.json").write_text(json.dumps(
+        {**receipt, "result_sha256": digest(encoded)}))
+    return d.cli("verify-receipt", "out/eval-receipt.json")
+
+def receipt_cohort_consistency(d):
+    # A real failed cohort should verify. A conflicting redundant projection should fail.
+    run, _ = d.run([file_case("failure", False)], "--output-dir", "out", "--repeat", "2")
+    assert run.returncode == 1
+    receipt = json.loads(d.read("eval-receipt.json"))
+    assert d.cli("verify-receipt", "out/eval-receipt.json").returncode == 0
+    original = d.read("last_run.json")
+    saved = json.loads(original)
+    saved["data"]["trials"][0]["test_results"][0]["message"] = "conflicting observation"
+    check = rewrite_bound_result(d, saved, receipt)
+    assert check.returncode == 2, check.stdout
+    saved = json.loads(original)
+    saved["data"]["trial_summary"]["failed"] = 0
+    check = rewrite_bound_result(d, saved, receipt)
+    assert check.returncode == 2, check.stdout
+    saved = json.loads(original)
+    saved["data"]["gate"]["verdict"] = "inconclusive"
+    check = rewrite_bound_result(d, saved, {**receipt, "gate": saved["data"]["gate"]})
+    assert check.returncode == 2, check.stdout
+
+def receipt_attempt_consistency(d):
+    case = command_case("retry", "test -f marker || (touch marker && false)", retry=1)
+    run, data = d.run([case], "--output-dir", "out")
+    assert run.returncode == 0 and data["test_results"][0]["recovered_after_retry"]
+    receipt = json.loads(d.read("eval-receipt.json"))
+    assert d.cli("verify-receipt", "out/eval-receipt.json").returncode == 0
+    original = d.read("last_run.json")
+    saved = json.loads(original)
+    saved["data"]["test_results"][0]["attempts"].pop()
+    check = rewrite_bound_result(d, saved, receipt)
+    assert check.returncode == 2, check.stdout
+    saved = json.loads(original)
+    saved["data"]["test_results"][0]["recovered_after_retry"] = False
+    check = rewrite_bound_result(d, saved, receipt)
+    assert check.returncode == 2, check.stdout
+    restored = json.loads(original)
+    resources = {**receipt["resources"], "input_tokens": 17}
+    check = rewrite_bound_result(d, restored, {**receipt, "resources": resources})
+    assert check.returncode == 2, check.stdout
+
+def directory_tree_evidence(d):
+    check = {"name": "tree", "check": "directory_diff", "params": {"dir_a": "a", "dir_b": "b"}}
+    for tree in ("a", "b"):
+        nested = d.cwd / tree / "nested"
+        nested.mkdir(parents=True)
+        (nested / "artifact").write_bytes(b"\x00\xfe\x03")
+    run, _ = d.run([check], "--output-dir", "out")
+    assert run.returncode == 0
+    (d.cwd / "b/nested/artifact").write_bytes(b"\x00\xff\x03")
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 1 and data["test_results"][0]["details"]["different"] == ["nested/artifact"]
+    (d.cwd / "b/nested/empty").mkdir()
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 1 and data["test_results"][0]["details"]["only_in_b"] == ["nested/empty"]
+    (d.cwd / "b/alias").symlink_to("nested")
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["evaluator_error"] == 1
+
+def directory_file_count(d):
+    (d.cwd / "fixture/child").mkdir(parents=True)
+    check = {"name": "files", "check": "directory_contains", "params": {"dir": "fixture"}}
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 1 and data["test_results"][0]["details"]["matched"] == 0
+    (d.cwd / "fixture/data").touch()
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 0 and data["test_results"][0]["details"]["matched"] == 1
+    check["params"]["min_files"] = -1
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+
+def json_numeric_type_evidence(d):
+    samples = [(4.5, "int", 1), (4, "float", 1), (4.5, "number", 0),
+               (4, "int", 0), (4.5, "float", 0)]
+    for expected, kind, status in samples:
+        body = json.dumps({"values": [expected]})
+        case = {"name": "numeric shape", "check": "json_value_equals", "params": {
+            "json": body, "json_path": "values[0]", "expected": expected, "expected_type": kind}}
+        run, _ = d.run([case], "--output-dir", "out")
+        assert run.returncode == status, (kind, expected, run.stdout)
+    case["params"].update(expected_type="integer_typo")
+    run, data = d.run([case], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+
+def json_oracle_definition_evidence(d):
+    case = {"name": "literal JSON", "check": "json_value_equals", "params": {
+        "json": '{"items":[{"flag":true,"empty":""}]}', "json_path": "items[0].flag", "expected": "true"}}
+    run, _ = d.run([case], "--output-dir", "out")
+    assert run.returncode == 1, run.stdout
+    case["check"] = "command_stdout_json_path_equals"
+    case["params"].update(command="touch observed", json_path="items[0]flag", expected=True)
+    run, data = d.run([case], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+    assert not (d.cwd / "observed").exists()
+    case["check"] = "json_value_equals"
+    case["params"].update(json_path="items[0].empty")
+    del case["params"]["expected"]
+    run, data = d.run([case], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+    lint = d.cli("lint", str(d.path), "--json")
+    assert lint.returncode != 0 and "explicit expected" in lint.stdout
+    case["params"].update(json="[[null]]", json_path="[0][0]", expected=None, expected_type="null")
+    run, _ = d.run([case], "--output-dir", "out")
+    assert run.returncode == 0, run.stdout
+
 def cached_machine_summary(d):
     run, _ = d.run([file_case("pass"), file_case("skip", skip=True)],
                    "--output-dir", "out", "--repeat", "2")
@@ -1084,7 +1197,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           junit_character_roundtrip, tap_case_labels, interchange_missing_case_evidence,
           markdown_table_boundaries, html_escaped_case_details, report_format_validation,
           clean_machine_report_stdout, incremental_renderer_version,
-          cached_receipt_binding, receipt_aggregate_consistency, cached_machine_summary,
+          cached_receipt_binding, receipt_aggregate_consistency, receipt_cohort_consistency,
+          receipt_attempt_consistency, directory_tree_evidence, directory_file_count,
+          json_numeric_type_evidence, json_oracle_definition_evidence, cached_machine_summary,
           cached_report_manifest_integrity, compact_execution_rate, snapshot_literal_bytes,
           snapshot_requires_successful_producer, strict_snapshot_update_modes, snapshot_empty_line_diff,
           snapshot_missing_oracle, snapshot_file_input, command_unavailable_status,

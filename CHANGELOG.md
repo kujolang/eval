@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Verify receipt attempt and trial evidence against the recorded gate. Make directory checks inspect the actual tree or regular-file population, and enforce explicit, typed JSON expectations.
+
 - Speed up HTML, JUnit, TAP, and NDJSON rendering, mixed-suite scheduling, failed-case selection, and backup retention.
 
 - Speed up large-suite execution, linting, dry runs, cached reporting, comparison, and receipt verification. Add a paired CLI benchmark that independently checks result, report, and checksum parity.

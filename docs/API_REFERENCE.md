@@ -70,14 +70,14 @@ Policy helpers normalize `policy_profile` and `path_policy_profile` values into 
 
 ### Data Checks
 - `check_json_matches_shape(params)` — Asserts JSON has required keys
-- `check_json_value_equals(params)` — Asserts JSON path equals value
+- `check_json_value_equals(params)` — Compares the JSON value at a path with an explicit expectation
 - `check_stdout_json_matches_shape(params)` — Asserts command stdout JSON shape
 - `check_command_stdout_json_path_equals(params)` — Asserts command stdout JSON path value
 
 ### Snapshot & Directory
 - `check_snapshot_matches(params)` — Asserts output matches stored snapshot
-- `check_directory_diff(params)` — Asserts two directories identical
-- `check_directory_contains(params)` — Asserts directory contains matching files
+- `check_directory_diff(params)` — Compares bounded directory trees by entry type and regular-file digest
+- `check_directory_contains(params)` — Counts matching regular files immediately inside a directory
 
 ### Environment & Network
 - `check_env_var_equals(params)` — Asserts env var value

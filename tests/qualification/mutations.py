@@ -19,6 +19,16 @@ MUTATIONS = [
     ("ignore-case-regression", "src/eval_core.kujo",
      'if old_state == "passed" && new_state == "failed" { regression = true }',
      'if old_state == "passed" && new_state == "failed" { regression = false }', "swapped"),
+    ("ignore-directory-content", "src/checks.kujo",
+     'else if left[relative] != right[relative] { different = push(different, relative) }',
+     'else if false { different = push(different, relative) }', "directory_tree_evidence"),
+    ("collapse-numeric-types", "src/checks.kujo",
+     'if expected_type == "number" { return actual == "int" || actual == "float" }',
+     'if expected_type == "number" || expected_type == "int" { return actual == "int" || actual == "float" }',
+     "json_numeric_type_evidence"),
+    ("skip-cohort-validation", "src/receipt.kujo",
+     'if !cohort_matches_run(data, rows, lifecycle, policy, coverage_check["gate"]) {',
+     'if false {', "receipt_cohort_consistency"),
 ]
 
 def main():
@@ -41,9 +51,10 @@ def main():
                  "--source-root", folder, "--kujo", args.kujo, "--only", fixture],
                 capture_output=True, text=True, timeout=90, check=False)
             result = json.loads(process.stdout)["results"][0]
-            detected = process.returncode == 1 and result["diagnostic"].startswith(("AssertionError", "KeyError"))
+            diagnostic = result.get("diagnostic", "")
+            detected = process.returncode == 1 and diagnostic.startswith(("AssertionError", "KeyError"))
             report.append({"mutation": label, "fixture": fixture, "detected": detected,
-                           "diagnostic": result["diagnostic"]})
+                           "diagnostic": diagnostic})
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report))
     return int(not all(item["detected"] for item in report))

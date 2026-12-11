@@ -206,7 +206,7 @@
               "env_var_equals", "http_status", "http_body_contains",
               "command_timing_less_than"
             ],
-            "description": "Check type — one of 27 supported assertion types."
+            "description": "Check type. The enum lists the supported assertion types."
           },
           "params": {
             "type": "object",
@@ -236,7 +236,7 @@
           "depends_on": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "Test names this test depends on. If any dependency fails, this test is skipped."
+            "description": "Case names that must pass before this case can execute. An unmet dependency blocks this case."
           }
         }
       }

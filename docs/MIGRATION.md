@@ -13,5 +13,8 @@ Existing suite configuration remains the entry point. `acceptance` defaults to `
 | Compare indicates change whenever aggregate totals change | Use eligibility and case-level transitions. A change of population is visible. |
 | A pinned v1 adapter admits only process exits 0 and 1 | Keep the existing engine pin until the adapter handles 2 as incomplete and validates `indeterminate` separately. |
 | Parallel mixed execution can reorder command and file checks | Suites with potential command or hook effects preserve author order. Independent file-only workloads retain their fast path. |
+| JSON equality coerces values to text or treats `int` and `float` as synonyms | Supply an explicit JSON expectation of the intended type. Use `number` for either numeric representation, and use well-formed dotted keys and bracket indices. |
+| Directory equality checks the immediate filenames and readable text | Compare bounded trees of regular files and directories, including binary contents. Replace symbolic links with regular fixture entries when the contents are part of the assertion. |
+| Receipt digest agreement is enough to verify a repeated run | Retain each trial, its attempts, and the flattened observations. Verification checks whether they agree with the summary and gate. |
 
 Archived suites should be validated offline and left in place. The compatibility harness reads original hashes and invokes configuration admission only. Historical outcomes remain historical. Legacy reports can be rendered and compared descriptively, but they do not gain absent identity or coverage by being read through the current CLI. Choose a fresh output directory and emit a new receipt for a new strict gate.
