@@ -1,10 +1,10 @@
-from src.common import dict_get_or, normalize_string
+from src.common import dict_get_or, normalize_string, normalize_array
 from src.outcome import case_outcome, verdict_for
 
 func safe_id(value, fallback) {
-	text := trim(to_string(value))
+	text := normalize_string(value, "")
 	if text == "" { return fallback }
-	if len(text) > 160 { return substring(sha256(text), 0, 32) }
+	if byte_length(text) > 160 { return substring(sha256(text), 0, 32) }
 	return text
 }
 
@@ -29,8 +29,8 @@ export watchdog_evaluation_events := func(results, correlation) {
 	trace_id := safe_id(dict_get_or(correlation, "trace_id", ""), "")
 	if trace_id == "" { return {"ok": false, "error": "trace_id is required"} }
 	run_id := safe_id(dict_get_or(correlation, "run_id", "eval-run"), "eval-run")
-	parent := dict_get_or(correlation, "parent_span_id", null)
-	suite := normalize_string(dict_get_or(results, "suite_name", "eval-suite"), "eval-suite")
+	parent := safe_id(dict_get_or(correlation, "parent_span_id", null), null)
+	suite := safe_id(dict_get_or(results, "suite_name", "eval-suite"), "eval-suite")
 	refs := [{"type": "run", "id": run_id, "namespace": "eval", "relation": "evaluates"}]
 	target_run := safe_id(dict_get_or(correlation, "target_run_id", ""), "")
 	if target_run != "" { refs = push(refs, {"type": "run", "id": target_run, "namespace": "source", "relation": "evaluated"}) }
@@ -41,29 +41,31 @@ export watchdog_evaluation_events := func(results, correlation) {
 	status := "ok"
 	if verdict == "fail" { status = "error" }
 	if verdict == "inconclusive" { status = "unset" }
+	digest := sha256(to_json([trace_id, run_id, "summary"]))
 	events := [evaluation_event(
-		"eval:" + substring(sha256(run_id + ":summary"), 0, 24), trace_id,
-		substring(sha256(run_id + ":summary"), 0, 16), parent, "eval.suite", status, refs,
+		"eval:" + substring(digest, 0, 24), trace_id,
+		substring(digest, 0, 16), parent, "eval.suite", status, refs,
 		{"evaluation.name": suite, "evaluation.score": passed, "evaluation.score_max": total, "evaluation.passed": (verdict == "pass"), "evaluation.verdict": verdict, "evaluation.failed_count": failed, "evaluation.skipped_count": dict_get_or(results, "skipped", 0)}
 	)]
-	tests := dict_get_or(results, "test_results", [])
+	tests := normalize_array(dict_get_or(results, "test_results", []))
 	limit := len(tests)
 	if limit > 99 { limit = 99 }
 	mut i := 0
 	while i < limit {
 		item := tests[i]
-		name := normalize_string(dict_get_or(item, "name", "check-" + to_string(i + 1)), "check")
+		name := safe_id(dict_get_or(item, "name", "check-" + to_string(i + 1)), "check")
 		outcome := case_outcome(item)
 		item_passed := outcome == "passed"
 		item_skipped := outcome == "skipped"
 		item_status := "unset"
 		if item_passed { item_status = "ok" }
 		else if outcome == "failed" || outcome == "evaluator_error" || outcome == "timed_out" { item_status = "error" }
+		digest := sha256(to_json([trace_id, run_id, "case", i, name]))
 		events = push(events, evaluation_event(
-			"eval:" + substring(sha256(run_id + ":" + to_string(i) + ":" + name), 0, 24), trace_id,
-			substring(sha256(run_id + ":" + to_string(i) + ":" + name), 0, 16), parent,
+			"eval:" + substring(digest, 0, 24), trace_id,
+			substring(digest, 0, 16), parent,
 			"eval.check", item_status, refs,
-			{"evaluation.name": name, "evaluation.check_type": normalize_string(dict_get_or(item, "check", "unknown"), "unknown"), "evaluation.score": item_passed, "evaluation.skipped": item_skipped, "evaluation.outcome": outcome}
+			{"evaluation.name": name, "evaluation.check_type": safe_id(dict_get_or(item, "check", "unknown"), "unknown"), "evaluation.score": item_passed, "evaluation.skipped": item_skipped, "evaluation.outcome": outcome}
 		))
 		i = i + 1
 	}

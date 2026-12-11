@@ -20,3 +20,18 @@ test "Watchdog evaluation projection correlates bounded scores without evidence 
 	assert_false(contains_text(encoded, "never-export"))
 	assert_false(contains_text(encoded, "/secret"))
 }
+
+test "Watchdog event identifiers separate traces and telemetry text is bounded" {
+	long := repeat("界", 80)
+	fixture := {"suite_name": long, "passed": 1, "failed": 0, "total": 1,
+		"test_results": [{"name": long, "check": long, "outcome": "passed"}]}
+	first := watchdog_evaluation_events(fixture, {"trace_id": "trace-a"})
+	repeated := watchdog_evaluation_events(fixture, {"trace_id": "trace-a"})
+	second := watchdog_evaluation_events(fixture, {"trace_id": "trace-b"})
+	assert_true(first["ok"])
+	assert_equal(first["events"][0]["event_id"], repeated["events"][0]["event_id"])
+	assert_false(first["events"][0]["event_id"] == second["events"][0]["event_id"])
+	assert_false(first["events"][1]["event_id"] == second["events"][1]["event_id"])
+	assert_false(contains_text(to_json(first["events"]), long))
+	assert_false(watchdog_evaluation_events(fixture, {"trace_id": null})["ok"])
+}
