@@ -1574,7 +1574,8 @@ export func index_case_results(data) {
 
 func compare_cohort_incomplete(data) {
 	summary := get(data, "trial_summary", {})
-	return get(data, "cancelled", false) == true || dict_get_or(summary, "not_executed", 0) > 0
+	missing_trials := dict_get_or(summary, "not_executed", null)
+	return get(data, "cancelled", false) == true || (type(missing_trials) == "int" && missing_trials > 0)
 }
 
 export func compare_runs(results_a, results_b) {

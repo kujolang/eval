@@ -614,6 +614,10 @@ def reject_non_run_inputs(d):
     (d.cwd / "legacy.json").write_text(json.dumps(legacy))
     result = d.cli("compare", source, "legacy.json")
     assert result.returncode == 0 and json.loads(result.stdout)["data"]["eligibility"] == "legacy_unverified"
+    legacy["trial_summary"] = {"not_executed": None}
+    (d.cwd / "legacy.json").write_text(json.dumps(legacy))
+    result = d.cli("compare", source, "legacy.json")
+    assert result.returncode == 0 and json.loads(result.stdout)["data"]["eligibility"] == "legacy_unverified"
 
 def compare_execution_controls(d):
     config = [file_case("A"), file_case("B")]
