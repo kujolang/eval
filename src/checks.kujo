@@ -1735,12 +1735,48 @@ func resolve_json_path_value(data, json_path) {
 	}
 }
 
+func compare_json_value(check, current, params, details) {
+	expected := params["expected"]
+	if has_key(params, "tolerance") == 1 {
+		tolerance := params["tolerance"]
+		details["actual"] := current
+		details["expected"] := expected
+		details["tolerance"] := tolerance
+		if !value_matches_expected_json_type(current, "number") {
+			return make_check_error(check, "Expected a numeric actual value", details)
+		}
+		high := current
+		low := expected
+		if high < low {
+			high = expected
+			low = current
+		}
+		within := false
+		if high >= 0 && low < 0 {
+			// Subtract the tolerance from the nonnegative operand to avoid integer overflow.
+			within = high - tolerance <= low
+		} else {
+			within = high - low <= tolerance
+		}
+		if within { return make_check_success(check, "Numeric value within tolerance", details) }
+		return make_check_error(check, "Numeric value outside tolerance", details)
+	}
+
+	actual_str := stringify_json_value(current)
+	expected_str := stringify_json_value(expected)
+	details["actual"] := actual_str
+	details["expected"] := expected_str
+	if current == expected {
+		return make_check_success(check, "Value matches at " + details["json_path"], details)
+	}
+	return make_check_error(check, "Expected " + expected_str + " but got " + actual_str, details)
+}
+
 export func check_json_value_equals(params) {
 	definition_error := json_expectation_error(params)
 	if definition_error != "" { return classified_check_error("json_value_equals", definition_error, {}, "invalid_input") }
 	path := normalize_string(dict_get_or(params, "path", ""), "")
 	json_path := normalize_string(dict_get_or(params, "json_path", ""), "")
-	expected := dict_get_or(params, "expected", "")
 	expected_type := to_lower(trim(get(params, "expected_type", "")))
 
 	source := ""
@@ -1789,38 +1825,8 @@ export func check_json_value_equals(params) {
 		}
 	}
 
-	if has_key(params, "tolerance") == 1 {
-		tolerance := params["tolerance"]
-		if value_matches_expected_json_type(tolerance, "number") == false || tolerance < 0 ||
-			value_matches_expected_json_type(expected, "number") == false {
-			return typed_check_error("Numeric tolerance requires a numeric expected value and a nonnegative tolerance", "invalid_input")
-		}
-		if value_matches_expected_json_type(current, "number") == false {
-			return make_check_error("json_value_equals", "Expected a numeric actual value", {"json_path": json_path})
-		}
-		delta := current - expected
-		if delta < 0 { delta = -delta }
-		details := {"json_path": json_path, "actual": current, "expected": expected, "tolerance": tolerance}
-		if delta <= tolerance { return make_check_success("json_value_equals", "Numeric value within tolerance", details) }
-		return make_check_error("json_value_equals", "Numeric value outside tolerance", details)
-	}
-
-	actual_str := stringify_json_value(current)
-	expected_str := stringify_json_value(expected)
-
-	if current == expected {
-		return make_check_success("json_value_equals", "Value matches at " + json_path, {
-			"json_path": json_path,
-			"expected": expected_str,
-			"actual": actual_str,
-			"expected_type": expected_type
-		})
-	}
-	return make_check_error("json_value_equals", "Expected " + expected_str + " but got " + actual_str, {
-		"json_path": json_path,
-		"expected": expected_str,
-		"actual": actual_str,
-		"expected_type": expected_type
+	return compare_json_value("json_value_equals", current, params, {
+		"json_path": json_path, "expected_type": expected_type
 	})
 }
 
@@ -1829,7 +1835,6 @@ export func check_command_stdout_json_path_equals(params) {
 	if definition_error != "" { return classified_check_error("command_stdout_json_path_equals", definition_error, {}, "invalid_input") }
 	command := normalize_string(dict_get_or(params, "command", ""), "")
 	json_path := normalize_string(dict_get_or(params, "json_path", ""), "")
-	expected := dict_get_or(params, "expected", "")
 	expected_type := to_lower(trim(get(params, "expected_type", "")))
 	command_policy := command_policy_from_params(params)
 
@@ -1898,15 +1903,10 @@ export func check_command_stdout_json_path_equals(params) {
 		}
 	}
 
-	actual_str := stringify_json_value(current)
-	expected_str := stringify_json_value(expected)
-
 	details := {
 		"command": command_for_evidence(command, params),
 		"json_path": json_path,
 		"expected_type": expected_type,
-		"expected": expected_str,
-		"actual": actual_str,
 		"allowed_commands": dict_get_or(command_policy, "allowed_commands", []),
 		"allowed_command_patterns": dict_get_or(command_policy, "allowed_command_patterns", []),
 		"blocked_arg_patterns": dict_get_or(command_policy, "blocked_arg_patterns", []),
@@ -1914,10 +1914,7 @@ export func check_command_stdout_json_path_equals(params) {
 	}
 	details = maybe_add_redaction_audit(details, command_policy, result)
 
-	if current == expected {
-		return make_check_success("command_stdout_json_path_equals", "Value matches at " + json_path, details)
-	}
-	return make_check_error("command_stdout_json_path_equals", "Expected " + expected_str + " but got " + actual_str, details)
+	return compare_json_value("command_stdout_json_path_equals", current, params, details)
 }
 
 export func check_file_matches_regex(params) {

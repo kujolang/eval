@@ -1380,6 +1380,31 @@ def export_command_selection(d):
     assert "# Test: command case description (command_succeeds)" in lines
 
 
+def numeric_tolerance_parity(d):
+    (d.cwd / "measure.json").write_text('{"value":104}')
+    local = {"name": "file", "check": "json_value_equals",
+             "params": {"path": "measure.json", "json_path": "value", "expected": 100, "tolerance": 4}}
+    command = {"name": "command", "check": "command_stdout_json_path_equals",
+               "params": {"command": "cat measure.json", "json_path": "value", "expected": 100, "tolerance": 4}}
+    run, data = d.run([local, command], "--output-dir", "out")
+    assert run.returncode == 0 and data["passed"] == 2
+    for check in (local, command):
+        check["params"]["tolerance"] = 3
+    run, data = d.run([local, command], "--output-dir", "out")
+    assert run.returncode == 1 and data["failed"] == 2
+    for check in (local, command):
+        check["params"]["tolerance"] = -1
+        if "command" in check["params"]:
+            check["params"]["command"] = "touch marker"
+        run, data = d.run([check], "--output-dir", "out")
+        assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+        assert not (d.cwd / "marker").exists()
+    (d.cwd / "measure.json").write_text('{"value":-9223372036854775808}')
+    local["params"].update(expected=9223372036854775807, tolerance=1)
+    run, data = d.run([local], "--output-dir", "out")
+    assert run.returncode == 1 and data["failed"] == 1
+
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -1403,7 +1428,7 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           binary_file_comparison, bounded_file_diagnostics, existence_batch_parity, mixed_scheduler_order,
           cli_rejects_ambiguous_flags, invalid_policy_environment, explicit_import_errors, watch_empty_and_missing,
           compare_rejects_inconsistent_observations, comparable_trial_provenance, keep_unreadable_history, cached_report_selection,
-          byte_diff_and_completion, export_command_selection]
+          byte_diff_and_completion, export_command_selection, numeric_tolerance_parity]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

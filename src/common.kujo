@@ -140,6 +140,14 @@ export func json_expectation_error(params) {
 	if type(params) != "dict" || has_key(params, "expected") == 0 {
 		return "JSON assertion requires an explicit expected value"
 	}
+	if has_key(params, "tolerance") == 1 {
+		tolerance := params["tolerance"]
+		expected := params["expected"]
+		if (type(tolerance) != "int" && type(tolerance) != "float") || tolerance < 0 ||
+			(type(expected) != "int" && type(expected) != "float") {
+			return "Numeric tolerance requires a numeric expected value and a nonnegative tolerance"
+		}
+	}
 	raw_type := get(params, "expected_type", "")
 	if type(raw_type) != "string" {
 		return "Unsupported expected_type: expected a type name"
