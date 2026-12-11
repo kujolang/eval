@@ -1193,6 +1193,51 @@ def mixed_scheduler_order(d):
         assert {row["name"]: row["outcome"] for row in data["test_results"]} == {
             "low": "passed", "medium": "passed", "high": "skipped"}
 
+def compare_rejects_inconsistent_observations(d):
+    run, _ = d.run([file_case("first"), file_case("second", skip=True)], "--output-dir", "out")
+    assert run.returncode == 0
+    source = "out/last_run.json"
+    for field, value in (("counts", None), ("passed", False), ("skipped", True),
+                         ("definition_sha256", ""), ("id", ""), ("trial", 2)):
+        saved = json.loads(d.read("last_run.json"))
+        if field == "counts":
+            saved["data"].update(passed=2, skipped=0)
+        else:
+            saved["data"]["test_results"][0][field] = value
+        (d.cwd / "broken.json").write_text(json.dumps(saved))
+        assert d.cli("compare", source, "broken.json").returncode == 2, field
+        assert d.cli("baseline", "broken.json", "baseline.json").returncode == 2, field
+        assert not (d.cwd / "baseline.json").exists()
+    comparison = d.cli("compare", source, source)
+    assert comparison.returncode == 0 and json.loads(comparison.stdout)["data"]["eligibility"] == "compatible"
+
+
+def comparable_trial_provenance(d):
+    options = identity(d)
+    path = d.cwd / "identity.json"
+    meta = json.loads(path.read_text())
+    checks = [file_case("control")]
+    meta["execution_mode"] = "live"
+    path.write_text(json.dumps(meta))
+    assert d.run(checks, "--output-dir", "live", "--repeat", "2", *options)[0].returncode == 0
+    meta["execution_mode"] = "replay"
+    path.write_text(json.dumps(meta))
+    assert d.run(checks, "--output-dir", "replay", "--repeat", "2", *options)[0].returncode == 0
+    comparison = json.loads(d.cli("compare", "live/last_run.json", "replay/last_run.json").stdout)["data"]
+    assert comparison["eligibility"] == "partially_comparable" and "execution_mode" in comparison["differences"]
+
+    interrupted = json.loads((d.cwd / "live/last_run.json").read_text())
+    data = interrupted["data"]
+    data["cancelled"] = True
+    data["trial_summary"].update(recorded=1, passed=1, not_executed=1)
+    data["trials"] = data["trials"][:1]
+    data["test_results"] = data["test_results"][:1]
+    data.update(total=1, passed=1)
+    (d.cwd / "interrupted.json").write_text(json.dumps(interrupted))
+    comparison = json.loads(d.cli("compare", "live/last_run.json", "interrupted.json").stdout)["data"]
+    assert comparison["eligibility"] == "partially_comparable" and "trial_completion" in comparison["differences"]
+
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -1213,7 +1258,8 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           snapshot_missing_oracle, snapshot_file_input, command_unavailable_status,
           command_timing_requires_success, command_truncated_stdout, command_signal_state,
           command_length_limit_bytes, file_byte_thresholds, invalid_file_threshold,
-          binary_file_comparison, bounded_file_diagnostics, existence_batch_parity, mixed_scheduler_order]
+          binary_file_comparison, bounded_file_diagnostics, existence_batch_parity, mixed_scheduler_order,
+          compare_rejects_inconsistent_observations, comparable_trial_provenance]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

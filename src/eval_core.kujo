@@ -1489,15 +1489,33 @@ export func index_case_results(data) {
 	if type(data) != "dict" { return make_result(false, "Comparison input must contain a run object", {}) }
 	suite := get(data, "suite_id", "")
 	digest := get(data, "definition_sha256", "")
-	if type(suite) != "string" || (digest != "" && !valid_digest(digest)) {
+	if type(suite) != "string" || type(digest) != "string" ||
+		(digest != "" && !valid_digest(digest)) {
 		return make_result(false, "Invalid comparison run identity", {})
 	}
-	if type(get(data, "comparison_context", {})) != "dict" {
+	context := get(data, "comparison_context", {})
+	if type(context) != "dict" {
 		return make_result(false, "Comparison context must be an object", {})
 	}
 	modern := suite != "" && digest != ""
+	recorded_trials := 1
+	if modern {
+		for field in keys(context) {
+			if !valid_digest(context[field]) { return make_result(false, "Invalid comparison context digest: " + field, {}) }
+		}
+		if has_key(data, "trial_summary") == 1 {
+			summary := get(data, "trial_summary", {})
+			planned := dict_get_or(summary, "planned", 0)
+			recorded_trials = dict_get_or(summary, "recorded", 0)
+			if type(planned) != "int" || type(recorded_trials) != "int" ||
+				recorded_trials < 1 || recorded_trials > planned || planned > 10 ||
+				get(summary, "not_executed", null) != planned - recorded_trials {
+				return make_result(false, "Invalid comparison trial summary", {})
+			}
+		}
+	}
 	rows := get(data, "test_results", [])
-	if type(rows) != "array" || (modern && (has_key(data, "test_results") == 0 || get(data, "total", -1) != len(rows))) {
+	if type(rows) != "array" || (modern && (has_key(data, "test_results") == 0 || type(get(data, "total", null)) != "int" || get(data, "total", -1) != len(rows))) {
 		return make_result(false, "Comparison input has missing or inconsistent case results", {})
 	}
 	if len(rows) == 0 {
@@ -1510,6 +1528,7 @@ export func index_case_results(data) {
 	}
 	states := case_outcome_states()
 	index := {}
+	counts := {"passed": 0, "failed": 0, "skipped": 0}
 	for row in rows {
 		if type(row) != "dict" { return make_result(false, "Comparison input contains a malformed case result", {}) }
 		explicit := get(row, "outcome", "")
@@ -1523,11 +1542,36 @@ export func index_case_results(data) {
 		if type(id) != "string" || id == "" || type(trial) != "int" || trial < 1 {
 			return make_result(false, "Invalid case or trial identity", {})
 		}
+		if modern {
+			passed := get(row, "passed", null)
+			skipped := get(row, "skipped", null)
+			if get(row, "id", "") == "" || !valid_digest(get(row, "definition_sha256", "")) || trial > recorded_trials {
+				return make_result(false, "Invalid canonical case definition or trial identity: " + id, {})
+			}
+			if type(passed) != "bool" || type(skipped) != "bool" ||
+				passed != (explicit == "passed") || skipped != (explicit == "skipped") {
+				return make_result(false, "Contradictory outcome flags for case: " + id, {})
+			}
+			if has_key(counts, explicit) == 1 { counts[explicit] := counts[explicit] + 1 }
+		}
 		key := to_json([id, trial])
 		if has_key(index, key) == 1 { return make_result(false, "Duplicate case observation", {}) }
 		index[key] := row
 	}
+	if modern {
+		for field in keys(counts) {
+			observed := get(data, field, null)
+			if type(observed) != "int" || observed != counts[field] {
+				return make_result(false, "Comparison " + field + " count disagrees with case outcomes", {})
+			}
+		}
+	}
 	return make_result(true, "", index)
+}
+
+func compare_cohort_incomplete(data) {
+	summary := get(data, "trial_summary", {})
+	return get(data, "cancelled", false) == true || dict_get_or(summary, "not_executed", 0) > 0
 }
 
 export func compare_runs(results_a, results_b) {
@@ -1550,10 +1594,19 @@ export func compare_runs(results_a, results_b) {
 		get(a, "active_policy_stage", "") != get(b, "active_policy_stage", "")
 	trial_count_a := dict_get_or(get(a, "trial_summary", {}), "planned", 1)
 	trial_count_b := dict_get_or(get(b, "trial_summary", {}), "planned", 1)
+	incomplete_trials := compare_cohort_incomplete(a) || compare_cohort_incomplete(b)
 	left_subject := dict_get_or(get(a, "identity", {}), "subject", {})
 	right_subject := dict_get_or(get(b, "identity", {}), "subject", {})
 	left_subject_id := dict_get_or(left_subject, "id", "")
 	right_subject_id := dict_get_or(right_subject, "id", "")
+	left_links := dict_get_or(get(a, "identity", {}), "links", {})
+	right_links := dict_get_or(get(b, "identity", {}), "links", {})
+	execution_differences := []
+	for field in ["execution_mode", "provider", "model", "seed", "experiment_id", "treatment"] {
+		if dict_get_or(left_links, field, "") != dict_get_or(right_links, field, "") {
+			execution_differences = push(execution_differences, field)
+		}
+	}
 	eligibility := "strictly_comparable"
 	differences := []
 	if left_suite == "" || right_suite == "" || left_digest == "" || right_digest == "" {
@@ -1564,14 +1617,21 @@ export func compare_runs(results_a, results_b) {
 	} else if left_subject_id != "" && right_subject_id != "" && left_subject_id != right_subject_id {
 		eligibility = "incompatible"
 		differences = push(differences, "subject_id")
-	} else if left_digest != right_digest || context_changed || selection_changed || trial_count_a != trial_count_b || left_subject_id != right_subject_id {
+	} else if left_digest != right_digest || context_changed || selection_changed ||
+		trial_count_a != trial_count_b || left_subject_id != right_subject_id ||
+		incomplete_trials || len(execution_differences) > 0 {
 		eligibility = "partially_comparable"
-	} else if len(keys(left_context)) == 0 {
+	} else if left_subject_id == "" || !valid_digest(get(left_subject, "sha256", "")) ||
+		!valid_digest(get(right_subject, "sha256", "")) ||
+		has_key(left_context, "environment_sha256") == 0 || has_key(left_context, "runtime_sha256") == 0 ||
+		has_key(left_context, "oracle_sha256") == 0 {
 		eligibility = "compatible"
 	}
 	if left_digest != right_digest { differences = push(differences, "suite_definition") }
 	if selection_changed { differences = push(differences, "selection_or_policy_stage") }
 	if trial_count_a != trial_count_b { differences = push(differences, "trial_count") }
+	if incomplete_trials { differences = push(differences, "trial_completion") }
+	for field in execution_differences { differences = push(differences, field) }
 	if context_changed {
 		for field in ["environment_sha256", "runtime_sha256", "dataset_sha256", "oracle_sha256"] {
 			if dict_get_or(left_context, field, "") != dict_get_or(right_context, field, "") {

@@ -76,12 +76,12 @@ Baselines retain the recorded result and a digest. Replacement requires `--previ
 
 | Eligibility | Interpretation |
 |---|---|
-| `strictly_comparable` | Matching suite bytes, selection, trial count and supplied comparison context for the same subject family. Candidate bytes can change. |
-| `compatible` | Matching suite and selection with no explicit environment/oracle context. Assess environment equivalence separately. |
-| `partially_comparable` | Changed suite, identity context, selection, execution controls such as the seed or snapshot-update mode, or cohort size. Case observations are visible. No regression or improvement conclusion is issued. |
+| `strictly_comparable` | Matching suite bytes, selection, complete trial counts and declared execution controls. Both runs identify the same subject family and record environment, runtime and oracle digests. Candidate bytes can change. |
+| `compatible` | Matching suite and selection with incomplete subject or environment, runtime and oracle identity. Assess equivalence separately. |
+| `partially_comparable` | Changed suite, context, selection, cohort size or execution controls, including seed, snapshot-update mode, provider, model, live/replay mode or treatment. Cancelled runs and incomplete trial cohorts also qualify. Case transitions remain visible without an improvement or regression verdict. |
 | `incompatible` | Different stable suite or subject identity. |
 | `legacy_unverified` | Missing modern suite/definition identity. Aggregate counts and available rows are descriptive. |
 
-`compare` exits 0 when it successfully produces a comparison, including an incompatible comparison. Automation must inspect the eligibility and case transitions. Files must contain saved run data, a baseline envelope, or recognizable legacy run counts. Portable projections and artifact manifests are separate formats. Malformed case results and invalid comparison files exit 2. See the [migration guide](MIGRATION.md).
+`compare` exits 0 when it successfully produces a comparison, including an incompatible comparison. Automation must inspect the eligibility and case transitions. Files must contain saved run data, a baseline envelope, or recognizable legacy run counts. Portable projections and artifact manifests are separate formats. Modern comparisons and baseline creation reject incorrect case or trial identities, contradictory outcome flags and totals that disagree with case observations. Invalid input exits 2. See the [migration guide](MIGRATION.md).
 
 The CLI uses a POSIX publication lease for output directories and baseline updates. Readers must verify complete receipts. Shared or hostile filesystems require a controlled runner.
