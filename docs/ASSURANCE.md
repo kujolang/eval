@@ -60,7 +60,7 @@ Each evidence item supplies `path`, `sha256` and `kind`. `immutable` verifies id
 Run verification from the same workspace root or a relocated bundle with the same relative evidence layout.
 
 ```sh
-kujo run /path/to/eval/main.kujo verify-receipt out/eval-receipt.json --sha256 EXPECTED_RECEIPT_DIGEST
+kujo run --isolated-imports /path/to/eval/main.kujo verify-receipt out/eval-receipt.json --sha256 EXPECTED_RECEIPT_DIGEST
 ```
 
 Supply a digest from a trusted independent channel to detect rewriting of the receipt itself. An unpinned verification detects inconsistent or corrupted artifacts. Verification checks ordered attempts against case observations, reconciles repeated trials with the flattened cases and lifecycle records, and checks that those trials support the summary and gate verdict. Receipt wall time must match the saved run. Unobserved token counts and cost remain null in this receipt version. Byte integrity establishes neither authorship nor truthfulness. Verify evidence in a stable, access-controlled workspace. Eval runs trusted suite commands with host permissions. Use Workcell or another isolated runner for untrusted candidate code.
@@ -68,8 +68,8 @@ Supply a digest from a trusted independent channel to detect rewriting of the re
 ## Comparisons and baselines
 
 ```sh
-kujo run /path/to/eval/main.kujo baseline before/last_run.json baseline.json
-kujo run /path/to/eval/main.kujo compare baseline.json after/last_run.json --json
+kujo run --isolated-imports /path/to/eval/main.kujo baseline before/last_run.json baseline.json
+kujo run --isolated-imports /path/to/eval/main.kujo compare baseline.json after/last_run.json --json
 ```
 
 Baselines retain the recorded result and a digest. Replacement requires `--previous-sha256` and archives the validated previous bytes at a digest-suffixed sibling path. If that path already exists, the archive bytes must match the requested digest before replacement can proceed. A POSIX publication lease serializes writes to the same baseline. Retain the digest-addressed prior version with its receipt. Compare reports per-case transitions and added, removed or changed definitions. Outcome-only changes can yield both improvement and regression with identical totals.

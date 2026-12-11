@@ -304,6 +304,12 @@ kujo run main.kujo version
 
 `init` scaffolds a starter suite; edit the generated file before using it as a gate.
 
+When the suite lives in another project, run Eval with isolated imports from that project's working directory. This keeps relative fixture paths in the target workspace and resolves Eval modules from the Eval checkout.
+
+```sh
+kujo run --isolated-imports /path/to/eval/main.kujo run eval.json --json
+```
+
 ## Enterprise Quickstart Matrix (Risk Tiers)
 
 | Risk Tier | Best Fit | Command |
