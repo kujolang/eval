@@ -267,6 +267,20 @@ export func status_for(data) {
     return "INCONCLUSIVE"
 }
 
+export func cohort_gate(case_gate, policy, summary) {
+    mode := policy["mode"]
+    if summary["inconclusive"] > 0 || summary["recorded"] != summary["planned"] {
+        return {"verdict": "inconclusive", "mode": mode, "reason": "one or more trials were inconclusive"}
+    }
+    if summary["failed"] > 0 {
+        return {"verdict": "fail", "mode": mode, "reason": "one or more trials failed"}
+    }
+    if summary["passed"] < get(policy, "minimum_trials", 1) {
+        return {"verdict": "inconclusive", "mode": mode, "reason": "minimum completed trials was not met"}
+    }
+    return case_gate
+}
+
 export func trials_result(results, requested) {
     first := results[0]
     if first["ok"] == false { return first }
@@ -326,12 +340,6 @@ export func trials_result(results, requested) {
     data["trials"] := trials
     data["trial_summary"] := {"planned": requested, "recorded": len(results), "passed": passed_trials, "failed": failed_trials,
         "not_executed": requested - len(results), "inconclusive": inconclusive_trials, "mixed_pass_fail": (passed_trials > 0 && failed_trials > 0)}
-    if inconclusive_trials > 0 || len(results) != requested {
-        data["gate"] = {"verdict": "inconclusive", "mode": policy["mode"], "reason": "one or more trials were inconclusive"}
-    } else if failed_trials > 0 {
-        data["gate"] = {"verdict": "fail", "mode": policy["mode"], "reason": "one or more trials failed"}
-    } else if passed_trials < minimum {
-        data["gate"] = {"verdict": "inconclusive", "mode": policy["mode"], "reason": "minimum completed trials was not met"}
-    }
+    data["gate"] = cohort_gate(data["gate"], policy, data["trial_summary"])
     return make_result(true, "", data)
 }
