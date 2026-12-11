@@ -822,8 +822,8 @@ test "CLI policy-explain emits deterministic stage overlay payload" {
     assert_true(dict_get_or(data, "stage_overlay_applied", false))
     assert_true(dict_get_or(data, "strict_command_policy_enforced", false))
     assert_true(dict_get_or(data, "path_allowlist_enforced", false))
-    assert_equal(dict_get_or(data, "risk_tier", ""), "moderate")
-    assert_equal(dict_get_or(data, "risk_score", 0), 2)
+    assert_equal(dict_get_or(data, "risk_tier", ""), "low")
+    assert_equal(dict_get_or(data, "risk_score", 0), 1)
 
     effective := dict_get_or(data, "effective_policy", {})
     assert_equal(dict_get_or(effective, "path_policy_mode", ""), "allowlist-required")
@@ -831,9 +831,10 @@ test "CLI policy-explain emits deterministic stage overlay payload" {
     assert_true(type(allowed_commands) == "array")
     assert_equal(len(allowed_commands), 1)
     assert_equal(allowed_commands[0], "echo")
+    assert_true(contains(dict_get_or(effective, "blocked_arg_patterns", []), "mkfs"))
     risk_hints := dict_get_or(data, "risk_hints", [])
-    assert_true(type(risk_hints) == "array")
-    assert_true(len(risk_hints) >= 1)
+    assert_equal(len(risk_hints), 1)
+    assert_equal(risk_hints[0]["code"], "POLICY_REDACTION_AUDIT_DISABLED")
 
     try {
         remove_test_path(".eval_policy_explain_suite.json")
