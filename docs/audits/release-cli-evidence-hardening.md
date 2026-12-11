@@ -1,6 +1,6 @@
 # Eval CLI and evidence hardening
 
-Repository `kujolang/eval`, branch `main`. Starting revision `dee17c15f7022775a259bbc1f441a52377a57fba`. Verified code revision `3ea8b6374b53dcfa94fbffd035e4f99925d42cb2`. The audited surfaces were CLI admission, history and cached artifact publication, import and export, watched configuration, comparison, baseline creation, and downstream verdict consumption. Standalone execution uses Kujo and POSIX output leases. Dispatch consumes the portable verdict. The ShipCheck example invokes ShipCheck with the installed Kujo runtime.
+Repository `kujolang/eval`, branch `main`. Starting revision `dee17c15f7022775a259bbc1f441a52377a57fba`. Verified code revision `115d55bb02f8a5cd2f283af1ec1a72bc89bccb04`. The audited surfaces were CLI admission, history and cached artifact publication, import and export, watched configuration, comparison, baseline creation, and downstream verdict consumption. Standalone execution uses Kujo and POSIX output leases. Dispatch consumes the portable verdict. The ShipCheck example invokes ShipCheck with the installed Kujo runtime.
 
 ## Baseline and historical evidence
 
@@ -31,12 +31,12 @@ The paired CLI benchmark ran three measured pairs after warm-up on each runtime 
 
 | 1,000-case command | Kujo 1.8.1 median before → after | Kujo 1.10.0 median before → after |
 |---|---:|---:|
-| Run and publish with checksums | 1,448.5 → 1,447.5 ms | 737.8 → 728.5 ms |
-| Cached report | 1,013.9 → 1,056.9 ms | 408.2 → 401.6 ms |
-| Case comparison | 854.1 → 1,712.7 ms | 359.3 → 474.1 ms |
-| Receipt verification | 370.7 → 375.4 ms | 330.1 → 325.2 ms |
+| Run and publish with checksums | 1,575.2 → 1,627.2 ms | 841.5 → 807.2 ms |
+| Cached report | 1,133.7 → 1,164.8 ms | 424.8 → 442.2 ms |
+| Case comparison | 954.4 → 1,006.5 ms | 374.6 → 462.9 ms |
+| Receipt verification | 422.2 → 414.3 ms | 387.0 → 391.3 ms |
 
-The comparison path now validates additional case and trial evidence before issuing eligibility. Full samples and the measured output parity are in the receipt.
+The first per-case digest validator took 1,712.7 ms on the pinned runtime. Batching the alphabet check brought it to 1,006.5 ms while retaining each case’s fixed-width check. The qualification controls reject wrong-width, non-hex, non-ASCII, and newline-containing digests. See the receipt for full samples and output parity.
 
 The measured fixture uses distinct checks on a shared file. It does not measure other suite shapes, peak memory, model inference, package installation or release network activity.
 
@@ -53,7 +53,7 @@ The measured fixture uses distinct checks on a shared file. It does not measure 
 - `KUJO_BIN=<1.8.1> KUJO_EVAL_CHANGELOG_BASE_REF=dee17c1 bash scripts/release_quality_gates.sh` executed the local release workflow. Baseline and candidate passed with the default local human-signoff setting.
 - `python3 tests/qualification/qualify.py --kujo <runtime>` passed 95 of 95 independent controls on both Kujo 1.8.1 and 1.10.0.
 - `python3 tests/qualification/mutations.py --kujo <1.8.1> --output <receipt>` detected all 8 intentional regressions in disposable source copies.
-- `KUJO_BIN=<1.8.1> <1.8.1> test-run tests/<suite>_tests.kujo -v` passed 399 tests across 9 suites. Both snapshot storage runtimes and the artifact contract passed.
+- `KUJO_BIN=<1.8.1> <1.8.1> test-run tests/<suite>_tests.kujo -v` passed 399 tests across 9 suites on the pre-batching revision. Both snapshot storage runtimes and the artifact contract passed. Both independent suites and the release workflow also ran after batching.
 - `python3 tests/qualification/corpus.py ~/kujo-eval-retrospective --kujo <1.10.0> --output <receipt>` matched and admitted 901 of 920 archived definitions with zero admission changes. 19 definitions lacked matching bytes. Historical evaluation commands executed: 0.
 - `python3 tests/qualification/dispatch.py ../dispatch --kujo <1.8.1> --output <receipt>` verified four Dispatch projections. One ShipCheck integration case passed from the ShipCheck checkout using the pinned runtime with isolated imports.
 - `git diff --check` passed. Hosted release workflows, the optional human signoff, and publication were outside this verification.
