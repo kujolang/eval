@@ -230,6 +230,22 @@ func order_dependencies(tests) {
 	return make_result(true, "", {"tests": ordered, "has_dependencies": true})
 }
 
+// The dependency plan is topological. Walking it backwards visits a newly
+// selected prerequisite after every dependent that can select it.
+func include_retry_prerequisites(tests, selection, failed_index) {
+	i := len(tests) - 1
+	while i >= 0 {
+		definition := tests[i]
+		if has_key(failed_index, definition["name"]) == 1 && skip_reason(definition, selection, null) == "" {
+			for dependency in definition["depends_on"] {
+				failed_index[dependency] := true
+			}
+		}
+		i = i - 1
+	}
+	return failed_index
+}
+
 func normalize_parallel_workers(opts, config) {
 	workers := normalize_int(dict_get_or(opts, "parallel_workers", 0), 0)
 	if workers <= 0 {
@@ -852,6 +868,12 @@ export func run_loaded_suite(result, options) {
 	if tags_filter != "" { tags_list = normalize_filter_values(split(tags_filter, ",")) }
 	skip_tags_list := []
 	if skip_tags_filter != "" { skip_tags_list = normalize_filter_values(split(skip_tags_filter, ",")) }
+	if tags_filter != "" && len(tags_list) == 0 {
+		return make_result(false, "--tags requires at least one tag", {})
+	}
+	if skip_tags_filter != "" && len(skip_tags_list) == 0 {
+		return make_result(false, "--skip-tags requires at least one tag", {})
+	}
 	only_failed_filter_raw := normalize_string(dict_get_or(opts, "only_failed_filter", ""), "")
 	only_failed_list := []
 	if only_failed_filter_raw != "" { only_failed_list = normalize_filter_values(split(only_failed_filter_raw, ",")) }
@@ -927,12 +949,26 @@ export func run_loaded_suite(result, options) {
 	if dependency_plan["ok"] == false { return dependency_plan }
 	tests = dependency_plan["data"]["tests"]
 
+	has_dependencies := get(dependency_plan["data"], "has_dependencies", false)
+	if has_dependencies && failed_index != null && len(only_failed_list) > 0 {
+		original := failed_index
+		failed_index = include_retry_prerequisites(tests, selection, failed_index)
+		prerequisites := []
+		for definition in tests {
+			name := definition["name"]
+			if has_key(failed_index, name) == 1 && has_key(original, name) == 0 &&
+				skip_reason(definition, selection, null) == "" {
+				prerequisites = push(prerequisites, name)
+			}
+		}
+		if len(prerequisites) > 0 { selection["retry_prerequisite_names"] := prerequisites }
+	}
+
 	if dry_run {
 		names := range(0, len(tests))
 		available := {}
 		blocked := []
 		count := 0
-		has_dependencies := get(dependency_plan["data"], "has_dependencies", false)
 		for definition in tests {
 			if skip_reason(definition, selection, failed_index) != "" { continue }
 			name := definition["name"]

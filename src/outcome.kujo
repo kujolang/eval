@@ -12,8 +12,14 @@ export func valid_case_outcome(state) {
 
 export func failed_case_names(rows) {
     names := []
+    seen := {}
     for row in rows {
-        if type(row) == "dict" && case_outcome(row) == "failed" { names = push(names, get(row, "name", "")) }
+        if type(row) != "dict" || case_outcome(row) != "failed" { continue }
+        name := get(row, "name", "")
+        if name != "" && has_key(seen, name) == 0 {
+            seen[name] := true
+            names = push(names, name)
+        }
     }
     return names
 }

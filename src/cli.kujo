@@ -80,7 +80,7 @@ export func print_help() {
     "  --policy-stage <local|ci|release>  Apply stage-specific policy overlays from config",
     "  --tags <tag1,tag2>       Run only tests with these tags",
     "  --skip-tags <tag1,tag2>  Skip tests with these tags",
-    "  --only-failed            Re-run only tests that failed last run",
+    "  --only-failed            Re-run failed cases from the last run and their prerequisites",
     "  --format <md|html|junit|tap|ndjson>  Report output format (default: md)",
     "  --quiet                   Suppress per-test output, show only summary",
     "  --summary-only            Print a compact one-line run summary",

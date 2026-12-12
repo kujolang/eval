@@ -1760,6 +1760,37 @@ def watch_rejects_invalid_bounds(d):
     assert result.returncode == 0
 
 
+def retry_selects_transitive_prerequisites(d):
+    checks = [file_case("dependent", False, depends_on=["middle"]),
+              file_case("middle", depends_on=["root"]), file_case("root"), file_case("unrelated")]
+    assert d.run(checks, "--output-dir", "out")[0].returncode == 1
+    (d.cwd / "missing").touch()
+    restricted, plan = d.run(checks, "--output-dir", "out", "--only-failed", "--dry-run", "--exclude", "root")
+    assert restricted.returncode == 0 and plan["blocked_test_names"] == ["middle", "dependent"]
+    assert plan["test_names"] == []
+    result, data = d.run(checks, "--output-dir", "out", "--only-failed")
+    assert result.returncode == 0
+    assert [(r["name"], r["outcome"]) for r in data["test_results"]] == [
+        ("root", "passed"), ("middle", "passed"), ("dependent", "passed"), ("unrelated", "skipped")]
+    assert data["selection"]["only_failed_list"] == ["dependent"]
+    assert data["selection"]["retry_prerequisite_names"] == ["root", "middle"]
+
+
+def cohort_failed_names_are_unique(d):
+    result, data = d.run([file_case("first", False), file_case("second", False)], "--output-dir", "out", "--repeat", "3")
+    assert result.returncode == 1 and len(data["test_results"]) == 6
+    assert json.loads(d.read("last_failures.json")) == ["first", "second"]
+
+
+def empty_tag_list_is_not_all_cases(d):
+    for option in ("--tags", "--skip-tags"):
+        run, _ = d.run([file_case("control")], "--output-dir", "out", option, ", ,", setup="touch marker")
+        assert run.returncode == 2 and option in json.loads(run.stdout)["error"]
+        assert not (d.cwd / "marker").exists()
+    run, data = d.run([file_case("control", tags=["ok"])], "--output-dir", "out", "--tags", ",ok,")
+    assert run.returncode == 0 and data["passed"] == 1
+
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -1792,7 +1823,8 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           dry_plan_blocks_unavailable_dependencies, cleanup_controls_dependencies_and_stop,
           teardown_cancellation_ends_cohort, json_shape_rejects_invalid_key_spec,
           environment_values_are_exact, reject_malformed_exit_status, snapshot_update_preserves_read_order,
-          mixed_prefetch_respects_selection, prefetch_budget_falls_back_to_reads, watch_rejects_invalid_bounds]
+          mixed_prefetch_respects_selection, prefetch_budget_falls_back_to_reads, watch_rejects_invalid_bounds,
+          retry_selects_transitive_prerequisites, cohort_failed_names_are_unique, empty_tag_list_is_not_all_cases]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
