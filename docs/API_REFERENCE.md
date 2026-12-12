@@ -93,7 +93,7 @@ Policy helpers normalize `policy_profile` and `path_policy_profile` values into 
 
 **Exports**: `run_suite`, `compare_runs`, `contract_version`, `shuffle_tests`, `build_dep_graph`, `has_matching_tag`
 
-- `run_suite(config_path, options)` — Executes all tests, returns envelope with results
+- `run_suite(config_path, options)` — Executes one suite trial and returns the policy verdict. A higher minimum trial count leaves the overall verdict inconclusive while preserving the trial result.
 - `compare_runs(results_a, results_b)` — Compares two runs for regression/improvement
 - `contract_version()` — Returns `"2.0.0"`
 - `shuffle_tests(arr, seed)` — Fisher-Yates shuffle with LCG PRNG
