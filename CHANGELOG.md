@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve whitespace in text expectations and file patterns, and validate timing, line-count and HTTP thresholds before observing the candidate.
+- Distinguish missing HTTP observations and unreadable external reports from assertion mismatches.
+- Check strict external-evaluator report bytes against declared evidence and require explicit boolean opt-in and valid identity metadata for subjective judgments.
+
 - Include prerequisites in failed-case reruns, respect explicit selection, and deduplicate the failure-name projection across trials.
 - Reject empty tag selections before executing suites.
 - Validate receipt policy and lifecycle data, reconcile execution counters with case and trial evidence, and batch validation of case definition digests.

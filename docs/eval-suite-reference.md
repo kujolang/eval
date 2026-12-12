@@ -72,6 +72,8 @@ Each test in the `tests` array:
 
 ## Check Parameters
 
+Text assertions preserve whitespace in nonempty substring expectations, including spaces and newlines. File glob and regex assertions use the complete file text. Glob patterns containing `*` or `?` match the complete observation, and literal glob patterns match as substrings.
+
 ### `command_succeeds`
 
 ```json
@@ -310,6 +312,16 @@ Eval compares the trees recursively, including empty directories, entry types, r
 ### `directory_contains`
 
 Use `dir` for the directory, optional `pattern` for a case-sensitive filename substring, and optional `min_files` for the minimum number of matches (default 1). Only direct regular files count. Subdirectories and symbolic links do not count. An incomplete listing produces an evaluator error.
+
+### HTTP, timing, and line counts
+
+HTTP status expectations accept integers from 100 to 599 and default to 200. Request failures or missing response data are evaluator errors. A valid response with a different status is an assertion failure. HTTP substring checks preserve whitespace in the text body and expectation.
+
+`command_timing_less_than` accepts a nonnegative integer `max_ms`. `file_line_count` accepts a nonnegative integer expectation and `equals`, `greater_than` (`gt`), or `less_than` (`lt`). The line-count check includes the final newline-delimited record, even when it is empty. These checks continue to accept numeric strings for integer parameters.
+
+### External evaluator results
+
+Use the [external evaluator schema](../schema/external-evaluator.schema.json) for the report. Subjective evaluation requires an explicit JSON boolean `allow_judgment: true`. Optional rubric and model metadata must be valid when present. Strict runs match the bytes read by the check to the report digest in the declared evidence identity.
 
 ## Report Format
 

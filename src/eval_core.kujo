@@ -1402,11 +1402,15 @@ export func run_loaded_suite(result, options) {
 						if test_def["requirement"] != "informational" {
 							params["allow_judgment"] := false
 						}
-						evidence_bound := false
+						evidence_digest := ""
 						for evidence_entry in identity["evidence"] {
-							if evidence_entry["path"] == dict_get_or(params, "path", "") { evidence_bound = true }
+							if evidence_entry["path"] == get(params, "path", "") {
+								evidence_digest = evidence_entry["sha256"]
+								break
+							}
 						}
-						params["strict_evidence_missing"] := (evidence_bound == false)
+						params["bound_artifact_sha256"] := evidence_digest
+						params["strict_evidence_missing"] := (evidence_digest == "")
 					}
 				}
 				attempts := []

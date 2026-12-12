@@ -1841,6 +1841,141 @@ def receipt_reconciles_trial_execution_counters(d):
     assert rewrite_bound_result(d, json.loads(original), receipt).returncode == 0
 
 
+def literal_text_whitespace(d):
+    (d.cwd / "present").write_text("compact")
+    checks = [
+        {"name": "file positive", "check": "file_contains", "params": {"path": "present", "expected": " compact"}},
+        {"name": "file negative", "check": "file_does_not_contain", "params": {"path": "present", "expected": "compact "}},
+        {"name": "stdout positive", "check": "output_contains", "params": {"command": "printf compact", "expected": " compact"}},
+        {"name": "stdout negative", "check": "output_does_not_contain", "params": {"command": "printf compact", "expected": "compact "}},
+        {"name": "newline", "check": "output_contains", "params": {"command": "echo compact", "expected": "\n"}},
+    ]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 1
+    assert [row["outcome"] for row in data["test_results"]] == ["failed", "passed", "failed", "passed", "passed"]
+
+
+def file_patterns_match_exact_observation(d):
+    (d.cwd / "present").write_text(" leading\n")
+    checks = [
+        {"name": "regex", "check": "file_matches_regex", "params": {"path": "present", "pattern": "^ leading\n$"}},
+        {"name": "glob file", "check": "file_matches_glob", "params": {"path": "present", "pattern": " leading? "}},
+        {"name": "glob stdout", "check": "output_matches_glob",
+         "params": {"command": "printf ' leading\\n'", "pattern": " leading? "}},
+    ]
+    for workers in ("1", "4"):
+        run, data = d.run(checks, "--output-dir", "out", "--parallel-workers", workers)
+        assert run.returncode == 1
+        assert [row["outcome"] for row in data["test_results"]] == ["passed", "failed", "failed"]
+    file_only = checks[:2]
+    run, data = d.run(file_only, "--output-dir", "out", "--parallel-workers", "4")
+    assert run.returncode == 1 and data["test_results"][0]["outcome"] == "passed"
+
+
+def reject_invalid_case_thresholds(d):
+    check = {"name": "timing", "check": "command_timing_less_than",
+             "params": {"command": "touch marker", "max_ms": "fast"}}
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+    assert not (d.cwd / "marker").exists()
+    for params in ({"expected": "unknown"}, {"comparison": "nonsense"}, {"expected": -1}):
+        check = {"name": "lines", "check": "file_line_count", "params": {"path": "present", **params}}
+        run, data = d.run([check], "--output-dir", "out")
+        assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+    check["params"] = {"path": "present", "expected": "2", "comparison": "equals"}
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 0 and data["test_results"][0]["details"]["line_count"] == 2
+
+
+def strict_external_bytes_match_bound_artifact(d):
+    input_digest = digest((d.cwd / "present").read_bytes())
+    report = {"schema": "kujo.external-evaluator/v1", "input_sha256": input_digest,
+              "evaluator": {"id": "offline", "version": "1", "kind": "deterministic"}, "verdict": "pass"}
+    approved = json.dumps(report).encode()
+    (d.cwd / "approved.json").write_bytes(approved)
+    (d.cwd / "observed.json").write_bytes(approved)
+    (d.cwd / "alternate.json").write_text(json.dumps({**report, "observations": {"wall_ms": 8}}))
+    check = {"name": "bound artifact", "check": "external_result", "params": {
+        "path": "observed.json", "input_sha256": input_digest, "evaluator_id": "offline", "evaluator_version": "1"}}
+    opts = identity(d, [{"path": "observed.json", "kind": "immutable", "sha256": digest(approved)}])
+    run, data = d.run([check], "--output-dir", "out", *opts, acceptance={"mode": "strict"},
+                      before_each="cp alternate.json observed.json", after_each="cp approved.json observed.json")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+    assert (d.cwd / "observed.json").read_bytes() == approved
+    run, data = d.run([check], "--output-dir", "positive", *opts, acceptance={"mode": "strict"})
+    assert run.returncode == 0 and data["passed"] == 1
+
+
+def external_oracle_enforces_opt_in_and_optional_fields(d):
+    input_digest = digest((d.cwd / "present").read_bytes())
+    check = {"name": "offline oracle", "check": "external_result", "params": {
+        "path": "observed.json", "input_sha256": input_digest, "evaluator_id": "offline", "evaluator_version": "1",
+        "oracle_kind": "human", "allow_judgment": "true"}}
+    oracle = {"id": "offline", "version": "1", "kind": "human", "rubric_sha256": digest(b"rubric")}
+    artifact = {"schema": "kujo.external-evaluator/v1", "input_sha256": input_digest, "evaluator": oracle, "verdict": "pass"}
+    (d.cwd / "observed.json").write_text(json.dumps(artifact))
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+    check["params"]["allow_judgment"] = True
+    for field, malformed in (("provider", 7), ("model", ""), ("rubric_sha256", "not-a-digest")):
+        (d.cwd / "observed.json").write_text(json.dumps({**artifact, "evaluator": {**oracle, field: malformed}}))
+        run, data = d.run([check], "--output-dir", "out")
+        assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+    (d.cwd / "observed.json").write_text(json.dumps(artifact))
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 0 and data["passed"] == 1
+
+
+def http_checks_distinguish_oracle_and_transport_errors(d):
+    import socket
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    requests = []
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            body = b" exact body "
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *_):
+            pass
+
+    def run(checks):
+        d.path.write_text(json.dumps({"name": "local HTTP", "tests": checks}))
+        command = [d.runtime, "run", str(d.source / "main.kujo"), "run", str(d.path), "--json", "--output-dir", "out"]
+        env = {**os.environ, "KUJO_ALLOW_PRIVATE_NETWORK_DESTINATIONS": "1", "NO_PROXY": "127.0.0.1"}
+        result = subprocess.run(command, cwd=d.cwd, env=env, capture_output=True, text=True, timeout=15)
+        return result.returncode, json.loads(result.stdout)["data"]
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/fixture"
+            cases = [{"name": "status", "check": "http_status", "params": {"url": url, "expected_status": "ok"}},
+                     {"name": "body", "check": "http_body_contains",
+                      "params": {"url": url, "expected_status": 0, "expected": "body"}}]
+            status, data = run(cases)
+            assert status == 2 and data["outcomes"]["invalid_input"] == 2 and requests == []
+            cases[1]["params"].update(expected_status="200", expected=" exact body ")
+            status, data = run(cases[1:])
+            assert status == 0 and data["passed"] == 1 and requests == ["/fixture"]
+            cases[1]["params"]["expected"] = "  exact body "
+            status, data = run(cases[1:])
+            assert status == 1 and data["failed"] == 1
+        finally:
+            server.shutdown()
+            worker.join(timeout=3)
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        cases[0]["params"].update(url=f"http://127.0.0.1:{closed.getsockname()[1]}/fixture", expected_status=200)
+        status, data = run(cases[:1])
+        assert status == 2 and data["outcomes"]["evaluator_error"] == 1
+
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -1876,7 +2011,10 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           mixed_prefetch_respects_selection, prefetch_budget_falls_back_to_reads, watch_rejects_invalid_bounds,
           retry_selects_transitive_prerequisites, cohort_failed_names_are_unique, empty_tag_list_is_not_all_cases,
           receipt_rejects_invalid_policy_and_case_types, receipt_reconciles_lifecycle_and_execution,
-          receipt_reconciles_trial_execution_counters]
+          receipt_reconciles_trial_execution_counters,
+          literal_text_whitespace, file_patterns_match_exact_observation, reject_invalid_case_thresholds,
+          strict_external_bytes_match_bound_artifact, external_oracle_enforces_opt_in_and_optional_fields,
+          http_checks_distinguish_oracle_and_transport_errors]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

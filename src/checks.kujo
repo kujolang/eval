@@ -1016,9 +1016,15 @@ export func run_file_existence_batch(definitions) {
 	return observations
 }
 
+func literal_text(params, key) {
+	value := get(params, key, "")
+	if type(value) != "string" { return "" }
+	return value
+}
+
 export func check_file_contains(params) {
 	path := normalize_string(dict_get_or(params, "path", ""), "")
-	expected := normalize_string(dict_get_or(params, "expected", ""), "")
+	expected := literal_text(params, "expected")
 
 	if path == "" { return make_check_error("file_contains", "No path specified", {"path": "", "expected": expected}) }
 	if expected == "" { return make_check_error("file_contains", "No expected text specified", {"path": path, "expected": ""}) }
@@ -1028,18 +1034,12 @@ export func check_file_contains(params) {
 
 	if path_exists(path) == false { return make_check_error("file_contains", "File not found: " + path, {"path": path, "expected": expected, "found": false}) }
 
-	content := ""
-	if has_key(params, "cached_file_content") == 1 {
-		cached := dict_get_or(params, "cached_file_content", "")
-		if type(cached) == "string" {
-			content = cached
-		}
+	content_result := load_path_content_with_optional_cache(params, path)
+	if !content_result["ok"] {
+		return make_check_error("file_contains", "Failed to read file: " + path,
+			{"path": path, "expected": expected, "found": false, "error": "read_failed"})
 	}
-	if content == "" {
-		try { content = read_file(path) } except err {
-			return make_check_error("file_contains", "Failed to read file: " + path, {"path": path, "expected": expected, "found": false, "error": "read_failed"})
-		}
-	}
+	content := content_result["content"]
 
 	found := contains_text(content, expected)
 	if found { return make_check_success("file_contains", "File contains expected text", {"path": path, "expected": expected, "found": true, "content_length": len(content)}) }
@@ -1048,7 +1048,7 @@ export func check_file_contains(params) {
 
 export func check_file_does_not_contain(params) {
 	path := normalize_string(dict_get_or(params, "path", ""), "")
-	unexpected := normalize_string(dict_get_or(params, "expected", ""), "")
+	unexpected := literal_text(params, "expected")
 	if path == "" { return make_check_error("file_does_not_contain", "No path specified", {"path": "", "expected": unexpected}) }
 	if unexpected == "" { return make_check_error("file_does_not_contain", "No expected text specified", {"path": path, "expected": ""}) }
 
@@ -1062,18 +1062,11 @@ export func check_file_does_not_contain(params) {
 		return make_check_success("file_does_not_contain", "File does not exist (trivially does not contain text): " + path, {"path": path, "expected": unexpected, "found": false})
 	}
 
-	content := ""
-	if has_key(params, "cached_file_content") == 1 {
-		cached := dict_get_or(params, "cached_file_content", "")
-		if type(cached) == "string" {
-			content = cached
-		}
+	content_result := load_path_content_with_optional_cache(params, path)
+	if !content_result["ok"] {
+		return make_check_error("file_does_not_contain", "Could not read file", {"path": path, "error": "read_failed"})
 	}
-	if content == "" {
-		try { content = read_file(path) } except err {
-			return make_check_error("file_does_not_contain", "Could not read file", {"path": path, "error": "read_failed"})
-		}
-	}
+	content := content_result["content"]
 
 	found := contains_text(content, unexpected)
 	if found == false { return make_check_success("file_does_not_contain", "File does not contain unexpected text (as expected)", {"path": path, "expected": unexpected, "found": false, "content_length": len(content)}) }
@@ -1082,7 +1075,7 @@ export func check_file_does_not_contain(params) {
 
 export func check_output_contains(params) {
 	command := normalize_string(dict_get_or(params, "command", ""), "")
-	expected := normalize_string(dict_get_or(params, "expected", ""), "")
+	expected := literal_text(params, "expected")
 	command_policy := command_policy_from_params(params)
 	if command == "" { return make_check_error("output_contains", "No command specified", {"command": "", "expected": expected}) }
 	if expected == "" { return make_check_error("output_contains", "No expected text specified", {"command": command_for_evidence(command, params), "expected": ""}) }
@@ -1124,7 +1117,7 @@ export func check_output_contains(params) {
 
 export func check_output_does_not_contain(params) {
 	command := normalize_string(dict_get_or(params, "command", ""), "")
-	unexpected := normalize_string(dict_get_or(params, "expected", ""), "")
+	unexpected := literal_text(params, "expected")
 	command_policy := command_policy_from_params(params)
 	if command == "" { return make_check_error("output_does_not_contain", "No command specified", {"command": "", "expected": unexpected}) }
 	if unexpected == "" { return make_check_error("output_does_not_contain", "No expected text specified", {"command": command_for_evidence(command, params), "expected": ""}) }
@@ -1453,7 +1446,7 @@ func glob_matches_text(text, pattern) {
 
 export func check_file_matches_glob(params) {
 	path := normalize_string(dict_get_or(params, "path", ""), "")
-	pattern := normalize_string(dict_get_or(params, "pattern", ""), "")
+	pattern := literal_text(params, "pattern")
 
 	if path == "" {
 		return make_check_error("file_matches_glob", "No path specified", {"path": ""})
@@ -1475,7 +1468,7 @@ export func check_file_matches_glob(params) {
 	if dict_get_or(content_result, "ok", false) == false {
 		return make_check_error("file_matches_glob", "Failed to read file: " + path, {"path": path, "pattern": pattern})
 	}
-	content := normalize_string(dict_get_or(content_result, "content", ""), "")
+	content := content_result["content"]
 
 	found := glob_matches_text(content, pattern)
 	if found {
@@ -1486,7 +1479,7 @@ export func check_file_matches_glob(params) {
 
 export func check_output_matches_glob(params) {
 	command := normalize_string(dict_get_or(params, "command", ""), "")
-	pattern := normalize_string(dict_get_or(params, "pattern", ""), "")
+	pattern := literal_text(params, "pattern")
 	command_policy := command_policy_from_params(params)
 
 	if command == "" {
@@ -1893,7 +1886,7 @@ export func check_command_stdout_json_path_equals(params) {
 
 export func check_file_matches_regex(params) {
 	path := normalize_string(dict_get_or(params, "path", ""), "")
-	pattern := normalize_string(dict_get_or(params, "pattern", ""), "")
+	pattern := literal_text(params, "pattern")
 	if path == "" { return make_check_error("file_matches_regex", "No path specified", {"path": "", "pattern": pattern}) }
 	if pattern == "" { return make_check_error("file_matches_regex", "No regex pattern specified", {"path": path, "pattern": ""}) }
 
@@ -1906,7 +1899,7 @@ export func check_file_matches_regex(params) {
 	if dict_get_or(content_result, "ok", false) == false {
 		return make_check_error("file_matches_regex", "Failed to read file: " + path, {"path": path, "pattern": pattern})
 	}
-	content := normalize_string(dict_get_or(content_result, "content", ""), "")
+	content := content_result["content"]
 
 	matched := regex_match(content, pattern)
 	if matched == true {
@@ -1917,7 +1910,10 @@ export func check_file_matches_regex(params) {
 
 export func check_command_timing_less_than(params) {
 	command := normalize_string(dict_get_or(params, "command", ""), "")
-	max_ms := normalize_int(dict_get_or(params, "max_ms", 1000), 1000)
+	max_ms := normalize_int(get(params, "max_ms", 1000), -1)
+	if max_ms < 0 {
+		return classified_check_error("command_timing_less_than", "max_ms must be a nonnegative integer", {}, "invalid_input")
+	}
 	command_policy := command_policy_from_params(params)
 	if command == "" { return make_check_error("command_timing_less_than", "No command specified", {"max_ms": max_ms}) }
 
@@ -1963,8 +1959,12 @@ export func check_command_timing_less_than(params) {
 
 export func check_file_line_count(params) {
 	path := normalize_string(dict_get_or(params, "path", ""), "")
-	expected := normalize_int(dict_get_or(params, "expected", 0), 0)
-	comparison := normalize_string(dict_get_or(params, "comparison", "equals"), "equals")
+	expected := normalize_int(get(params, "expected", 0), -1)
+	comparison := normalize_string(get(params, "comparison", "equals"), "")
+	if expected < 0 || !contains(["equals", "greater_than", "gt", "less_than", "lt"], comparison) {
+		return classified_check_error("file_line_count", "Expected a nonnegative line count and supported comparison",
+			{"path": path, "comparison": comparison}, "invalid_input")
+	}
 	if path == "" { return make_check_error("file_line_count", "No path specified", {"path": "", "expected": expected}) }
 
 	safety := is_path_safe(path, resolve_allowed_paths(params))
@@ -1985,7 +1985,6 @@ export func check_file_line_count(params) {
 	if comparison == "equals" { passed = line_count == expected }
 	else if comparison == "greater_than" || comparison == "gt" { passed = line_count > expected }
 	else if comparison == "less_than" || comparison == "lt" { passed = line_count < expected }
-	else { return make_check_error("file_line_count", "Unknown comparison: " + comparison, {"path": path, "comparison": comparison}) }
 
 	if passed {
 		return make_check_success("file_line_count", "Line count " + to_string(line_count) + " " + comparison + " " + to_string(expected), {"path": path, "line_count": line_count, "expected": expected, "comparison": comparison})
@@ -2422,7 +2421,10 @@ func evaluate_http_host_policy(url, params) {
 
 export func check_http_status(params) {
 	url := normalize_string(dict_get_or(params, "url", ""), "")
-	expected_status := normalize_int(dict_get_or(params, "expected_status", 200), 200)
+	expected_status := normalize_int(get(params, "expected_status", 200), -1)
+	if expected_status < 100 || expected_status > 599 {
+		return classified_check_error("http_status", "expected_status must be an HTTP status from 100 to 599", {}, "invalid_input")
+	}
 	if url == "" { return make_check_error("http_status", "No URL specified", {"url": ""}) }
 	host_policy := evaluate_http_host_policy(url, params)
 	if dict_get_or(host_policy, "ok", false) == false {
@@ -2440,10 +2442,10 @@ export func check_http_status(params) {
 			"allowed_http_hosts": dict_get_or(dict_get_or(host_policy, "details", {}), "allowed_http_hosts", []),
 			"blocked_http_hosts": dict_get_or(dict_get_or(host_policy, "details", {}), "blocked_http_hosts", [])
 		}
-		return make_check_error("http_status", "HTTP request failed: " + url, details)
+		return classified_check_error("http_status", "HTTP request failed: " + url, details, "evaluator_error")
 	}
 
-	status := normalize_int(dict_get_or(resp, "status", 0), 0)
+	status := dict_get_or(resp, "status", 0)
 	details := {
 		"url": url,
 		"status": status,
@@ -2453,6 +2455,9 @@ export func check_http_status(params) {
 		"allowed_http_hosts": dict_get_or(dict_get_or(host_policy, "details", {}), "allowed_http_hosts", []),
 		"blocked_http_hosts": dict_get_or(dict_get_or(host_policy, "details", {}), "blocked_http_hosts", [])
 	}
+	if type(status) != "int" || status < 100 || status > 599 {
+		return classified_check_error("http_status", "HTTP response did not contain a valid status", details, "evaluator_error")
+	}
 	if status == expected_status {
 		return make_check_success("http_status", "HTTP " + to_string(status) + " matches expected", details)
 	}
@@ -2461,8 +2466,11 @@ export func check_http_status(params) {
 
 export func check_http_body_contains(params) {
 	url := normalize_string(dict_get_or(params, "url", ""), "")
-	expected := normalize_string(dict_get_or(params, "expected", ""), "")
-	expected_status := normalize_int(dict_get_or(params, "expected_status", 200), 200)
+	expected := literal_text(params, "expected")
+	expected_status := normalize_int(get(params, "expected_status", 200), -1)
+	if expected_status < 100 || expected_status > 599 {
+		return classified_check_error("http_body_contains", "expected_status must be an HTTP status from 100 to 599", {}, "invalid_input")
+	}
 	if url == "" { return make_check_error("http_body_contains", "No URL specified", {"url": ""}) }
 	if expected == "" { return make_check_error("http_body_contains", "No expected text specified", {"url": url, "expected": ""}) }
 	host_policy := evaluate_http_host_policy(url, params)
@@ -2484,11 +2492,15 @@ export func check_http_body_contains(params) {
 			"allowed_http_hosts": dict_get_or(dict_get_or(host_policy, "details", {}), "allowed_http_hosts", []),
 			"blocked_http_hosts": dict_get_or(dict_get_or(host_policy, "details", {}), "blocked_http_hosts", [])
 		}
-		return make_check_error("http_body_contains", "HTTP request failed: " + url, details)
+		return classified_check_error("http_body_contains", "HTTP request failed: " + url, details, "evaluator_error")
 	}
 
-	status := normalize_int(dict_get_or(resp, "status", 0), 0)
-	body := normalize_string(dict_get_or(resp, "body", ""), "")
+	status := dict_get_or(resp, "status", 0)
+	body := dict_get_or(resp, "body", null)
+	if type(body) != "string" {
+		return classified_check_error("http_body_contains", "HTTP response did not contain a text body",
+			{"status": status}, "evaluator_error")
+	}
 	details := {
 		"url": url,
 		"status": status,
@@ -2501,6 +2513,9 @@ export func check_http_body_contains(params) {
 		"blocked_http_hosts": dict_get_or(dict_get_or(host_policy, "details", {}), "blocked_http_hosts", [])
 	}
 
+	if type(status) != "int" || status < 100 || status > 599 {
+		return classified_check_error("http_body_contains", "HTTP response did not contain a valid status", details, "evaluator_error")
+	}
 	if status != expected_status {
 		return make_check_error("http_body_contains", "Expected HTTP " + to_string(expected_status) + " but got " + to_string(status), details)
 	}
@@ -2539,7 +2554,7 @@ export func check_external_result(params) {
 	if bound_subject != "" && expected_input != bound_subject {
 		return typed_check_error("External evaluator input differs from bound subject", "invalid_input")
 	}
-	if kind != "deterministic" && dict_get_or(params, "allow_judgment", false) == false {
+	if kind != "deterministic" && dict_get_or(params, "allow_judgment", false) != true {
 		return typed_check_error("Subjective judgment requires explicit opt-in", "invalid_input")
 	}
 	if evidence_file_allowed(path) == false || is_path_safe(path, resolve_allowed_paths(params))["safe"] == false {
@@ -2552,8 +2567,15 @@ export func check_external_result(params) {
 			return typed_check_error("External evaluator artifact missing", "evaluator_error")
 		}
 		raw = read_file_beneath(".", path, 1048576)
-		report = parse_json(raw)
-	} except err { return typed_check_error("External evaluator artifact is unreadable or malformed", "invalid_input") }
+	} except err { return typed_check_error("External evaluator artifact could not be read", "evaluator_error") }
+	artifact_digest := sha256(raw)
+	bound_artifact := get(params, "bound_artifact_sha256", "")
+	if bound_artifact != "" && artifact_digest != bound_artifact {
+		return typed_check_error("External evaluator report bytes differ from bound evidence", "invalid_input")
+	}
+	try { report = parse_json(raw) } except err {
+		return typed_check_error("External evaluator artifact is malformed", "invalid_input")
+	}
 	oracle := dict_get_or(report, "evaluator", {})
 	status := dict_get_or(report, "verdict", "")
 	if dict_get_or(report, "schema", "") != "kujo.external-evaluator/v1" ||
@@ -2562,14 +2584,16 @@ export func check_external_result(params) {
 		dict_get_or(oracle, "kind", "") != kind || (status != "pass" && status != "fail" && status != "inconclusive") {
 		return typed_check_error("External evaluator result violates the expected identity or result contract", "invalid_input")
 	}
-	if kind != "deterministic" && external_digest(dict_get_or(oracle, "rubric_sha256", "")) == false {
-		return typed_check_error("Subjective oracle requires a rubric digest", "invalid_input")
+	if (kind != "deterministic" || has_key(oracle, "rubric_sha256") == 1) &&
+		!external_digest(get(oracle, "rubric_sha256", "")) {
+		return typed_check_error("Rubric digest must be lowercase SHA-256 and is required for subjective judgment", "invalid_input")
 	}
-	if kind == "model" && (external_label(dict_get_or(oracle, "provider", "")) == false ||
-		external_label(dict_get_or(oracle, "model", "")) == false) {
-		return typed_check_error("Model oracle requires provider and model identities", "invalid_input")
+	for field in ["provider", "model"] {
+		if (kind == "model" || has_key(oracle, field) == 1) && !external_label(get(oracle, field, "")) {
+			return typed_check_error("Invalid external evaluator identity field: " + field, "invalid_input")
+		}
 	}
-	details := {"path": path, "artifact_sha256": sha256(raw), "evaluator_id": expected_id,
+	details := {"path": path, "artifact_sha256": artifact_digest, "evaluator_id": expected_id,
 		"evaluator_version": expected_version, "oracle_kind": kind, "input_sha256": expected_input}
 	for key in ["rubric_sha256", "provider", "model"] {
 		if has_key(oracle, key) == 1 && external_label(oracle[key]) {

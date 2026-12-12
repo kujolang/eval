@@ -55,6 +55,13 @@ MUTATIONS = [
     ("ignore-trial-execution-errors", "src/receipt.kujo",
      'get(trial, "execution_errors", null) != observed["execution_errors"] { return false }',
      'false { return false }', "receipt_reconciles_trial_execution_counters"),
+    ("ignore-bound-external-report-bytes", "src/checks.kujo",
+     'if bound_artifact != "" && artifact_digest != bound_artifact {', 'if false {',
+     "strict_external_bytes_match_bound_artifact"),
+    ("trim-literal-text", "src/checks.kujo",
+     'if type(value) != "string" { return "" }\n\treturn value\n}',
+     'if type(value) != "string" { return "" }\n\treturn trim(value)\n}',
+     "literal_text_whitespace"),
 ]
 
 def main():
