@@ -13,6 +13,7 @@ from src.checks import run_check, run_shell_with_command_policy, evidence_file_a
 from src.common import make_result, normalize_int, dict_get_or, normalize_string, contains_text
 from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, attach_case_identities, finalize_trial, case_outcome_states
 from src.receipt import validate_identity, strict_identity_ready, identity_evidence_matches, valid_digest
+from src.snapshot import snapshot_stem
 
 # ---------------------------------------------------------------------------
 # Core engine functions
@@ -101,6 +102,52 @@ func skip_reason(definition, selection, failed_index) {
 
 	if failed_index != null && has_key(failed_index, name) == 0 {
 		return "Case did not fail in the prior result"
+	}
+	return ""
+}
+
+func snapshot_directory_key(directory) {
+	if path_is_dir(directory) { return path_absolute(directory) }
+	absolute := path_join(os_getcwd(), directory)
+	if path_is_absolute(directory) { absolute = directory }
+	parts := []
+	for part in split(absolute, "/") {
+		if part != "" && part != "." { parts = push(parts, part) }
+	}
+	return "/" + join(parts, "/")
+}
+
+func effective_snapshot_directory(params, suite_directory) {
+	value := get(params, "snapshot_dir", "")
+	if value == "" { return suite_directory }
+	return normalize_string(value, "./snapshots")
+}
+
+func snapshot_update_collision(tests, selection, failed_index, suite_directory, update_all) {
+	targets := {}
+	directories := {}
+	for definition in tests {
+		if definition["check"] != "snapshot_matches" { continue }
+		params := definition["params"]
+		name := normalize_string(get(params, "name", ""), "")
+		if name == "" { continue }
+		directory := effective_snapshot_directory(params, suite_directory)
+		if has_key(directories, directory) == 0 { directories[directory] := snapshot_directory_key(directory) }
+		target := path_join(directories[directory], snapshot_stem(name) + ".snap")
+		writes := (update_all || snapshot_update_requested(get(params, "update", false))) &&
+			skip_reason(definition, selection, failed_index) == ""
+		first := get(targets, target, null)
+		if first == null {
+			targets[target] := {"case": definition["name"], "name": name, "writes": writes, "alias": ""}
+		} else {
+			if name != first["name"] { first["alias"] = definition["name"] }
+			if (writes || first["writes"]) && first["alias"] != "" {
+				return "Snapshot cases '" + first["case"] + "' and '" + first["alias"] +
+					"' use different names for the same snapshot file: " + target
+			}
+			first["writes"] = first["writes"] || writes
+			targets[target] = first
+		}
 	}
 	return ""
 }
@@ -964,6 +1011,12 @@ export func run_loaded_suite(result, options) {
 		if len(prerequisites) > 0 { selection["retry_prerequisite_names"] := prerequisites }
 	}
 
+	snapshot_dir := normalize_string(dict_get_or(config, "snapshot_dir", ""), "./snapshots")
+	if config["acceptance"]["mode"] != "strict" {
+		collision := snapshot_update_collision(tests, selection, failed_index, snapshot_dir, update_snapshots)
+		if collision != "" { return make_result(false, collision, {}) }
+	}
+
 	if dry_run {
 		names := range(0, len(tests))
 		available := {}
@@ -1031,7 +1084,6 @@ export func run_loaded_suite(result, options) {
 	}
 
 	stop_on_failure := dict_get_or(config, "stop_on_failure", false)
-	snapshot_dir := normalize_string(dict_get_or(config, "snapshot_dir", ""), "./snapshots")
 	suite_allowed_commands_raw := dict_get_or(config, "allowed_commands", [])
 	suite_allowed_commands := []
 	if type(suite_allowed_commands_raw) == "array" {
@@ -1276,8 +1328,8 @@ export func run_loaded_suite(result, options) {
 					}
 				}
 
-				if check_type == "snapshot_matches" && dict_get_or(params, "snapshot_dir", "") == "" && snapshot_dir != "" {
-					params["snapshot_dir"] := snapshot_dir
+				if check_type == "snapshot_matches" {
+					params["snapshot_dir"] := effective_snapshot_directory(params, snapshot_dir)
 				}
 
 				if update_snapshots && check_type == "snapshot_matches" {

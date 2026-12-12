@@ -930,8 +930,18 @@ func command_report(parsed) {
     }
 
     if show_history {
+        for option in ["rerun", "dry-run", "format", "incremental", "incremental-report",
+            "update-snapshots", "only-failed", "filter", "exclude", "tags", "skip-tags",
+            "policy-stage", "repeat", "identity", "subject-context", "snapshot-dir", "seed",
+            "parallel-workers", "parallel_workers", "summary-channel-path", "artifact-checksums"] {
+            if has_key(flags, option) == 1 {
+                print(to_json(make_result(false, "--history cannot be used with --" + option, {})))
+                exit(2)
+            }
+        }
         history_result := load_history(output_dir)
         if history_result["ok"] == false { print(to_json(history_result)); exit(2) }
+        if get(flags, "json_output", false) == true { print(to_json(history_result)); return }
         history := history_result["data"]["entries"]
         if len(history) == 0 {
             print("No history entries found. Run a suite first.")

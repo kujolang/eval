@@ -23,6 +23,22 @@ missing := compare_snapshot(root,"missing",large)
 require(byte_length(missing["data"]["diff"]) <= 65536 && contains(missing["data"]["diff"],"snapshot diff truncated") == 1,"missing snapshot diagnostic is bounded in bytes")
 different := compare_snapshot(root,"alpha",large)
 require(byte_length(different["data"]["diff"]) <= 65536 && contains(different["data"]["diff"],"snapshot diff truncated") == 1,"mismatch diagnostic is bounded in bytes")
+header := "--- expected\n+++ actual\n"
+marker := "\n... snapshot diff truncated ...\n"
+dense := repeat("é\n", 90000)
+require(save_snapshot(root, "alpha", "expected\n" + dense)["ok"], "dense baseline saves")
+dense_diff := compare_snapshot(root, "alpha", "actual\n" + dense)["data"]["diff"]
+dense_prefix := header + "- expected\n+ actual\n"
+remaining := 65536 - byte_length(marker) - byte_length(dense_prefix)
+dense_suffixes := ["", " ", "  ", "  ", "  é"]
+dense_expected := dense_prefix + repeat("  é\n", to_int(remaining / 5)) + dense_suffixes[remaining % 5] + marker
+require(dense_diff == dense_expected, "dense Unicode diff preserves its exact visible prefix")
+common := repeat("x", 70000)
+require(save_snapshot(root, "alpha", common + " A\nsecond")["ok"], "long line baseline saves")
+long_diff := compare_snapshot(root, "alpha", common + " B\nsecond")["data"]["diff"]
+long_prefix := header + "- "
+require(long_diff == long_prefix + repeat("x", 65536 - byte_length(marker) - byte_length(long_prefix)) + marker,
+	"a difference beyond the preview still marks the visible line as changed")
 
 link := path_join(root,"linked.snap")
 linked := spawn_process(["ln","-s",path_join(root,"zeta.snap"),link],{"timeout_ms":5000,"max_output_bytes":1024})

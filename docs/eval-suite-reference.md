@@ -290,6 +290,8 @@ Equality preserves JSON value types. A boolean `true` differs from the string `"
 
 Choose one observation source. Eval selects `content`, then `path`, then `command` when multiple sources are present. Empty literal content is valid. File inputs obey the path allowlist and require a regular file within the workspace. Snapshot commands must exit zero before Eval compares or writes their output. Missing or unreadable snapshots are evaluation errors. Differences against a readable snapshot are assertion failures. Strict evaluation rejects updates through either the case parameter or `--update-snapshots`.
 
+Snapshot filenames retain ASCII letters, digits, periods, underscores, and hyphens. Other characters become underscores. If an update would target a file shared by distinct names in the suite, Eval rejects the run before setup. Filtering out the other case still leaves its baseline at the same path. Use distinct filenames or deliberately share exactly one snapshot name.
+
 ### `directory_diff`
 
 ```json

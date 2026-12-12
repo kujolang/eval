@@ -1027,6 +1027,60 @@ def snapshot_missing_oracle(d):
     assert "No snapshot found" in row["message"]
     assert not (d.cwd / "snapshots/oracle.snap").exists()
 
+def snapshot_update_rejects_name_aliases(d):
+    directory = d.cwd / "snapshots"
+    oracle = directory / "fixed_name.snap"
+    checks = [snapshot_case(name="fixed name", content="first"), snapshot_case(name="fixed_name", content="second")]
+    checks[0]["name"], checks[1]["name"] = "first case", "second case"
+    checks[1]["params"]["snapshot_dir"] = "./snapshots/."
+    for flag in (("--update-snapshots",), ("--update-snapshots", "--filter", "first"), ("--update-snapshots", "--dry-run")):
+        run, _ = d.run(checks, "--output-dir", "out", *flag, setup="touch setup-ran")
+        assert run.returncode == 2 and "fixed_name.snap" in json.loads(run.stdout)["error"]
+        assert not directory.exists() and not (d.cwd / "setup-ran").exists()
+
+    directory.mkdir()
+    oracle.write_text("second")
+    checks[0]["params"]["update"] = True
+    run, _ = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 2 and oracle.read_text() == "second"
+
+    # A reader can deliberately share the exact logical name of a writer.
+    checks[1]["params"].update(name="fixed name", content="first")
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 0 and data["passed"] == 2 and oracle.read_text() == "first"
+    checks[1]["params"].update(name="fixed_name", snapshot_dir="other", update=True)
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 0 and data["passed"] == 2
+    assert (d.cwd / "other/fixed_name.snap").read_text() == "first"
+
+def history_view_modes_are_explicit(d):
+    args = ("report", "--history", "--output-dir", "out")
+    no_history = d.cli(*args, "--json")
+    assert no_history.returncode == 0 and json.loads(no_history.stdout)["data"]["entries"] == []
+    run, _ = d.run([file_case("present"), file_case("skipped", skip=True)], "--output-dir", "out")
+    assert run.returncode == 0
+    history_bytes = (d.output / "history.json").read_bytes()
+    history = d.cli(*args, "--json")
+    assert history.returncode == 0 and json.loads(history.stdout)["data"]["entries"] == json.loads(history_bytes)
+    assert "Run History (1 entries)" in d.cli(*args).stdout
+    for options in (("--rerun",), ("--dry-run",), ("--format", "tap"), ("--filter", "absent")):
+        result = d.cli(*args, *options)
+        assert result.returncode == 2 and f"--history cannot be used with {options[0]}" in json.loads(result.stdout)["error"]
+    assert (d.output / "history.json").read_bytes() == history_bytes
+
+def file_line_count_preserves_records(d):
+    path = d.cwd / "lines.txt"
+    check = {"name": "count", "check": "file_line_count", "params": {"path": path.name}}
+    for content in (b"", b"\r", b"\r\n", "é\n\n😀".encode(), b"\n" * 250_000):
+        path.write_bytes(content)
+        count = content.count(b"\n") + 1
+        check["params"]["expected"] = count
+        run, data = d.run([check], "--output-dir", "out")
+        assert run.returncode == 0 and data["test_results"][0]["details"]["line_count"] == count
+    check["params"]["expected"] = count - 1
+    run, data = d.run([check], "--output-dir", "out")
+    assert run.returncode == 1 and data["test_results"][0]["details"]["line_count"] == count
+
 def snapshot_file_input(d):
     oracle = d.cwd / "snapshots"
     oracle.mkdir()
@@ -2014,7 +2068,8 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           receipt_reconciles_trial_execution_counters,
           literal_text_whitespace, file_patterns_match_exact_observation, reject_invalid_case_thresholds,
           strict_external_bytes_match_bound_artifact, external_oracle_enforces_opt_in_and_optional_fields,
-          http_checks_distinguish_oracle_and_transport_errors]
+          http_checks_distinguish_oracle_and_transport_errors, snapshot_update_rejects_name_aliases,
+          history_view_modes_are_explicit, file_line_count_preserves_records]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

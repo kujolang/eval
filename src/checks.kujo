@@ -1979,7 +1979,7 @@ export func check_file_line_count(params) {
 	content := dict_get_or(content_result, "content", "")
 
 	# Preserve historical record counting, including the last empty record.
-	line_count := len(split(content, "\n"))
+	line_count := 1 + byte_length(content) - byte_length(replace(content, "\n", ""))
 
 	passed := false
 	if comparison == "equals" { passed = line_count == expected }

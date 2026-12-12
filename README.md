@@ -556,7 +556,7 @@ Practical CI guidance:
 |---------|-------------|
 | `init` | Create an eval suite file (`--name <name>`) |
 | `run` | Execute all tests in a suite (`--filter`, `--exclude`, `--tags`, `--only-failed`, `--quiet`, `--summary-only`, `--verbose`, `--json`) |
-| `report` | Generate a report from cached results (`--rerun`, `--format <md\|html\|junit\|tap\|ndjson>`, `--json`) |
+| `report` | Generate a report from cached results (`--rerun`, `--format <md\|html\|junit\|tap\|ndjson>`, `--json`), or inspect retained entries with `--history [--json]` |
 | `baseline` | Freeze a result as a baseline or explicitly replace it by digest |
 | `verify-receipt` | Verify a portable receipt and bound evidence |
 | `compare` | Compare two eval run result files |

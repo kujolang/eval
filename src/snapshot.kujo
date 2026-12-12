@@ -7,8 +7,8 @@ MAX_DIFF_BYTES := 65536
 MAX_SNAPSHOT_FILES := 10000
 DIFF_TRUNCATION := "\n... snapshot diff truncated ...\n"
 
-func sanitize_snapshot_name(name) {
-	return regex_replace(name, "[^A-Za-z0-9_.-]", "_")
+export func snapshot_stem(name) {
+	return regex_replace(normalize_string(name, "unnamed"), "[^A-Za-z0-9_.-]", "_")
 }
 
 func is_link(path) {
@@ -39,7 +39,7 @@ export func read_snapshot_input(path) {
 
 export func save_snapshot(snapshot_dir, name, content) {
 	dir := normalize_string(snapshot_dir, "./snapshots")
-	safe_name := sanitize_snapshot_name(normalize_string(name, "unnamed"))
+	safe_name := snapshot_stem(name)
 	file_path := path_join(dir, safe_name + ".snap")
 	details := {"path": file_path, "name": safe_name}
 
@@ -63,7 +63,7 @@ export func save_snapshot(snapshot_dir, name, content) {
 
 export func compare_snapshot(snapshot_dir, name, actual_content) {
 	dir := normalize_string(snapshot_dir, "./snapshots")
-	safe_name := sanitize_snapshot_name(normalize_string(name, "unnamed"))
+	safe_name := snapshot_stem(name)
 	leaf := safe_name + ".snap"
 	file_path := path_join(dir, leaf)
 	details := {"match": 0, "snapshot_path": file_path, "name": safe_name, "diff": "Read error", "outcome": "evaluator_error"}
@@ -76,7 +76,9 @@ export func compare_snapshot(snapshot_dir, name, actual_content) {
 		return make_result(false, "Snapshot directory and file must be regular paths", details)
 	}
 	if path_exists(file_path) == false {
-		details["diff"] = clipped_diff("No snapshot exists. Actual content:\n" + actual_content)
+		preview := actual_content
+		if byte_length(preview) > MAX_DIFF_BYTES { preview = substring(preview, 0, MAX_DIFF_BYTES) }
+		details["diff"] = clipped_diff("No snapshot exists. Actual content:\n" + preview)
 		return make_result(false, "No snapshot found for: " + safe_name, details)
 	}
 
@@ -92,9 +94,27 @@ export func compare_snapshot(snapshot_dir, name, actual_content) {
 	return make_result(false, "Snapshot does not match", details)
 }
 
+func diff_lines(text) {
+	if byte_length(text) <= MAX_DIFF_BYTES { return split(text, "\n") }
+	length := len(text)
+	if length <= MAX_DIFF_BYTES { return split(text, "\n") }
+	preview := substring(text, 0, MAX_DIFF_BYTES)
+	if !ends_with(preview, "\n") {
+		# Keep the full boundary line so that equality and the +/- prefixes
+		# remain correct even if its first difference falls beyond the cap.
+		tail := substring(text, MAX_DIFF_BYTES, length)
+		newline := index_of(tail, "\n")
+		if newline >= 0 { tail = substring(tail, 0, newline) }
+		preview = preview + tail
+	}
+	# Rendering this prefix consumes at least MAX_DIFF_BYTES before any
+	# following line could be emitted.
+	return split(preview, "\n")
+}
+
 func generate_diff(expected, actual) {
-	expected_lines := split(expected, "\n")
-	actual_lines := split(actual, "\n")
+	expected_lines := diff_lines(expected)
+	actual_lines := diff_lines(actual)
 	header := "--- expected\n+++ actual\n"
 	bytes := byte_length(header)
 	max_lines := max(len(expected_lines), len(actual_lines))
@@ -155,7 +175,7 @@ export func list_snapshots(snapshot_dir) {
 
 export func delete_snapshot(snapshot_dir, name) {
 	dir := normalize_string(snapshot_dir, "./snapshots")
-	safe_name := sanitize_snapshot_name(normalize_string(name, "unnamed"))
+	safe_name := snapshot_stem(name)
 	file_path := path_join(dir, safe_name + ".snap")
 	if unsafe_directory(dir) || is_link(file_path) {
 		return make_result(false, "Snapshot directory and file must be regular paths", {})

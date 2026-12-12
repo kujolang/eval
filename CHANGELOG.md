@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prevent different snapshot names in one suite from updating the same baseline file. Bound snapshot diff line allocation and count file records without materializing every line.
+- Emit saved history as JSON on request and reject report execution and rendering options used with history mode.
+
 - Preserve whitespace in text expectations and file patterns, and validate timing, line-count and HTTP thresholds before observing the candidate.
 - Distinguish missing HTTP observations and unreadable external reports from assertion mismatches.
 - Check strict external-evaluator report bytes against declared evidence and require explicit boolean opt-in and valid identity metadata for subjective judgments.
