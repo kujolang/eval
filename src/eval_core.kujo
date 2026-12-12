@@ -11,7 +11,7 @@
 from src.config import load_config, KNOWN_CHECKS, canonical_policy_stage, order_case_dependencies
 from src.checks import run_check, run_shell_with_command_policy, evidence_file_allowed, snapshot_update_requested, run_file_existence_batch
 from src.common import make_result, normalize_int, dict_get_or, normalize_string, contains_text
-from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, attach_case_identities, finalize_trial, case_outcome_states
+from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, attach_case_identities, finalize_trial, case_outcome_states, trials_result
 from src.receipt import validate_identity, strict_identity_ready, identity_evidence_matches, valid_digest
 from src.snapshot import snapshot_stem
 
@@ -831,7 +831,8 @@ func safe_assertion(check, params) {
 }
 
 export func run_suite(config_path, options) {
-    return run_loaded_suite(load_config(config_path), options)
+    trial := run_loaded_suite(load_config(config_path), options)
+    return trials_result([trial], 1)
 }
 
 // CLI planning and execution share the same admitted definition across trials.
@@ -966,6 +967,38 @@ export func run_loaded_suite(result, options) {
 		if collision != "" { return make_result(false, collision, {}) }
 	}
 
+	command_policy_validation := enforce_strict_command_policy(config, tests, active_policy_stage)
+	if dict_get_or(command_policy_validation, "ok", false) == false {
+		return make_result(false, dict_get_or(command_policy_validation, "error", "Command policy validation failed"), {
+			"suite_name": normalize_string(dict_get_or(config, "name", ""), "unnamed"),
+			"active_policy_stage": active_policy_stage,
+			"missing_policy_tests": dict_get_or(command_policy_validation, "missing", []),
+			"passed": 0,
+			"failed": 0,
+			"skipped": 0,
+			"total": len(tests),
+			"duration_ms": 0,
+			"test_results": [],
+			"timestamp": ""
+		})
+	}
+
+	path_policy_validation := enforce_path_policy_mode(config, tests, active_policy_stage)
+	if dict_get_or(path_policy_validation, "ok", false) == false {
+		return make_result(false, dict_get_or(path_policy_validation, "error", "Path policy validation failed"), {
+			"suite_name": normalize_string(dict_get_or(config, "name", ""), "unnamed"),
+			"active_policy_stage": active_policy_stage,
+			"missing_path_policy_tests": dict_get_or(path_policy_validation, "missing", []),
+			"passed": 0,
+			"failed": 0,
+			"skipped": 0,
+			"total": len(tests),
+			"duration_ms": 0,
+			"test_results": [],
+			"timestamp": ""
+		})
+	}
+
 	if dry_run {
 		names := range(0, len(tests))
 		available := {}
@@ -998,38 +1031,6 @@ export func run_loaded_suite(result, options) {
 			"planned_cases": len(tests), "test_names": names}
 		if len(blocked) > 0 { plan["blocked_test_names"] := blocked }
 		return make_result(true, "", plan)
-	}
-
-	command_policy_validation := enforce_strict_command_policy(config, tests, active_policy_stage)
-	if dict_get_or(command_policy_validation, "ok", false) == false {
-		return make_result(false, dict_get_or(command_policy_validation, "error", "Command policy validation failed"), {
-			"suite_name": normalize_string(dict_get_or(config, "name", ""), "unnamed"),
-			"active_policy_stage": active_policy_stage,
-			"missing_policy_tests": dict_get_or(command_policy_validation, "missing", []),
-			"passed": 0,
-			"failed": 0,
-			"skipped": 0,
-			"total": len(tests),
-			"duration_ms": 0,
-			"test_results": [],
-			"timestamp": ""
-		})
-	}
-
-	path_policy_validation := enforce_path_policy_mode(config, tests, active_policy_stage)
-	if dict_get_or(path_policy_validation, "ok", false) == false {
-		return make_result(false, dict_get_or(path_policy_validation, "error", "Path policy validation failed"), {
-			"suite_name": normalize_string(dict_get_or(config, "name", ""), "unnamed"),
-			"active_policy_stage": active_policy_stage,
-			"missing_path_policy_tests": dict_get_or(path_policy_validation, "missing", []),
-			"passed": 0,
-			"failed": 0,
-			"skipped": 0,
-			"total": len(tests),
-			"duration_ms": 0,
-			"test_results": [],
-			"timestamp": ""
-		})
 	}
 
 	stop_on_failure := dict_get_or(config, "stop_on_failure", false)

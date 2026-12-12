@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reject unrecognized acceptance keys, count each case once per required group, and enforce minimum trial counts through the standalone suite API.
+- Apply the same stage allowlist preflight to dry runs and live execution.
+
 - Validate case dependency graphs during lint, import, and watch admission. Reject malformed dependency lists instead of running dependent cases without their prerequisites.
 - Validate and atomically publish generated suite definitions. Reject ambiguous import sources and unknown templates, preserve existing placeholders, and honor imported output and snapshot options.
 - Report invalid starting definitions in watch mode and emit a JSON Lines result stream under `watch --json`.

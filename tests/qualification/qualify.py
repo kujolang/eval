@@ -187,6 +187,45 @@ def missing_group(d):
                       *identity(d), acceptance={"mode": "strict", "required_groups": ["release"]})
     assert run.returncode == 2 and data["coverage"]["required_groups"]["release"]["planned"] == 0
 
+def acceptance_rejects_unknown_fields(d):
+    d.path.write_text(json.dumps({"name": "policy", "tests": [file_case("control")],
+                                  "setup": "touch setup-ran",
+                                  "acceptance": {"minimum_trial": 2}}))
+    lint = d.cli("lint", str(d.path), "--json")
+    assert lint.returncode == 1 and "minimum_trial" in lint.stdout
+    run = d.cli("run", str(d.path), "--json", "--output-dir", "out")
+    assert run.returncode == 2 and "minimum_trial" in json.loads(run.stdout)["error"]
+    assert not (d.cwd / "setup-ran").exists() and not d.output.exists()
+
+def required_groups_count_cases_once(d):
+    checks = [file_case("first", groups=["release", "release", "other", "other"]),
+              file_case("second", groups=["release"])]
+    run, data = d.run(checks, "--output-dir", "out",
+                      acceptance={"required_groups": ["release", "other"]})
+    assert run.returncode == 0
+    assert data["coverage"]["required_groups"] == {
+        "release": {"planned": 2, "passed": 2}, "other": {"planned": 1, "passed": 1}}
+    assert data["test_results"][0]["groups"] == ["release", "other"]
+    assert d.cli("verify-receipt", "out/eval-receipt.json", "--json").returncode == 0
+
+def dry_plan_applies_guardrails(d):
+    command = command_case("producer", "touch setup-ran")
+    del command["params"]["allowed_commands"]
+    checks = [
+        (command, {"require_command_policy": True}, "missing_policy_tests"),
+        (file_case("presence"), {"path_policy_mode": "allowlist-required"}, "missing_path_policy_tests"),
+    ]
+    for case, settings, missing in checks:
+        flags = ("--policy-stage", "ci", "--output-dir", "out")
+        plan, data = d.run([case], *flags, "--dry-run", **settings)
+        assert plan.returncode == 2 and data[missing] == [case["name"]]
+        run, actual = d.run([case], *flags, **settings)
+        assert run.returncode == 2 and actual[missing] == data[missing]
+        assert not (d.cwd / "setup-ran").exists()
+    plan, data = d.run([file_case("admitted")], "--policy-stage", "ci", "--dry-run",
+                       path_policy_mode="allowlist-required", allowed_paths=["present"])
+    assert plan.returncode == 0 and data["test_names"] == ["admitted"]
+
 def freshness(d):
     evidence = [{"path": "fresh", "kind": "fresh", "sha256": digest(b"fresh")}]
     options = identity(d, evidence)
@@ -391,6 +430,24 @@ def minimum_trials(d):
     run, data = d.run(checks, "--output-dir", "out", "--repeat", "2", acceptance=policy)
     assert run.returncode == 0 and data["trial_summary"]["passed"] == 2
     assert d.cli("verify-receipt", "out/eval-receipt.json").returncode == 0
+
+def public_suite_api_enforces_minimum_trials(d):
+    shutil.copytree(d.source / "src", d.cwd / "src")
+    entry = d.cwd / "probe.kujo"
+    entry.write_text("""from src.eval_core import run_suite
+opts := {"quiet": true}
+print(to_json(run_suite("suite.json", opts)))
+""")
+    for minimum, verdict in ((1, "pass"), (2, "inconclusive")):
+        d.path.write_text(json.dumps({"name": "api", "tests": [file_case("control")],
+                                      "acceptance": {"minimum_trials": minimum}}))
+        process = subprocess.run([d.runtime, "run", str(entry)], cwd=d.cwd,
+                                 capture_output=True, text=True, timeout=35, check=True)
+        data = json.loads(process.stdout)["data"]
+        assert data["gate"]["verdict"] == verdict and data["passed"] == 1
+        if minimum == 2:
+            assert data["trial_summary"]["recorded"] == 1
+            assert data["trials"][0]["gate"]["verdict"] == "pass"
 
 def strict_negative_absence(d):
     check = {"name": "no marker in required log", "check": "file_does_not_contain",
@@ -2179,7 +2236,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           http_checks_distinguish_oracle_and_transport_errors, snapshot_update_rejects_name_aliases,
           history_view_modes_are_explicit, file_line_count_preserves_records,
           authoring_rejects_invalid_dependencies, init_keeps_admitted_definitions, watch_reports_initial_invalid_definition,
-          watch_json_is_an_event_stream]
+          watch_json_is_an_event_stream, acceptance_rejects_unknown_fields,
+          required_groups_count_cases_once, dry_plan_applies_guardrails,
+          public_suite_api_enforces_minimum_trials]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

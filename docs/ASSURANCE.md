@@ -74,6 +74,8 @@ Supply a digest from a trusted independent channel to detect rewriting of the re
 
 A dry run reports cases eligible under the current selection and lists selected dependents with unavailable prerequisites in `blocked_test_names`. Eligibility assumes the planned prerequisites pass when they run. Prerequisites excluded by filters stay excluded. A failed case cleanup blocks its dependents while preserving the assertion outcome. With `stop_on_failure`, Eval stops scheduling later cases after a case lifecycle failure.
 
+Dry runs apply the same command and path allowlist preflight as live runs for the selected policy stage. They forecast scheduling without executing hooks or assertions. Acceptance policy fields must use the documented names. Each case contributes at most once to each required group, even when the source definition repeats a group name. The public `run_suite` API records one trial and reports an inconclusive verdict if a minimum greater than one prevents acceptance. Use CLI `--repeat` for a multi-trial cohort.
+
 Parallel prefetch admits at most 32 MiB of observed file sizes. Files outside the cache budget use ordinary reads. Prefetch reads selected cases and the mixed scheduler stays serial when a snapshot update can change subsequent observations.
 
 ## Comparisons and baselines

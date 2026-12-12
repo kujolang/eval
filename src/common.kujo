@@ -175,6 +175,10 @@ export func json_shape_keys_error(required_keys) {
 
 export func acceptance_policy_error(acceptance) {
 	if type(acceptance) != "dict" { return "acceptance must be an object" }
+	supported := ["mode", "minimum_execution_percent", "minimum_trials", "allow_retry_recovery", "required_groups"]
+	for field in keys(acceptance) {
+		if !contains(supported, field) { return "Unknown acceptance field: " + field }
+	}
 	mode := dict_get_or(acceptance, "mode", "standard")
 	if mode != "standard" && mode != "strict" {
 		return "acceptance.mode must be standard or strict"

@@ -855,8 +855,18 @@ export func validate_config(cfg) {
 		if retries < 0 || retries > 10 { return make_result(false, "retry must be an integer from 0 to 10 for " + test_name, {}) }
 		groups := get(tdef, "groups", [])
 		if type(groups) != "array" { return make_result(false, "groups must be an array", {}) }
+		unique_groups := groups
+		group_index := null
+		if len(groups) > 1 {
+			unique_groups = []
+			group_index = {}
+		}
 		for group in groups {
 			if type(group) != "string" || trim(group) == "" { return make_result(false, "Invalid case group", {}) }
+			if group_index != null && has_key(group_index, group) == 0 {
+				group_index[group] := true
+				unique_groups = push(unique_groups, group)
+			}
 		}
 		skip_reason := get(tdef, "skip_reason", "Case explicitly skipped")
 		if skip_reason != "Case explicitly skipped" { skip_reason = normalize_string(skip_reason, "Case explicitly skipped") }
@@ -881,7 +891,7 @@ export func validate_config(cfg) {
 		skip := get(tdef, "skip", false)
 		vt_entry := {
 			"id": id,
-			"groups": groups,
+			"groups": unique_groups,
 			"skip_reason": skip_reason,
 			"requirement": requirement,
 			"requirements": requirements,
