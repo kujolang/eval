@@ -1,0 +1,1715 @@
+{
+  "schema": "kujo.eval-hardening-qualification/v1",
+  "baseline_revision": "2031c8685a49151f809067542ae930fc1ede8c11",
+  "verified_source_revision": "36836ac954fe49f4dfc993d644a7b07b9fba44a7",
+  "release_gates": {
+    "baseline": {
+      "passed": true,
+      "steps": [
+        "0",
+        "1",
+        "1B",
+        "1C",
+        "1D",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16"
+      ],
+      "human_signoff": "skipped by local default"
+    },
+    "candidate": {
+      "passed": true,
+      "steps": [
+        "0",
+        "1",
+        "1B",
+        "1C",
+        "1D",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16"
+      ],
+      "human_signoff": "skipped by local default"
+    }
+  },
+  "baseline_reproductions": {
+    "revision": "2031c8685a49151f809067542ae930fc1ede8c11",
+    "source_digest": "1d33710ff75e7e5062a5940f1ec8ef470595bc7af92c9241e07ac9adb914ff81",
+    "working_tree_dirty": false,
+    "runtime": "kujo 1.8.1",
+    "results": [
+      {
+        "fixture": "retry_selects_transitive_prerequisites",
+        "passed": false,
+        "diagnostic": "AssertionError "
+      },
+      {
+        "fixture": "cohort_failed_names_are_unique",
+        "passed": false,
+        "diagnostic": "AssertionError "
+      },
+      {
+        "fixture": "empty_tag_list_is_not_all_cases",
+        "passed": false,
+        "diagnostic": "AssertionError "
+      },
+      {
+        "fixture": "receipt_rejects_invalid_policy_and_case_types",
+        "passed": false,
+        "diagnostic": "AssertionError minimum_execution_percent"
+      },
+      {
+        "fixture": "receipt_reconciles_lifecycle_and_execution",
+        "passed": false,
+        "diagnostic": "AssertionError execution_errors"
+      },
+      {
+        "fixture": "receipt_reconciles_trial_execution_counters",
+        "passed": false,
+        "diagnostic": "AssertionError execution_errors"
+      }
+    ]
+  },
+  "candidate_qualification": [
+    {
+      "revision": "36836ac954fe49f4dfc993d644a7b07b9fba44a7",
+      "source_digest": "eeafa3e4abd7366ad641c687899d67ae0b37104aaed8744ee87c118c5d284371",
+      "working_tree_dirty": false,
+      "runtime": "kujo 1.8.1",
+      "results": [
+        {
+          "fixture": "passing",
+          "passed": true
+        },
+        {
+          "fixture": "mixed",
+          "passed": true
+        },
+        {
+          "fixture": "mixed_skip",
+          "passed": true
+        },
+        {
+          "fixture": "all_skip",
+          "passed": true
+        },
+        {
+          "fixture": "filtered",
+          "passed": true
+        },
+        {
+          "fixture": "empty",
+          "passed": true
+        },
+        {
+          "fixture": "setup",
+          "passed": true
+        },
+        {
+          "fixture": "teardown",
+          "passed": true
+        },
+        {
+          "fixture": "stopped",
+          "passed": true
+        },
+        {
+          "fixture": "repeats",
+          "passed": true
+        },
+        {
+          "fixture": "retries",
+          "passed": true
+        },
+        {
+          "fixture": "swapped",
+          "passed": true
+        },
+        {
+          "fixture": "all_fail",
+          "passed": true
+        },
+        {
+          "fixture": "dry_plan",
+          "passed": true
+        },
+        {
+          "fixture": "missing_executable",
+          "passed": true
+        },
+        {
+          "fixture": "interrupted_command",
+          "passed": true
+        },
+        {
+          "fixture": "duplicate",
+          "passed": true
+        },
+        {
+          "fixture": "strict_exclusions",
+          "passed": true
+        },
+        {
+          "fixture": "missing_group",
+          "passed": true
+        },
+        {
+          "fixture": "freshness",
+          "passed": true
+        },
+        {
+          "fixture": "signed_digest",
+          "passed": true
+        },
+        {
+          "fixture": "external_report",
+          "passed": true
+        },
+        {
+          "fixture": "model_output",
+          "passed": true
+        },
+        {
+          "fixture": "baseline",
+          "passed": true
+        },
+        {
+          "fixture": "incompatible_subjects",
+          "passed": true
+        },
+        {
+          "fixture": "non_kujo_behavior",
+          "passed": true
+        },
+        {
+          "fixture": "independent_release",
+          "passed": true
+        },
+        {
+          "fixture": "interrupted_run",
+          "passed": true
+        },
+        {
+          "fixture": "symlink_and_binary",
+          "passed": true
+        },
+        {
+          "fixture": "missing_input",
+          "passed": true
+        },
+        {
+          "fixture": "lifecycle_prefetch",
+          "passed": true
+        },
+        {
+          "fixture": "file_path_parity",
+          "passed": true
+        },
+        {
+          "fixture": "minimum_trials",
+          "passed": true
+        },
+        {
+          "fixture": "strict_negative_absence",
+          "passed": true
+        },
+        {
+          "fixture": "concurrent_publication",
+          "passed": true
+        },
+        {
+          "fixture": "subjective_oracle",
+          "passed": true
+        },
+        {
+          "fixture": "coherent_report_publication",
+          "passed": true
+        },
+        {
+          "fixture": "safe_report_cache",
+          "passed": true
+        },
+        {
+          "fixture": "manifest_completeness",
+          "passed": true
+        },
+        {
+          "fixture": "frozen_cli_trials",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_semantics",
+          "passed": true
+        },
+        {
+          "fixture": "dependency_order",
+          "passed": true
+        },
+        {
+          "fixture": "retry_suite_binding",
+          "passed": true
+        },
+        {
+          "fixture": "cohort_projection",
+          "passed": true
+        },
+        {
+          "fixture": "watch_resume",
+          "passed": true
+        },
+        {
+          "fixture": "baseline_archive_integrity",
+          "passed": true
+        },
+        {
+          "fixture": "reject_non_run_inputs",
+          "passed": true
+        },
+        {
+          "fixture": "compare_execution_controls",
+          "passed": true
+        },
+        {
+          "fixture": "retry_case_identity",
+          "passed": true
+        },
+        {
+          "fixture": "junit_character_roundtrip",
+          "passed": true
+        },
+        {
+          "fixture": "tap_case_labels",
+          "passed": true
+        },
+        {
+          "fixture": "interchange_missing_case_evidence",
+          "passed": true
+        },
+        {
+          "fixture": "interchange_preserves_failed_acceptance_gate",
+          "passed": true
+        },
+        {
+          "fixture": "markdown_table_boundaries",
+          "passed": true
+        },
+        {
+          "fixture": "html_escaped_case_details",
+          "passed": true
+        },
+        {
+          "fixture": "report_format_validation",
+          "passed": true
+        },
+        {
+          "fixture": "clean_machine_report_stdout",
+          "passed": true
+        },
+        {
+          "fixture": "incremental_renderer_version",
+          "passed": true
+        },
+        {
+          "fixture": "cached_receipt_binding",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_aggregate_consistency",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_cohort_consistency",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_attempt_consistency",
+          "passed": true
+        },
+        {
+          "fixture": "directory_tree_evidence",
+          "passed": true
+        },
+        {
+          "fixture": "directory_file_count",
+          "passed": true
+        },
+        {
+          "fixture": "json_numeric_type_evidence",
+          "passed": true
+        },
+        {
+          "fixture": "json_oracle_definition_evidence",
+          "passed": true
+        },
+        {
+          "fixture": "cached_machine_summary",
+          "passed": true
+        },
+        {
+          "fixture": "cached_report_manifest_integrity",
+          "passed": true
+        },
+        {
+          "fixture": "compact_execution_rate",
+          "passed": true
+        },
+        {
+          "fixture": "snapshot_literal_bytes",
+          "passed": true
+        },
+        {
+          "fixture": "snapshot_requires_successful_producer",
+          "passed": true
+        },
+        {
+          "fixture": "strict_snapshot_update_modes",
+          "passed": true
+        },
+        {
+          "fixture": "snapshot_empty_line_diff",
+          "passed": true
+        },
+        {
+          "fixture": "snapshot_missing_oracle",
+          "passed": true
+        },
+        {
+          "fixture": "snapshot_file_input",
+          "passed": true
+        },
+        {
+          "fixture": "command_unavailable_status",
+          "passed": true
+        },
+        {
+          "fixture": "command_timing_requires_success",
+          "passed": true
+        },
+        {
+          "fixture": "command_truncated_stdout",
+          "passed": true
+        },
+        {
+          "fixture": "command_signal_state",
+          "passed": true
+        },
+        {
+          "fixture": "command_length_limit_bytes",
+          "passed": true
+        },
+        {
+          "fixture": "file_byte_thresholds",
+          "passed": true
+        },
+        {
+          "fixture": "invalid_file_threshold",
+          "passed": true
+        },
+        {
+          "fixture": "binary_file_comparison",
+          "passed": true
+        },
+        {
+          "fixture": "bounded_file_diagnostics",
+          "passed": true
+        },
+        {
+          "fixture": "existence_batch_parity",
+          "passed": true
+        },
+        {
+          "fixture": "mixed_scheduler_order",
+          "passed": true
+        },
+        {
+          "fixture": "cli_rejects_ambiguous_flags",
+          "passed": true
+        },
+        {
+          "fixture": "invalid_policy_environment",
+          "passed": true
+        },
+        {
+          "fixture": "explicit_import_errors",
+          "passed": true
+        },
+        {
+          "fixture": "watch_empty_and_missing",
+          "passed": true
+        },
+        {
+          "fixture": "compare_rejects_inconsistent_observations",
+          "passed": true
+        },
+        {
+          "fixture": "comparable_trial_provenance",
+          "passed": true
+        },
+        {
+          "fixture": "keep_unreadable_history",
+          "passed": true
+        },
+        {
+          "fixture": "cached_report_selection",
+          "passed": true
+        },
+        {
+          "fixture": "byte_diff_and_completion",
+          "passed": true
+        },
+        {
+          "fixture": "export_command_selection",
+          "passed": true
+        },
+        {
+          "fixture": "preserve_unowned_backups",
+          "passed": true
+        },
+        {
+          "fixture": "reject_invalid_context_options",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_identity_structure",
+          "passed": true
+        },
+        {
+          "fixture": "manifest_binds_receipt",
+          "passed": true
+        },
+        {
+          "fixture": "cached_projection_integrity",
+          "passed": true
+        },
+        {
+          "fixture": "reject_inconsistent_cached_projection",
+          "passed": true
+        },
+        {
+          "fixture": "numeric_tolerance_parity",
+          "passed": true
+        },
+        {
+          "fixture": "summary_channel_preserves_control_inputs",
+          "passed": true
+        },
+        {
+          "fixture": "reject_non_baseline_replacement",
+          "passed": true
+        },
+        {
+          "fixture": "manifest_rejects_path_aliases",
+          "passed": true
+        },
+        {
+          "fixture": "partial_stage_inherits_settings",
+          "passed": true
+        },
+        {
+          "fixture": "malformed_policy_overlays",
+          "passed": true
+        },
+        {
+          "fixture": "invalid_execution_budgets",
+          "passed": true
+        },
+        {
+          "fixture": "dry_plan_blocks_unavailable_dependencies",
+          "passed": true
+        },
+        {
+          "fixture": "cleanup_controls_dependencies_and_stop",
+          "passed": true
+        },
+        {
+          "fixture": "teardown_cancellation_ends_cohort",
+          "passed": true
+        },
+        {
+          "fixture": "json_shape_rejects_invalid_key_spec",
+          "passed": true
+        },
+        {
+          "fixture": "environment_values_are_exact",
+          "passed": true
+        },
+        {
+          "fixture": "reject_malformed_exit_status",
+          "passed": true
+        },
+        {
+          "fixture": "snapshot_update_preserves_read_order",
+          "passed": true
+        },
+        {
+          "fixture": "mixed_prefetch_respects_selection",
+          "passed": true
+        },
+        {
+          "fixture": "prefetch_budget_falls_back_to_reads",
+          "passed": true
+        },
+        {
+          "fixture": "watch_rejects_invalid_bounds",
+          "passed": true
+        },
+        {
+          "fixture": "retry_selects_transitive_prerequisites",
+          "passed": true
+        },
+        {
+          "fixture": "cohort_failed_names_are_unique",
+          "passed": true
+        },
+        {
+          "fixture": "empty_tag_list_is_not_all_cases",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_rejects_invalid_policy_and_case_types",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_reconciles_lifecycle_and_execution",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_reconciles_trial_execution_counters",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "revision": "36836ac954fe49f4dfc993d644a7b07b9fba44a7",
+      "source_digest": "eeafa3e4abd7366ad641c687899d67ae0b37104aaed8744ee87c118c5d284371",
+      "working_tree_dirty": false,
+      "runtime": "kujo 1.10.0",
+      "results": [
+        {
+          "fixture": "passing",
+          "passed": true
+        },
+        {
+          "fixture": "mixed",
+          "passed": true
+        },
+        {
+          "fixture": "mixed_skip",
+          "passed": true
+        },
+        {
+          "fixture": "all_skip",
+          "passed": true
+        },
+        {
+          "fixture": "filtered",
+          "passed": true
+        },
+        {
+          "fixture": "empty",
+          "passed": true
+        },
+        {
+          "fixture": "setup",
+          "passed": true
+        },
+        {
+          "fixture": "teardown",
+          "passed": true
+        },
+        {
+          "fixture": "stopped",
+          "passed": true
+        },
+        {
+          "fixture": "repeats",
+          "passed": true
+        },
+        {
+          "fixture": "retries",
+          "passed": true
+        },
+        {
+          "fixture": "swapped",
+          "passed": true
+        },
+        {
+          "fixture": "all_fail",
+          "passed": true
+        },
+        {
+          "fixture": "dry_plan",
+          "passed": true
+        },
+        {
+          "fixture": "missing_executable",
+          "passed": true
+        },
+        {
+          "fixture": "interrupted_command",
+          "passed": true
+        },
+        {
+          "fixture": "duplicate",
+          "passed": true
+        },
+        {
+          "fixture": "strict_exclusions",
+          "passed": true
+        },
+        {
+          "fixture": "missing_group",
+          "passed": true
+        },
+        {
+          "fixture": "freshness",
+          "passed": true
+        },
+        {
+          "fixture": "signed_digest",
+          "passed": true
+        },
+        {
+          "fixture": "external_report",
+          "passed": true
+        },
+        {
+          "fixture": "model_output",
+          "passed": true
+        },
+        {
+          "fixture": "baseline",
+          "passed": true
+        },
+        {
+          "fixture": "incompatible_subjects",
+          "passed": true
+        },
+        {
+          "fixture": "non_kujo_behavior",
+          "passed": true
+        },
+        {
+          "fixture": "independent_release",
+          "passed": true
+        },
+        {
+          "fixture": "interrupted_run",
+          "passed": true
+        },
+        {
+          "fixture": "symlink_and_binary",
+          "passed": true
+        },
+        {
+          "fixture": "missing_input",
+          "passed": true
+        },
+        {
+          "fixture": "lifecycle_prefetch",
+          "passed": true
+        },
+        {
+          "fixture": "file_path_parity",
+          "passed": true
+        },
+        {
+          "fixture": "minimum_trials",
+          "passed": true
+        },
+        {
+          "fixture": "strict_negative_absence",
+          "passed": true
+        },
+        {
+          "fixture": "concurrent_publication",
+          "passed": true
+        },
+        {
+          "fixture": "subjective_oracle",
+          "passed": true
+        },
+        {
+          "fixture": "coherent_report_publication",
+          "passed": true
+        },
+        {
+          "fixture": "safe_report_cache",
+          "passed": true
+        },
+        {
+          "fixture": "manifest_completeness",
+          "passed": true
+        },
+        {
+          "fixture": "frozen_cli_trials",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_semantics",
+          "passed": true
+        },
+        {
+          "fixture": "dependency_order",
+          "passed": true
+        },
+        {
+          "fixture": "retry_suite_binding",
+          "passed": true
+        },
+        {
+          "fixture": "cohort_projection",
+          "passed": true
+        },
+        {
+          "fixture": "watch_resume",
+          "passed": true
+        },
+        {
+          "fixture": "baseline_archive_integrity",
+          "passed": true
+        },
+        {
+          "fixture": "reject_non_run_inputs",
+          "passed": true
+        },
+        {
+          "fixture": "compare_execution_controls",
+          "passed": true
+        },
+        {
+          "fixture": "retry_case_identity",
+          "passed": true
+        },
+        {
+          "fixture": "junit_character_roundtrip",
+          "passed": true
+        },
+        {
+          "fixture": "tap_case_labels",
+          "passed": true
+        },
+        {
+          "fixture": "interchange_missing_case_evidence",
+          "passed": true
+        },
+        {
+          "fixture": "interchange_preserves_failed_acceptance_gate",
+          "passed": true
+        },
+        {
+          "fixture": "markdown_table_boundaries",
+          "passed": true
+        },
+        {
+          "fixture": "html_escaped_case_details",
+          "passed": true
+        },
+        {
+          "fixture": "report_format_validation",
+          "passed": true
+        },
+        {
+          "fixture": "clean_machine_report_stdout",
+          "passed": true
+        },
+        {
+          "fixture": "incremental_renderer_version",
+          "passed": true
+        },
+        {
+          "fixture": "cached_receipt_binding",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_aggregate_consistency",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_cohort_consistency",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_attempt_consistency",
+          "passed": true
+        },
+        {
+          "fixture": "directory_tree_evidence",
+          "passed": true
+        },
+        {
+          "fixture": "directory_file_count",
+          "passed": true
+        },
+        {
+          "fixture": "json_numeric_type_evidence",
+          "passed": true
+        },
+        {
+          "fixture": "json_oracle_definition_evidence",
+          "passed": true
+        },
+        {
+          "fixture": "cached_machine_summary",
+          "passed": true
+        },
+        {
+          "fixture": "cached_report_manifest_integrity",
+          "passed": true
+        },
+        {
+          "fixture": "compact_execution_rate",
+          "passed": true
+        },
+        {
+          "fixture": "snapshot_literal_bytes",
+          "passed": true
+        },
+        {
+          "fixture": "snapshot_requires_successful_producer",
+          "passed": true
+        },
+        {
+          "fixture": "strict_snapshot_update_modes",
+          "passed": true
+        },
+        {
+          "fixture": "snapshot_empty_line_diff",
+          "passed": true
+        },
+        {
+          "fixture": "snapshot_missing_oracle",
+          "passed": true
+        },
+        {
+          "fixture": "snapshot_file_input",
+          "passed": true
+        },
+        {
+          "fixture": "command_unavailable_status",
+          "passed": true
+        },
+        {
+          "fixture": "command_timing_requires_success",
+          "passed": true
+        },
+        {
+          "fixture": "command_truncated_stdout",
+          "passed": true
+        },
+        {
+          "fixture": "command_signal_state",
+          "passed": true
+        },
+        {
+          "fixture": "command_length_limit_bytes",
+          "passed": true
+        },
+        {
+          "fixture": "file_byte_thresholds",
+          "passed": true
+        },
+        {
+          "fixture": "invalid_file_threshold",
+          "passed": true
+        },
+        {
+          "fixture": "binary_file_comparison",
+          "passed": true
+        },
+        {
+          "fixture": "bounded_file_diagnostics",
+          "passed": true
+        },
+        {
+          "fixture": "existence_batch_parity",
+          "passed": true
+        },
+        {
+          "fixture": "mixed_scheduler_order",
+          "passed": true
+        },
+        {
+          "fixture": "cli_rejects_ambiguous_flags",
+          "passed": true
+        },
+        {
+          "fixture": "invalid_policy_environment",
+          "passed": true
+        },
+        {
+          "fixture": "explicit_import_errors",
+          "passed": true
+        },
+        {
+          "fixture": "watch_empty_and_missing",
+          "passed": true
+        },
+        {
+          "fixture": "compare_rejects_inconsistent_observations",
+          "passed": true
+        },
+        {
+          "fixture": "comparable_trial_provenance",
+          "passed": true
+        },
+        {
+          "fixture": "keep_unreadable_history",
+          "passed": true
+        },
+        {
+          "fixture": "cached_report_selection",
+          "passed": true
+        },
+        {
+          "fixture": "byte_diff_and_completion",
+          "passed": true
+        },
+        {
+          "fixture": "export_command_selection",
+          "passed": true
+        },
+        {
+          "fixture": "preserve_unowned_backups",
+          "passed": true
+        },
+        {
+          "fixture": "reject_invalid_context_options",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_identity_structure",
+          "passed": true
+        },
+        {
+          "fixture": "manifest_binds_receipt",
+          "passed": true
+        },
+        {
+          "fixture": "cached_projection_integrity",
+          "passed": true
+        },
+        {
+          "fixture": "reject_inconsistent_cached_projection",
+          "passed": true
+        },
+        {
+          "fixture": "numeric_tolerance_parity",
+          "passed": true
+        },
+        {
+          "fixture": "summary_channel_preserves_control_inputs",
+          "passed": true
+        },
+        {
+          "fixture": "reject_non_baseline_replacement",
+          "passed": true
+        },
+        {
+          "fixture": "manifest_rejects_path_aliases",
+          "passed": true
+        },
+        {
+          "fixture": "partial_stage_inherits_settings",
+          "passed": true
+        },
+        {
+          "fixture": "malformed_policy_overlays",
+          "passed": true
+        },
+        {
+          "fixture": "invalid_execution_budgets",
+          "passed": true
+        },
+        {
+          "fixture": "dry_plan_blocks_unavailable_dependencies",
+          "passed": true
+        },
+        {
+          "fixture": "cleanup_controls_dependencies_and_stop",
+          "passed": true
+        },
+        {
+          "fixture": "teardown_cancellation_ends_cohort",
+          "passed": true
+        },
+        {
+          "fixture": "json_shape_rejects_invalid_key_spec",
+          "passed": true
+        },
+        {
+          "fixture": "environment_values_are_exact",
+          "passed": true
+        },
+        {
+          "fixture": "reject_malformed_exit_status",
+          "passed": true
+        },
+        {
+          "fixture": "snapshot_update_preserves_read_order",
+          "passed": true
+        },
+        {
+          "fixture": "mixed_prefetch_respects_selection",
+          "passed": true
+        },
+        {
+          "fixture": "prefetch_budget_falls_back_to_reads",
+          "passed": true
+        },
+        {
+          "fixture": "watch_rejects_invalid_bounds",
+          "passed": true
+        },
+        {
+          "fixture": "retry_selects_transitive_prerequisites",
+          "passed": true
+        },
+        {
+          "fixture": "cohort_failed_names_are_unique",
+          "passed": true
+        },
+        {
+          "fixture": "empty_tag_list_is_not_all_cases",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_rejects_invalid_policy_and_case_types",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_reconciles_lifecycle_and_execution",
+          "passed": true
+        },
+        {
+          "fixture": "receipt_reconciles_trial_execution_counters",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "mutations": [
+    {
+      "fixture": "all_skip",
+      "mutation": "empty-is-success",
+      "detected": true
+    },
+    {
+      "fixture": "repeats",
+      "mutation": "discard-late-failure",
+      "detected": true
+    },
+    {
+      "fixture": "swapped",
+      "mutation": "ignore-case-regression",
+      "detected": true
+    },
+    {
+      "fixture": "directory_tree_evidence",
+      "mutation": "ignore-directory-content",
+      "detected": true
+    },
+    {
+      "fixture": "json_numeric_type_evidence",
+      "mutation": "collapse-numeric-types",
+      "detected": true
+    },
+    {
+      "fixture": "receipt_cohort_consistency",
+      "mutation": "skip-cohort-validation",
+      "detected": true
+    },
+    {
+      "fixture": "compare_rejects_inconsistent_observations",
+      "mutation": "ignore-comparison-counts",
+      "detected": true
+    },
+    {
+      "fixture": "keep_unreadable_history",
+      "mutation": "hide-unreadable-history",
+      "detected": true
+    },
+    {
+      "fixture": "reject_inconsistent_cached_projection",
+      "mutation": "ignore-cached-projection-disagreement",
+      "detected": true
+    },
+    {
+      "fixture": "receipt_identity_structure",
+      "mutation": "skip-receipt-identity-validation",
+      "detected": true
+    },
+    {
+      "fixture": "partial_stage_inherits_settings",
+      "mutation": "reset-inherited-command-policy",
+      "detected": true
+    },
+    {
+      "fixture": "cleanup_controls_dependencies_and_stop",
+      "mutation": "allow-dependent-after-failed-cleanup",
+      "detected": true
+    },
+    {
+      "fixture": "snapshot_update_preserves_read_order",
+      "mutation": "prefetch-across-snapshot-updates",
+      "detected": true
+    },
+    {
+      "fixture": "retry_selects_transitive_prerequisites",
+      "mutation": "drop-retry-prerequisites",
+      "detected": true
+    },
+    {
+      "fixture": "receipt_reconciles_trial_execution_counters",
+      "mutation": "ignore-trial-execution-errors",
+      "detected": true
+    }
+  ],
+  "native_suites": {
+    "benchmark": {
+      "total": 14,
+      "passed": 14,
+      "failed": 0
+    },
+    "cli_integration": {
+      "total": 41,
+      "passed": 41,
+      "failed": 0
+    },
+    "contract": {
+      "total": 152,
+      "passed": 152,
+      "failed": 0
+    },
+    "control_contract": {
+      "total": 3,
+      "passed": 3,
+      "failed": 0
+    },
+    "coverage": {
+      "total": 106,
+      "passed": 106,
+      "failed": 0
+    },
+    "quality": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0
+    },
+    "security": {
+      "total": 75,
+      "passed": 75,
+      "failed": 0
+    },
+    "stress": {
+      "total": 6,
+      "passed": 6,
+      "failed": 0
+    },
+    "watchdog_telemetry": {
+      "total": 2,
+      "passed": 2,
+      "failed": 0
+    }
+  },
+  "additional_checks": {
+    "artifact-contract": "passed",
+    "snapshot-vm": "passed",
+    "snapshot-interpreter": "passed"
+  },
+  "historical_admission": {
+    "baseline": "c1b263a10702c2fa8ab61ed507029a6bfec2e03d",
+    "corpus_rows": 920,
+    "checked": 901,
+    "available_projects": 100,
+    "before": {
+      "accepted": 901
+    },
+    "after": {
+      "accepted": 901
+    },
+    "changes": [],
+    "unavailable_or_changed": [
+      "SUITE-899982440249d8f4c12a58",
+      "SUITE-9f641fb6fa0ec49ffa1da8",
+      "SUITE-bc0ce97636578440e35210",
+      "SUITE-6e42c0688dd1efc5fdd489",
+      "SUITE-53ebede411c095a01bc996",
+      "SUITE-f19ecf16948a4d77f9bf29",
+      "SUITE-1c1f5d98b63738d350d56a",
+      "SUITE-cdff22e9db06408d82a4af",
+      "SUITE-c415f26c43fc22dbfa4980",
+      "SUITE-a2e5f930a833275d67c225",
+      "SUITE-e17cc856485457498e2586",
+      "SUITE-2c47571871f1d3b47b47c7",
+      "SUITE-17b7fecfa5df24f67ea4d9",
+      "SUITE-b89d3f0c842dbfd42783ee",
+      "SUITE-eb5303fb290fc60333393b",
+      "SUITE-c5d8bff8e1b2e5226195cc",
+      "SUITE-a63f9fa5267038aa6923e4",
+      "SUITE-dce682838cf919117e9cab",
+      "SUITE-db6ecb46b0b6ddb3fe92aa"
+    ],
+    "historical_checks_executed": 0
+  },
+  "dispatch": {
+    "dispatch_revision": "18b5c737a73904ae942f0bd1c3baa1f77c2bfb40",
+    "results": [
+      {
+        "fixture": "assertion-pass",
+        "eval_exit": 0,
+        "dispatch_accepted": true,
+        "verdict": "pass",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "assertion-fail",
+        "eval_exit": 1,
+        "dispatch_accepted": true,
+        "verdict": "fail",
+        "evaluation_status": "completed"
+      },
+      {
+        "fixture": "selection-blocked",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "blocked"
+      },
+      {
+        "fixture": "setup-error",
+        "eval_exit": 2,
+        "dispatch_accepted": true,
+        "verdict": "indeterminate",
+        "evaluation_status": "error"
+      }
+    ]
+  },
+  "shipcheck": {
+    "passed": 1,
+    "gate": {
+      "mode": "standard",
+      "reason": "assessment completed",
+      "verdict": "pass"
+    },
+    "isolated_imports": true
+  },
+  "paired_cli_benchmarks": [
+    {
+      "runtime": "kujo 1.8.1",
+      "platform": "macOS-26.6.2-x86_64-i386-64bit",
+      "revisions": {
+        "baseline": "2031c8685a49151f809067542ae930fc1ede8c11",
+        "candidate": "36836ac954fe49f4dfc993d644a7b07b9fba44a7"
+      },
+      "source_sha256": {
+        "baseline": "130e657b9e2a75a409e3a9ecd2f8f3d2dceeb7e17e904367bbb800c9a6e4858d",
+        "candidate": "7afb65b3877b71caea443ebe367f3e090c9da41520c6785971a46cb187f453fe"
+      },
+      "cases": 1000,
+      "method": "Warm-up pair then alternating baseline and candidate process launches. Wall time includes startup, output capture and complete artifact publication.",
+      "canonical_evidence_sha256": "ba96865c775ede4bc3ef4cd0b573bfd8fc4b9ec183e6a89ced1ee66ed12176be",
+      "report_sha256_excluding_duration": "659328862e8015c714dfe7ca9798635c35980186aaa14dde3518096c9a96d5ba",
+      "samples_ms": {
+        "version": {
+          "baseline": [
+            204.1,
+            229.8,
+            237.9
+          ],
+          "candidate": [
+            214.6,
+            229.9,
+            247.3
+          ]
+        },
+        "list_checks": {
+          "baseline": [
+            206.5,
+            214.8,
+            225.9
+          ],
+          "candidate": [
+            223.7,
+            230.5,
+            220.2
+          ]
+        },
+        "lint_small": {
+          "baseline": [
+            291.7,
+            287.6,
+            284.6
+          ],
+          "candidate": [
+            296.6,
+            287.0,
+            281.7
+          ]
+        },
+        "lint_1000": {
+          "baseline": [
+            528.3,
+            516.1,
+            528.5
+          ],
+          "candidate": [
+            517.3,
+            551.7,
+            545.6
+          ]
+        },
+        "dry_run_1000": {
+          "baseline": [
+            646.3,
+            704.3,
+            722.7
+          ],
+          "candidate": [
+            889.5,
+            651.9,
+            626.6
+          ]
+        },
+        "run_small": {
+          "baseline": [
+            687.6,
+            756.8,
+            779.1
+          ],
+          "candidate": [
+            722.8,
+            762.0,
+            742.2
+          ]
+        },
+        "run_1000": {
+          "baseline": [
+            1978.0,
+            1993.0,
+            1918.6
+          ],
+          "candidate": [
+            2230.3,
+            1944.4,
+            1874.5
+          ]
+        },
+        "report_1000": {
+          "baseline": [
+            1530.3,
+            1677.1,
+            1523.3
+          ],
+          "candidate": [
+            1631.2,
+            1758.4,
+            1598.9
+          ]
+        },
+        "compare_1000": {
+          "baseline": [
+            1105.0,
+            1050.7,
+            1043.7
+          ],
+          "candidate": [
+            1092.4,
+            1094.5,
+            1042.7
+          ]
+        },
+        "verify_receipt": {
+          "baseline": [
+            466.4,
+            453.9,
+            439.3
+          ],
+          "candidate": [
+            620.5,
+            446.6,
+            483.9
+          ]
+        },
+        "verify_manifest": {
+          "baseline": [
+            380.3,
+            386.8,
+            379.2
+          ],
+          "candidate": [
+            374.5,
+            381.3,
+            385.3
+          ]
+        }
+      },
+      "median_ms": {
+        "version": {
+          "baseline": 229.8,
+          "candidate": 229.9
+        },
+        "list_checks": {
+          "baseline": 214.8,
+          "candidate": 223.7
+        },
+        "lint_small": {
+          "baseline": 287.6,
+          "candidate": 287.0
+        },
+        "lint_1000": {
+          "baseline": 528.3,
+          "candidate": 545.6
+        },
+        "dry_run_1000": {
+          "baseline": 704.3,
+          "candidate": 651.9
+        },
+        "run_small": {
+          "baseline": 756.8,
+          "candidate": 742.2
+        },
+        "run_1000": {
+          "baseline": 1978.0,
+          "candidate": 1944.4
+        },
+        "report_1000": {
+          "baseline": 1530.3,
+          "candidate": 1631.2
+        },
+        "compare_1000": {
+          "baseline": 1050.7,
+          "candidate": 1092.4
+        },
+        "verify_receipt": {
+          "baseline": 453.9,
+          "candidate": 483.9
+        },
+        "verify_manifest": {
+          "baseline": 380.3,
+          "candidate": 381.3
+        }
+      }
+    },
+    {
+      "runtime": "kujo 1.10.0",
+      "platform": "macOS-26.6.2-x86_64-i386-64bit",
+      "revisions": {
+        "baseline": "2031c8685a49151f809067542ae930fc1ede8c11",
+        "candidate": "36836ac954fe49f4dfc993d644a7b07b9fba44a7"
+      },
+      "source_sha256": {
+        "baseline": "130e657b9e2a75a409e3a9ecd2f8f3d2dceeb7e17e904367bbb800c9a6e4858d",
+        "candidate": "7afb65b3877b71caea443ebe367f3e090c9da41520c6785971a46cb187f453fe"
+      },
+      "cases": 1000,
+      "method": "Warm-up pair then alternating baseline and candidate process launches. Wall time includes startup, output capture and complete artifact publication.",
+      "canonical_evidence_sha256": "ba96865c775ede4bc3ef4cd0b573bfd8fc4b9ec183e6a89ced1ee66ed12176be",
+      "report_sha256_excluding_duration": "659328862e8015c714dfe7ca9798635c35980186aaa14dde3518096c9a96d5ba",
+      "samples_ms": {
+        "version": {
+          "baseline": [
+            187.0,
+            206.0,
+            185.2
+          ],
+          "candidate": [
+            202.3,
+            208.9,
+            197.1
+          ]
+        },
+        "list_checks": {
+          "baseline": [
+            187.9,
+            194.5,
+            167.1
+          ],
+          "candidate": [
+            195.3,
+            187.3,
+            232.5
+          ]
+        },
+        "lint_small": {
+          "baseline": [
+            204.2,
+            192.7,
+            183.3
+          ],
+          "candidate": [
+            203.3,
+            187.0,
+            190.0
+          ]
+        },
+        "lint_1000": {
+          "baseline": [
+            447.4,
+            440.5,
+            427.4
+          ],
+          "candidate": [
+            721.7,
+            504.2,
+            496.4
+          ]
+        },
+        "dry_run_1000": {
+          "baseline": [
+            408.6,
+            438.3,
+            590.6
+          ],
+          "candidate": [
+            420.4,
+            446.5,
+            569.5
+          ]
+        },
+        "run_small": {
+          "baseline": [
+            279.0,
+            278.2,
+            262.2
+          ],
+          "candidate": [
+            289.3,
+            271.9,
+            289.2
+          ]
+        },
+        "run_1000": {
+          "baseline": [
+            1150.8,
+            1141.1,
+            1212.3
+          ],
+          "candidate": [
+            1285.2,
+            1167.9,
+            1184.9
+          ]
+        },
+        "report_1000": {
+          "baseline": [
+            538.0,
+            523.3,
+            529.7
+          ],
+          "candidate": [
+            581.8,
+            492.2,
+            550.5
+          ]
+        },
+        "compare_1000": {
+          "baseline": [
+            543.2,
+            649.3,
+            559.3
+          ],
+          "candidate": [
+            519.1,
+            590.3,
+            571.9
+          ]
+        },
+        "verify_receipt": {
+          "baseline": [
+            446.3,
+            625.1,
+            461.3
+          ],
+          "candidate": [
+            493.1,
+            471.2,
+            478.1
+          ]
+        },
+        "verify_manifest": {
+          "baseline": [
+            185.5,
+            188.9,
+            198.2
+          ],
+          "candidate": [
+            184.5,
+            191.3,
+            203.8
+          ]
+        }
+      },
+      "median_ms": {
+        "version": {
+          "baseline": 187.0,
+          "candidate": 202.3
+        },
+        "list_checks": {
+          "baseline": 187.9,
+          "candidate": 195.3
+        },
+        "lint_small": {
+          "baseline": 192.7,
+          "candidate": 190.0
+        },
+        "lint_1000": {
+          "baseline": 440.5,
+          "candidate": 504.2
+        },
+        "dry_run_1000": {
+          "baseline": 438.3,
+          "candidate": 446.5
+        },
+        "run_small": {
+          "baseline": 278.2,
+          "candidate": 289.2
+        },
+        "run_1000": {
+          "baseline": 1150.8,
+          "candidate": 1184.9
+        },
+        "report_1000": {
+          "baseline": 529.7,
+          "candidate": 550.5
+        },
+        "compare_1000": {
+          "baseline": 559.3,
+          "candidate": 571.9
+        },
+        "verify_receipt": {
+          "baseline": 461.3,
+          "candidate": 478.1
+        },
+        "verify_manifest": {
+          "baseline": 188.9,
+          "candidate": 191.3
+        }
+      }
+    }
+  ]
+}
