@@ -1847,7 +1847,7 @@ def init_keeps_admitted_definitions(d):
     preserved = b'{"name":"original","tests":[{"name":"first","check":"file_exists"}]}'
     target.write_bytes(preserved)
     run = d.cli("init", "--template", "missing")
-    assert run.returncode == 1 and not json.loads(run.stdout)["ok"]
+    assert run.returncode == 1 and "Unknown template" in json.loads(run.stdout)["error"]
     assert target.read_bytes() == preserved
     cases = [file_case("near limit")]
     cases[0]["params"]["note"] = ""

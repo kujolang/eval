@@ -867,6 +867,8 @@ export func validate_config(cfg) {
 		tags := get(tdef, "tags", [])
 		if type(tags) != "array" { tags = [] }
 		dependencies := get(tdef, "depends_on", [])
+		# Older definitions used the literal false as an empty dependency list.
+		if type(dependencies) == "bool" && dependencies == false { dependencies = [] }
 		if type(dependencies) != "array" {
 			return make_result(false, "Case dependency field depends_on must be an array of case names for " + test_name, {})
 		}
