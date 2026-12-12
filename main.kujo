@@ -22,7 +22,7 @@
 #   eval compare
 
 from src.eval_core import run_loaded_suite, compare_runs, index_case_results, check_uses_command_execution, contract_version
-from src.config import init_config, load_config, load_config_text, default_config_path, KNOWN_CHECKS, lint_config_file, policy_explain_config, canonical_policy_stage, validate_config
+from src.config import init_config, load_config, load_config_text, default_config_path, KNOWN_CHECKS, lint_config_file, policy_explain_config, canonical_policy_stage, publish_initial_config, order_case_dependencies
 from src.report import save_report_with_options
 from src.snapshot import list_snapshots, delete_snapshot
 from src.common import dict_get_or, normalize_string, normalize_int, single_line, make_result, read_selected_text, hash_artifact_file
@@ -471,31 +471,37 @@ func command_init(parsed) {
     name := normalize_string(dict_get_or(flags, "name", ""), "eval-suite")
     from_path := normalize_string(dict_get_or(flags, "from", ""), "")
     from_scout_path := normalize_string(dict_get_or(flags, "from-scout", ""), "")
-    if from_path == ""&&from_scout_path != "" {
-        from_path = from_scout_path
+    if from_path != "" && from_scout_path != "" {
+        print(to_json(make_result(false, "--from cannot be used with --from-scout", {})))
+        exit(1)
     }
+    if from_path == "" { from_path = from_scout_path }
 
     if from_path != "" {
+        if has_key(flags, "template") == 1 {
+            print(to_json(make_result(false, "--template cannot be used with an explicit import", {})))
+            exit(1)
+        }
+        imported := null
         try {
-            imported := parse_json(read_selected_text(from_path, 1048576))
-            config := {"name": name, "version": "0.1.0", "tests": imported}
-            validation := validate_config(config)
-            if validation["ok"] == false {
-                print(to_json(make_result(false, "Cannot import " + from_path + ": " + validation["error"], {})))
-                exit(1)
-            }
-            if !write_file_replace("eval.json", to_json(config)) {
-                print(to_json(make_result(false, "Cannot publish imported eval.json", {})))
-                exit(1)
-            }
-            payload := {"message": "Imported " + to_string(len(imported)) + " tests from " + from_path + " into eval.json",
-                "path": "eval.json"}
-            print(to_json(make_result(true, "", payload)))
-            return
+            imported = parse_json(read_selected_text(from_path, 1048576))
         } except err {
             print(to_json(make_result(false, "Failed to import from " + from_path + ": expected a readable JSON file up to 1 MiB", {})))
             exit(1)
         }
+        config := {"name": name, "version": "0.1.0", "tests": imported}
+        for field in ["output-dir", "snapshot-dir"] {
+            if has_key(flags, field) == 1 { config[replace(field, "-", "_")] := flags[field] }
+        }
+        published := publish_initial_config(config, true)
+        if !published["ok"] {
+            print(to_json(make_result(false, "Cannot import " + from_path + ": " + published["error"], {})))
+            exit(1)
+        }
+        payload := {"message": "Imported " + to_string(len(imported)) + " tests from " + from_path + " into eval.json",
+            "path": "eval.json"}
+        print(to_json(make_result(true, "", payload)))
+        return
     }
 
     result := init_config(name, dict_get_or(flags, "output-dir", ""), dict_get_or(flags, "snapshot-dir", ""), dict_get_or(flags, "template", "basic"))
@@ -506,8 +512,12 @@ func command_init(parsed) {
 
     out_dir := normalize_string(dict_get_or(flags, "output-dir", ""), "./eval_results")
     snap_dir := normalize_string(dict_get_or(flags, "snapshot-dir", ""), "./snapshots")
-    try {create_dir(out_dir); write_file(out_dir + "/.gitkeep", "")} except err {}
-    try {create_dir(snap_dir); write_file(snap_dir + "/.gitkeep", "")} except err {}
+    for directory in [out_dir, snap_dir] {
+        keep := path_join(directory, ".gitkeep")
+        if !path_exists(keep) {
+            try { create_dir(directory); write_file_atomic(keep, "", false) } except err {}
+        }
+    }
 }
 
 func read_identity_option(flags) {
@@ -1561,8 +1571,27 @@ func command_policy_explain(parsed) {
     }
 }
 
+func load_watched_definition(content, path) {
+    loaded := load_config_text(content, path)
+    if !loaded["ok"] { return loaded }
+    plan := order_case_dependencies(loaded["data"]["config"]["tests"])
+    if !plan["ok"] { return plan }
+    return loaded
+}
+
+func print_watch_status(message, json_output) {
+    if json_output { eprint(message) }
+    else { print(message) }
+}
+
+func print_watch_read_error(message, path, json_output) {
+    if json_output { print(to_json(make_result(false, message, {"path": path}))) }
+    else { print(message) }
+}
+
 func command_watch(parsed) {
     flags := parsed["flags"]
+    json_output := get(flags, "json_output", false) == true
     config_path := selected_config_path(parsed)
     poll_ms := normalize_int(get(flags, "poll-ms", 2000), -1)
     max_loops := normalize_int(get(flags, "max-loops", 500), 0)
@@ -1572,22 +1601,24 @@ func command_watch(parsed) {
     }
 
     if path_exists(config_path) == false {
-        print("Config file not found: " + config_path)
+        print_watch_read_error("Config file not found: " + config_path, config_path, json_output)
         return 1
     }
     last_content := ""
     try { last_content = read_selected_text(config_path, 1048576) } except err {
-        print("Cannot read watched config: " + config_path)
+        print_watch_read_error("Cannot read watched config: " + config_path, config_path, json_output)
         return 2
     }
 
-    print_lines([
-        "Watching " + config_path + " for changes (polling every " + to_string(poll_ms) + "ms, max loops " + to_string(max_loops) + ")...",
-        "Press Ctrl+C to stop.",
-        ""
-    ])
+    print_watch_status("Watching " + config_path + " for changes (polling every " + to_string(poll_ms) +
+        "ms, max loops " + to_string(max_loops) + ")...\nPress Ctrl+C to stop.\n", json_output)
 
     last_code := 0
+    initial := load_watched_definition(last_content, config_path)
+    if !initial["ok"] {
+        print(to_json(initial))
+        last_code = 2
+    }
     loop_count := 0
     previously_readable := true
     while loop_count < max_loops {
@@ -1596,22 +1627,24 @@ func command_watch(parsed) {
         current := null
         try { current = read_selected_text(config_path, 1048576) } except err {}
         if current == null {
-            if previously_readable { print("Cannot read watched config: " + config_path) }
+            if previously_readable {
+                print_watch_read_error("Cannot read watched config: " + config_path, config_path, json_output)
+            }
             previously_readable = false
             last_code = 2
             continue
         }
 
         if current != last_content || !previously_readable {
-            print("Change detected — re-running suite...")
-            loaded := load_config_text(current, config_path)
+            print_watch_status("Change detected — re-running suite...", json_output)
+            loaded := load_watched_definition(current, config_path)
             if loaded["ok"] == true {
                 last_code = command_run(parsed, false, loaded)
             } else {
                 print(to_json(loaded))
                 last_code = 2
             }
-            print("---")
+            if !json_output { print("---") }
             last_content = current
         }
         previously_readable = true

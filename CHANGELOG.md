@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Validate case dependency graphs during lint, import, and watch admission. Reject malformed dependency lists instead of running dependent cases without their prerequisites.
+- Validate and atomically publish generated suite definitions. Reject ambiguous import sources and unknown templates, preserve existing placeholders, and honor imported output and snapshot options.
+- Report invalid starting definitions in watch mode and emit a JSON Lines result stream under `watch --json`.
+
 - Prevent different snapshot names in one suite from updating the same baseline file. Bound snapshot diff line allocation and count file records without materializing every line.
 - Emit saved history as JSON on request and reject report execution and rendering options used with history mode.
 

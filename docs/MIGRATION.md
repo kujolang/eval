@@ -19,7 +19,9 @@ Existing suite configuration remains the entry point. `acceptance` defaults to `
 
 CLI options with values accept either `--option value` or `--option=value`. Correct unknown flags, missing values and extra positional arguments before rerunning the command. If `KUJO_EVAL_POLICY_STAGE` is set, use `local`, `ci` or `release`. An explicit `--policy-stage` overrides the variable.
 
-Explicit `init --from` and `--from-scout` imports require a valid JSON array of cases in a file up to 1 MiB. On import failure, correct the input and retry. `watch` accepts a positional config path or `--config`. Empty and unreadable updates produce a diagnostic and an incomplete status until a subsequent evaluation succeeds.
+Explicit `init --from` and `--from-scout` imports require a valid JSON array of cases in a file up to 1 MiB. Choose one import source and omit `--template` when importing. The generated `eval.json` must also fit the 1 MiB suite limit. Template initialization requires a new `eval.json` path and reports an existing file as a structured error. A successful explicit import replaces `eval.json` atomically.
+
+Prerequisites in `depends_on` must be an array of case names. The linter, importer, and runner reject unknown references and cycles. `watch` accepts a positional config path or `--config`. An invalid initial definition, empty edit, or unreadable update produces a diagnostic and leaves an incomplete status until a subsequent evaluation succeeds. A valid starting definition is checked without running the suite. With `watch --json`, stdout contains one JSON result object per line and progress appears on stderr. An unchanged valid suite produces no result object.
 
 A cached `report` must match any explicitly selected configuration. Use `--rerun` to change the configuration or execution flags. Use `--dry-run` to plan a new evaluation, or omit the configuration to render historical evidence from its output directory.
 

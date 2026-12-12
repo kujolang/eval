@@ -8,7 +8,7 @@
 #   run_single_test(test, config) - Run a single test
 #   compare_runs(results_a, results_b) - Compare two run results
 
-from src.config import load_config, KNOWN_CHECKS, canonical_policy_stage
+from src.config import load_config, KNOWN_CHECKS, canonical_policy_stage, order_case_dependencies
 from src.checks import run_check, run_shell_with_command_policy, evidence_file_allowed, snapshot_update_requested, run_file_existence_batch
 from src.common import make_result, normalize_int, dict_get_or, normalize_string, contains_text
 from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, attach_case_identities, finalize_trial, case_outcome_states
@@ -224,57 +224,6 @@ func build_dep_graph(tests) {
 		i := i + 1
 	}
 	return graph
-}
-
-// Visit prerequisites before each root, using the supplied order for roots and
-// the declaration order for edges. A seed changes priorities, never dependencies.
-func order_dependencies(tests) {
-	has_dependencies := false
-	for definition in tests {
-		if len(definition["depends_on"]) > 0 { has_dependencies = true; break }
-	}
-	if !has_dependencies { return make_result(true, "", {"tests": tests}) }
-
-	by_name := {}
-	for definition in tests { by_name[definition["name"]] := definition }
-	state := {}
-	stack := range(0, len(tests))
-	next_edge := range(0, len(tests))
-	ordered := range(0, len(tests))
-	count := 0
-	for root in tests {
-		name := root["name"]
-		if has_key(state, name) == 1 { continue }
-		depth := 0
-		stack[depth] = root
-		next_edge[depth] = 0
-		state[name] := "active"
-		while depth >= 0 {
-			definition := stack[depth]
-			deps := definition["depends_on"]
-			edge := next_edge[depth]
-			if edge >= len(deps) {
-				state[definition["name"]] := "done"
-				ordered[count] = definition
-				count = count + 1
-				depth = depth - 1
-				continue
-			}
-			dependency := deps[edge]
-			if type(dependency) != "string" || has_key(by_name, dependency) == 0 {
-				return make_result(false, "Unknown dependency for case: " + definition["name"], {})
-			}
-			next_edge[depth] = edge + 1
-			status := get(state, dependency, "")
-			if status == "active" { return make_result(false, "Dependency cycle at case: " + dependency, {}) }
-			if status == "done" { continue }
-			depth = depth + 1
-			stack[depth] = by_name[dependency]
-			next_edge[depth] = 0
-			state[dependency] := "active"
-		}
-	}
-	return make_result(true, "", {"tests": ordered, "has_dependencies": true})
 }
 
 // The dependency plan is topological. Walking it backwards visits a newly
@@ -992,7 +941,7 @@ export func run_loaded_suite(result, options) {
 		}
 		tests = shuffle_tests(tests, seed_val)
 	}
-	dependency_plan := order_dependencies(tests)
+	dependency_plan := order_case_dependencies(tests)
 	if dependency_plan["ok"] == false { return dependency_plan }
 	tests = dependency_plan["data"]["tests"]
 

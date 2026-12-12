@@ -563,7 +563,7 @@ Practical CI guidance:
 | `list-checks` | List all 29 available check types |
 | `snapshots` | List stored snapshots (`--snapshot-dir <dir>`) |
 | `version` | Print eval contract version (currently v2.0.0) |
-| `watch` | Watch config file and re-run on changes |
+| `watch` | Watch a suite definition and rerun on edits. Use `--json` for a JSON Lines stream. |
 | `lint` | Validate eval config without executing tests |
 | `policy-explain` | Print effective merged command/path/env policy for a given stage |
 | `diff` | Compare two files by content and report byte sizes |

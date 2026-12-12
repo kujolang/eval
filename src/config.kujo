@@ -507,6 +507,57 @@ export func policy_explain_config(config, policy_stage) {
 	}
 }
 
+// Visit prerequisites before each root, using the supplied order for roots and
+// the declaration order for edges. A seed changes priorities, never dependencies.
+export func order_case_dependencies(tests) {
+	has_dependencies := false
+	for definition in tests {
+		if len(definition["depends_on"]) > 0 { has_dependencies = true; break }
+	}
+	if !has_dependencies { return make_result(true, "", {"tests": tests}) }
+
+	by_name := {}
+	for definition in tests { by_name[definition["name"]] := definition }
+	state := {}
+	stack := range(0, len(tests))
+	next_edge := range(0, len(tests))
+	ordered := range(0, len(tests))
+	count := 0
+	for root in tests {
+		name := root["name"]
+		if has_key(state, name) == 1 { continue }
+		depth := 0
+		stack[depth] = root
+		next_edge[depth] = 0
+		state[name] := "active"
+		while depth >= 0 {
+			definition := stack[depth]
+			deps := definition["depends_on"]
+			edge := next_edge[depth]
+			if edge >= len(deps) {
+				state[definition["name"]] := "done"
+				ordered[count] = definition
+				count = count + 1
+				depth = depth - 1
+				continue
+			}
+			dependency := deps[edge]
+			if type(dependency) != "string" || has_key(by_name, dependency) == 0 {
+				return make_result(false, "Unknown dependency for case: " + definition["name"], {})
+			}
+			next_edge[depth] = edge + 1
+			status := get(state, dependency, "")
+			if status == "active" { return make_result(false, "Dependency cycle at case: " + dependency, {}) }
+			if status == "done" { continue }
+			depth = depth + 1
+			stack[depth] = by_name[dependency]
+			next_edge[depth] = 0
+			state[dependency] := "active"
+		}
+	}
+	return make_result(true, "", {"tests": ordered, "has_dependencies": true})
+}
+
 export func lint_config_file(config_path) {
 	path := normalize_string(config_path, "eval.json")
 	diagnostics := []
@@ -670,17 +721,20 @@ export func lint_config_file(config_path) {
 
 	if len(diagnostics) == 0 {
 		validated := validate_config(cfg)
-		if validated["ok"] == false {
+		if !validated["ok"] {
 			diagnostics = append_lint_diagnostic(diagnostics, "CFG_ADMISSION", "$", validated["error"], "Correct the reported suite field.")
 		} else {
-			validated_data := dict_get_or(validated, "data", {})
-			return make_result(true, "", {
-				"path": path,
-				"diagnostics": [],
-				"error_count": 0,
-				"warning_count": 0,
-				"config": dict_get_or(validated_data, "config", {})
-			})
+			validated_config := validated["data"]["config"]
+			plan := order_case_dependencies(validated_config["tests"])
+			if !plan["ok"] {
+				diagnostics = append_lint_diagnostic(diagnostics, "CFG_DEPENDENCY_GRAPH", "tests",
+					plan["error"], "Use existing case names and remove cycles.")
+			} else {
+				return make_result(true, "", {
+					"path": path, "diagnostics": [], "error_count": 0, "warning_count": 0,
+					"config": validated_config
+				})
+			}
 		}
 	}
 
@@ -813,7 +867,9 @@ export func validate_config(cfg) {
 		tags := get(tdef, "tags", [])
 		if type(tags) != "array" { tags = [] }
 		dependencies := get(tdef, "depends_on", [])
-		if type(dependencies) != "array" { dependencies = [] }
+		if type(dependencies) != "array" {
+			return make_result(false, "Case dependency field depends_on must be an array of case names for " + test_name, {})
+		}
 		timeout := get(tdef, "timeout_seconds", 0)
 		if type(timeout) != "int" { timeout = normalize_int(timeout, -1) }
 		if timeout < 0 || timeout > MAX_TIMEOUT_SECONDS {
@@ -1010,11 +1066,29 @@ export func validate_config(cfg) {
 	return make_result(true, "", {"config": config})
 }
 
+export func publish_initial_config(config, overwrite) {
+	content := to_json(config)
+	admission := load_config_text(content, "eval.json")
+	if !admission["ok"] { return admission }
+	plan := order_case_dependencies(admission["data"]["config"]["tests"])
+	if !plan["ok"] { return plan }
+	try { write_file_atomic("eval.json", content, overwrite) } except err {
+		if !overwrite && path_exists("eval.json") {
+			return make_result(false, "Cannot publish eval.json: already exists", {"path": "eval.json"})
+		}
+		return make_result(false, "Cannot publish eval.json", {"path": "eval.json"})
+	}
+	return make_result(true, "", {"path": "eval.json"})
+}
+
 export func init_config(name, output_dir, snapshot_dir, template) {
 	suite_name := normalize_string(name, "eval-suite")
 	out_dir := normalize_string(output_dir, DEFAULT_OUTPUT_DIR)
 	snap_dir := normalize_string(snapshot_dir, DEFAULT_SNAPSHOT_DIR)
 	tmpl := normalize_string(template, "basic")
+	if !contains(["basic", "cli", "web", "agent"], tmpl) {
+		return make_result(false, "Unknown template: " + tmpl + ". Expected basic, cli, web, or agent.", {})
+	}
 
 	default_tests := [
 		{
@@ -1071,8 +1145,8 @@ export func init_config(name, output_dir, snapshot_dir, template) {
 		"tests": default_tests
 	}
 
-	config_json := to_json(config)
-	write_file("eval.json", config_json)
+	published := publish_initial_config(config, false)
+	if !published["ok"] { return published }
 
 	return make_result(true, "", {"message": "Initialized eval suite '" + suite_name + "' in eval.json", "path": "eval.json"})
 }

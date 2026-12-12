@@ -1814,6 +1814,107 @@ def watch_rejects_invalid_bounds(d):
     assert result.returncode == 0
 
 
+def authoring_rejects_invalid_dependencies(d):
+    dependency_cases = [
+        [file_case("dependent", depends_on="control"), file_case("control")],
+        [file_case("dependent", depends_on=["missing"])],
+        [file_case("one", depends_on=["two"]), file_case("two", depends_on=["one"])],
+    ]
+    for checks in dependency_cases:
+        d.path.write_text(json.dumps({"name": "graph", "tests": checks}))
+        lint = d.cli("lint", str(d.path), "--json")
+        assert lint.returncode == 1 and "dependenc" in lint.stdout.lower(), lint.stdout
+        run = d.cli("run", str(d.path), "--dry-run", "--json", "--output-dir", "out")
+        assert run.returncode == 2 and "dependenc" in json.loads(run.stdout)["error"].lower()
+        d.path.write_text(json.dumps(checks))
+        imported = d.cli("init", "--from", str(d.path))
+        assert imported.returncode == 1 and "dependenc" in json.loads(imported.stdout)["error"].lower()
+        assert not (d.cwd / "eval.json").exists() and not d.output.exists()
+
+    checks = [file_case("dependent", depends_on=["control"]), file_case("control")]
+    d.path.write_text(json.dumps(checks))
+    assert d.cli("init", "--from", str(d.path), "--output-dir", "custom-out",
+                 "--snapshot-dir", "custom-snapshots").returncode == 0
+    imported = json.loads((d.cwd / "eval.json").read_text())
+    assert (imported["output_dir"], imported["snapshot_dir"]) == ("custom-out", "custom-snapshots")
+    assert d.cli("lint", "--json").returncode == 0
+    plan = d.cli("run", "--dry-run", "--json", "--output-dir", "out")
+    assert json.loads(plan.stdout)["data"]["test_names"] == ["control", "dependent"]
+
+
+def init_keeps_admitted_definitions(d):
+    target = d.cwd / "eval.json"
+    preserved = b'{"name":"original","tests":[{"name":"first","check":"file_exists"}]}'
+    target.write_bytes(preserved)
+    run = d.cli("init", "--template", "missing")
+    assert run.returncode == 1 and not json.loads(run.stdout)["ok"]
+    assert target.read_bytes() == preserved
+    cases = [file_case("near limit")]
+    cases[0]["params"]["note"] = ""
+    cases[0]["params"]["note"] = "x" * (1048576 - len(json.dumps(cases)) - 2)
+    d.path.write_text(json.dumps(cases))
+    assert d.path.stat().st_size < 1048576
+    reject = d.cli("init", "--from", str(d.path))
+    assert reject.returncode == 1 and "maximum size" in json.loads(reject.stdout)["error"]
+    assert target.read_bytes() == preserved
+
+    sources = [("--from", str(d.path), "--from-scout", str(d.path)),
+               ("--from", str(d.path), "--template", "cli")]
+    for args in sources:
+        reject = d.cli("init", *args)
+        assert reject.returncode == 1 and "cannot be used with" in json.loads(reject.stdout)["error"]
+        assert target.read_bytes() == preserved
+
+    (d.cwd / "snapshots").mkdir()
+    placeholder = d.cwd / "snapshots/.gitkeep"
+    placeholder.write_bytes(b"operator content")
+    existing = d.cli("init", "--template", "cli")
+    assert existing.returncode == 1 and "already exists" in json.loads(existing.stdout)["error"]
+    assert target.read_bytes() == preserved
+    target.unlink()
+    accepted = d.cli("init", "--template", "cli")
+    assert accepted.returncode == 0 and d.cli("lint", "--json").returncode == 0
+    assert placeholder.read_bytes() == b"operator content"
+    assert not list(d.cwd.glob("*.pending-*"))
+    d.path.write_text(json.dumps([file_case("replacement")]))
+    replacement = d.cli("init", "--from", str(d.path))
+    assert replacement.returncode == 0 and json.loads(target.read_text())["tests"][0]["name"] == "replacement"
+    target.unlink()
+    target.mkdir()
+    blocked = d.cli("init", "--template", "cli")
+    assert blocked.returncode == 1 and "Cannot publish" in json.loads(blocked.stdout)["error"]
+    assert target.is_dir()
+
+
+def watch_reports_initial_invalid_definition(d):
+    for payload in ("{", json.dumps({"name": "cycle", "tests": [file_case("self", depends_on=["self"])]})):
+        d.path.write_text(payload)
+        process = d.cli("watch", str(d.path), "--poll-ms", "0", "--max-loops", "1", "--output-dir", "out")
+        assert process.returncode == 2 and '"ok":false' in process.stdout
+        assert not d.output.exists()
+
+def watch_json_is_an_event_stream(d):
+    flags = ("--json", "--output-dir", "out", "--poll-ms", "50", "--max-loops", "20")
+    missing = d.cli("watch", str(d.path.with_name("absent.json")), *flags)
+    assert missing.returncode == 1 and not json.loads(missing.stdout)["ok"]
+    d.path.write_text("{")
+    command = [d.runtime, "run", str(d.source / "main.kujo"), "watch", str(d.path), *flags]
+    with subprocess.Popen(command, cwd=d.cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+        try:
+            initial = json.loads(process.stdout.readline())
+            assert not initial["ok"] and "Invalid JSON" in initial["error"]
+            replacement = d.cwd / "replacement.json"
+            replacement.write_text(json.dumps({"name": "recovered", "tests": [file_case("control")]}))
+            replacement.replace(d.path)
+            out, err = process.communicate(timeout=15)
+            assert process.returncode == 0, (out, err)
+            rows = [json.loads(line) for line in out.splitlines()]
+            assert len(rows) == 1 and rows[0]["data"]["gate"]["verdict"] == "pass"
+            assert "Change detected" in err
+        finally:
+            if process.poll() is None:
+                process.kill()
+
 def retry_selects_transitive_prerequisites(d):
     checks = [file_case("dependent", False, depends_on=["middle"]),
               file_case("middle", depends_on=["root"]), file_case("root"), file_case("unrelated")]
@@ -2076,7 +2177,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           literal_text_whitespace, file_patterns_match_exact_observation, reject_invalid_case_thresholds,
           strict_external_bytes_match_bound_artifact, external_oracle_enforces_opt_in_and_optional_fields,
           http_checks_distinguish_oracle_and_transport_errors, snapshot_update_rejects_name_aliases,
-          history_view_modes_are_explicit, file_line_count_preserves_records]
+          history_view_modes_are_explicit, file_line_count_preserves_records,
+          authoring_rejects_invalid_dependencies, init_keeps_admitted_definitions, watch_reports_initial_invalid_definition,
+          watch_json_is_an_event_stream]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
