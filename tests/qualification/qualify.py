@@ -1981,7 +1981,6 @@ def external_oracle_enforces_opt_in_and_optional_fields(d):
 
 
 def http_checks_distinguish_oracle_and_transport_errors(d):
-    import socket
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -1989,6 +1988,11 @@ def http_checks_distinguish_oracle_and_transport_errors(d):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             requests.append(self.path)
+            if self.path == "/disconnect":
+                # The listening server accepts the request and closes the
+                # connection without a response on every supported OS.
+                self.close_connection = True
+                return
             body = b" exact body "
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
@@ -1997,11 +2001,15 @@ def http_checks_distinguish_oracle_and_transport_errors(d):
         def log_message(self, *_):
             pass
 
-    def run(checks):
+    def run(phase, checks):
         d.path.write_text(json.dumps({"name": "local HTTP", "tests": checks}))
         command = [d.runtime, "run", str(d.source / "main.kujo"), "run", str(d.path), "--json", "--output-dir", "out"]
-        env = {**os.environ, "KUJO_ALLOW_PRIVATE_NETWORK_DESTINATIONS": "1", "NO_PROXY": "127.0.0.1"}
-        result = subprocess.run(command, cwd=d.cwd, env=env, capture_output=True, text=True, timeout=15)
+        env = {**os.environ, "KUJO_ALLOW_PRIVATE_NETWORK_DESTINATIONS": "1",
+               "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
+        try:
+            result = subprocess.run(command, cwd=d.cwd, env=env, capture_output=True, text=True, timeout=35)
+        except subprocess.TimeoutExpired as exc:
+            raise AssertionError(f"HTTP qualification timed out during {phase}; observed requests: {requests}") from exc
         return result.returncode, json.loads(result.stdout)["data"]
 
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
@@ -2012,22 +2020,21 @@ def http_checks_distinguish_oracle_and_transport_errors(d):
             cases = [{"name": "status", "check": "http_status", "params": {"url": url, "expected_status": "ok"}},
                      {"name": "body", "check": "http_body_contains",
                       "params": {"url": url, "expected_status": 0, "expected": "body"}}]
-            status, data = run(cases)
+            status, data = run("invalid definitions", cases)
             assert status == 2 and data["outcomes"]["invalid_input"] == 2 and requests == []
             cases[1]["params"].update(expected_status="200", expected=" exact body ")
-            status, data = run(cases[1:])
+            status, data = run("positive body check", cases[1:])
             assert status == 0 and data["passed"] == 1 and requests == ["/fixture"]
             cases[1]["params"]["expected"] = "  exact body "
-            status, data = run(cases[1:])
+            status, data = run("negative body check", cases[1:])
             assert status == 1 and data["failed"] == 1
+            cases[0]["params"].update(url=url.replace("/fixture", "/disconnect"), expected_status=200)
+            status, data = run("disconnected response", cases[:1])
+            assert status == 2 and data["outcomes"]["evaluator_error"] == 1
+            assert requests[-1] == "/disconnect"
         finally:
             server.shutdown()
             worker.join(timeout=3)
-    with socket.socket() as closed:
-        closed.bind(("127.0.0.1", 0))
-        cases[0]["params"].update(url=f"http://127.0.0.1:{closed.getsockname()[1]}/fixture", expected_status=200)
-        status, data = run(cases[:1])
-        assert status == 2 and data["outcomes"]["evaluator_error"] == 1
 
 
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
