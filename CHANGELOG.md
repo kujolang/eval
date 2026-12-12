@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Include prerequisites in failed-case reruns, respect explicit selection, and deduplicate the failure-name projection across trials.
+- Reject empty tag selections before executing suites.
+- Validate receipt policy and lifecycle data, reconcile execution counters with case and trial evidence, and batch validation of case definition digests.
+
 - Retain failed aggregate acceptance verdicts in JUnit, TAP, and GitHub summaries.
 - Report accurate incremental Markdown summary changes and require a single report filename.
 - Namespace Watchdog event IDs by trace and bound projected text labels.

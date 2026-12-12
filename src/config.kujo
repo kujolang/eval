@@ -31,7 +31,7 @@ DEFAULT_HISTORY_RETENTION_RUNS := 200
 DEFAULT_AUX_ARTIFACT_RETENTION_FILES := 25
 DEFAULT_PARALLEL_WORKERS := 1
 
-from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error, json_shape_keys_error
+from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error, json_shape_keys_error, acceptance_policy_error
 
 func is_known_policy_profile(profile_name) {
 	if profile_name == "strict-ci" || profile_name == "local-dev" || profile_name == "release-gate" {
@@ -747,28 +747,13 @@ export func validate_config(cfg) {
 	if len(tests) > MAX_TESTS { return make_result(false, "Config exceeds maximum test count of " + to_string(MAX_TESTS), {}) }
 
 	acceptance := dict_get_or(normalized, "acceptance", {})
-	if type(acceptance) != "dict" { return make_result(false, "acceptance must be an object", {}) }
-	mode := dict_get_or(acceptance, "mode", "standard")
-	if mode != "standard" && mode != "strict" {
-		return make_result(false, "acceptance.mode must be standard or strict", {})
-	}
-	minimum := dict_get_or(acceptance, "minimum_execution_percent", 0)
-	if type(minimum) != "int" || minimum < 0 || minimum > 100 {
-		return make_result(false, "acceptance.minimum_execution_percent must be an integer from 0 to 100", {})
-	}
-	minimum_trials := dict_get_or(acceptance, "minimum_trials", 1)
-	if type(minimum_trials) != "int" || minimum_trials < 1 || minimum_trials > 10 {
-		return make_result(false, "acceptance.minimum_trials must be an integer from 1 to 10", {})
-	}
-	recover := dict_get_or(acceptance, "allow_retry_recovery", false)
-	if type(recover) != "bool" { return make_result(false, "acceptance.allow_retry_recovery must be boolean", {}) }
-	required_groups := dict_get_or(acceptance, "required_groups", [])
-	if type(required_groups) != "array" || len(required_groups) > MAX_TESTS {
-		return make_result(false, "acceptance.required_groups must be a bounded array", {})
-	}
-	for group in required_groups {
-		if type(group) != "string" || trim(group) == "" { return make_result(false, "Invalid required group", {}) }
-	}
+	policy_error := acceptance_policy_error(acceptance)
+	if policy_error != "" { return make_result(false, policy_error, {}) }
+	mode := get(acceptance, "mode", "standard")
+	minimum := get(acceptance, "minimum_execution_percent", 0)
+	minimum_trials := get(acceptance, "minimum_trials", 1)
+	recover := get(acceptance, "allow_retry_recovery", false)
+	required_groups := get(acceptance, "required_groups", [])
 	validated_tests := range(0, len(tests))
 	ids := {}
 	names := {}

@@ -172,3 +172,29 @@ export func json_shape_keys_error(required_keys) {
 	}
 	return ""
 }
+
+export func acceptance_policy_error(acceptance) {
+	if type(acceptance) != "dict" { return "acceptance must be an object" }
+	mode := dict_get_or(acceptance, "mode", "standard")
+	if mode != "standard" && mode != "strict" {
+		return "acceptance.mode must be standard or strict"
+	}
+	minimum := dict_get_or(acceptance, "minimum_execution_percent", 0)
+	if type(minimum) != "int" || minimum < 0 || minimum > 100 {
+		return "acceptance.minimum_execution_percent must be an integer from 0 to 100"
+	}
+	minimum_trials := dict_get_or(acceptance, "minimum_trials", 1)
+	if type(minimum_trials) != "int" || minimum_trials < 1 || minimum_trials > 10 {
+		return "acceptance.minimum_trials must be an integer from 1 to 10"
+	}
+	recover := dict_get_or(acceptance, "allow_retry_recovery", false)
+	if type(recover) != "bool" { return "acceptance.allow_retry_recovery must be boolean" }
+	required_groups := dict_get_or(acceptance, "required_groups", [])
+	if type(required_groups) != "array" || len(required_groups) > 1000 {
+		return "acceptance.required_groups must be a bounded array"
+	}
+	for group in required_groups {
+		if type(group) != "string" || trim(group) == "" { return "Invalid required group" }
+	}
+	return ""
+}

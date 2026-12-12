@@ -1,6 +1,6 @@
 # Portable assurance identity and verification. All named user evidence paths
 # are regular workspace-relative files and must pass the policy guard.
-from src.common import dict_get_or, make_result
+from src.common import dict_get_or, make_result, acceptance_policy_error
 from src.checks import evidence_file_allowed
 from src.outcome import verdict_for, case_counts, case_outcome_states, cohort_gate
 
@@ -156,14 +156,39 @@ func attempts_match_row(row, states) {
     return true
 }
 
-func cohort_matches_run(data, rows, lifecycle, policy, computed_gate) {
+func valid_lifecycle_operation(operation) {
+    if type(operation) != "dict" { return false }
+    phase := get(operation, "phase", "")
+    state := get(operation, "outcome", "")
+    if phase == "evidence_preflight" || phase == "evidence_finalization" {
+        return state == "invalid_input" && type(get(operation, "message", null)) == "string"
+    }
+    if !contains(["setup", "teardown", "before_each", "after_each"], phase) ||
+        !contains(["passed", "evaluator_error", "timed_out", "cancelled"], state) { return false }
+    exit_code := get(operation, "exit_code", null)
+    duration := get(operation, "duration_ms", null)
+    return type(exit_code) == "int" && (state != "passed" || exit_code == 0) &&
+        type(duration) == "int" && duration >= 0
+}
+
+func cancellation_matches(data, operations, counts) {
+    observed := counts["cancelled"] > 0
+    for operation in operations {
+        if get(operation, "outcome", "") == "cancelled" { observed = true }
+    }
+    declared := get(data, "cancelled", false)
+    return type(declared) == "bool" && declared == observed
+}
+
+func cohort_matches_run(data, rows, lifecycle, policy, computed) {
     trials := get(data, "trials", [])
     minimum := get(policy, "minimum_trials", 1)
     if type(trials) != "array" || type(minimum) != "int" || minimum < 1 || minimum > 10 { return false }
     if len(trials) == 0 {
         if has_key(data, "trial_summary") == 1 || minimum != 1 { return false }
         for row in rows { if get(row, "trial", 1) != 1 { return false } }
-        return computed_gate["verdict"] == data["gate"]["verdict"]
+        return computed["gate"]["verdict"] == data["gate"]["verdict"] &&
+            get(data, "execution_errors", null) == computed["execution_errors"]
     }
     summary := get(data, "trial_summary", {})
     if type(summary) != "dict" { return false }
@@ -172,6 +197,7 @@ func cohort_matches_run(data, rows, lifecycle, policy, computed_gate) {
     counts := {"pass": 0, "fail": 0, "inconclusive": 0}
     duration := 0
     all_evidence_verified := true
+    invalid_trials := 0
     cancelled := false
     row_index := 0
     operation_index := 0
@@ -194,9 +220,15 @@ func cohort_matches_run(data, rows, lifecycle, policy, computed_gate) {
                 if get(trial, field, {}) != get(data, field, {}) { return false }
             }
             observed := case_counts(trial_rows, operations, policy)
-            if observed["gate"]["verdict"] != verdict { return false }
+            if observed["gate"]["verdict"] != verdict || !cancellation_matches(trial, operations, observed["outcomes"]) ||
+                get(trial, "execution_errors", null) != observed["execution_errors"] { return false }
+            for field in ["passed", "failed", "skipped"] {
+                if get(trial, field, null) != observed["outcomes"][field] { return false }
+            }
+            if get(trial, "total", null) != len(trial_rows) { return false }
         } else {
             if verdict != "inconclusive" { return false }
+            invalid_trials = invalid_trials + 1
             all_evidence_verified = false
         }
         counts[verdict] = counts[verdict] + 1
@@ -216,7 +248,8 @@ func cohort_matches_run(data, rows, lifecycle, policy, computed_gate) {
     return row_index == len(rows) && operation_index == len(lifecycle) &&
         duration == get(data, "duration_ms", null) && cancelled == get(data, "cancelled", false) &&
         (all_evidence_verified && len(trials) == planned) == get(data, "evidence_verified", false) &&
-        summary == observed_summary && cohort_gate(computed_gate, policy, observed_summary)["verdict"] == data["gate"]["verdict"]
+        summary == observed_summary && get(data, "execution_errors", null) == computed["execution_errors"] + invalid_trials &&
+        cohort_gate(computed["gate"], policy, observed_summary)["verdict"] == data["gate"]["verdict"]
 }
 
 func valid_recorded_identity(identity) {
@@ -256,6 +289,8 @@ export func verify_receipt(receipt_path, expected_digest) {
         return make_result(false, "Receipt has a malformed evaluation identity", {})
     }
     policy := get(data, "policy", {})
+    policy_error := acceptance_policy_error(policy)
+    if policy_error != "" { return make_result(false, policy_error, {}) }
     gate := receipt["gate"]
     verdict := dict_get_or(gate, "verdict", "")
     mode := dict_get_or(gate, "mode", "")
@@ -269,8 +304,15 @@ export func verify_receipt(receipt_path, expected_digest) {
     if type(rows) != "array" || type(lifecycle) != "array" {
         return make_result(false, "Receipt case results and lifecycle must be arrays", {})
     }
+    for operation in lifecycle {
+        if !valid_lifecycle_operation(operation) {
+            return make_result(false, "Malformed receipt lifecycle operation", {})
+        }
+    }
     states := case_outcome_states()
     seen := {}
+    digests := range(0, len(rows))
+    ordinal := 0
     for row in rows {
         if type(row) != "dict" { return make_result(false, "Contradictory case result", {}) }
         state := get(row, "outcome", "")
@@ -285,11 +327,31 @@ export func verify_receipt(receipt_path, expected_digest) {
             return make_result(false, "Contradictory case result", {})
         }
         seen[key] := true
-        if !valid_digest(get(row, "definition_sha256", "")) || !attempts_match_row(row, states) {
+        groups := get(row, "groups", [])
+        if !contains(["mandatory", "optional", "informational"], get(row, "requirement", "mandatory")) ||
+            type(groups) != "array" {
+            return make_result(false, "Malformed case requirement or groups", {})
+        }
+        for group in groups {
+            if type(group) != "string" || trim(group) == "" {
+                return make_result(false, "Malformed case requirement or groups", {})
+            }
+        }
+        case_digest := get(row, "definition_sha256", "")
+        if type(case_digest) != "string" || byte_length(case_digest) != 64 || !attempts_match_row(row, states) {
             return make_result(false, "Case identity or attempt evidence disagrees with result", {})
         }
+        digests[ordinal] = case_digest
+        ordinal = ordinal + 1
+    }
+    // Individual widths are checked above. Verify the shared alphabet in one native call.
+    if regex_match(join(digests, ""), "[^a-f0-9]") {
+        return make_result(false, "Invalid case definition digest", {})
     }
     coverage_check := case_counts(rows, lifecycle, policy)
+    if !cancellation_matches(data, lifecycle, coverage_check["outcomes"]) {
+        return make_result(false, "Cancellation status disagrees with saved observations", {})
+    }
     if to_json(coverage_check["coverage"]) != to_json(receipt["coverage"]) ||
         to_json(coverage_check["outcomes"]) != to_json(get(data, "outcomes", {})) {
         return make_result(false, "Case results do not support receipt coverage or outcomes", {})
@@ -307,7 +369,7 @@ export func verify_receipt(receipt_path, expected_digest) {
             return make_result(false, "Case results do not support receipt aggregates", {})
         }
     }
-    if !cohort_matches_run(data, rows, lifecycle, policy, coverage_check["gate"]) {
+    if !cohort_matches_run(data, rows, lifecycle, policy, coverage_check) {
         return make_result(false, "Trial evidence does not support the receipt summary or verdict", {})
     }
     resources := get(receipt, "resources", {})

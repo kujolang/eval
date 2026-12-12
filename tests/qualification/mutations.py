@@ -27,7 +27,7 @@ MUTATIONS = [
      'if expected_type == "number" || expected_type == "int" { return actual == "int" || actual == "float" }',
      "json_numeric_type_evidence"),
     ("skip-cohort-validation", "src/receipt.kujo",
-     'if !cohort_matches_run(data, rows, lifecycle, policy, coverage_check["gate"]) {',
+     'if !cohort_matches_run(data, rows, lifecycle, policy, coverage_check) {',
      'if false {', "receipt_cohort_consistency"),
     ("ignore-comparison-counts", "src/eval_core.kujo",
      'if type(observed) != "int" || observed != counts[field] {',
@@ -49,6 +49,12 @@ MUTATIONS = [
     ("prefetch-across-snapshot-updates", "src/eval_core.kujo",
      '(check == "snapshot_matches" && (update_snapshots || snapshot_update_requested(get(params, "update", false))))',
      "false", "snapshot_update_preserves_read_order"),
+    ("drop-retry-prerequisites", "src/eval_core.kujo",
+     "failed_index = include_retry_prerequisites(tests, selection, failed_index)", "failed_index = original",
+     "retry_selects_transitive_prerequisites"),
+    ("ignore-trial-execution-errors", "src/receipt.kujo",
+     'get(trial, "execution_errors", null) != observed["execution_errors"] { return false }',
+     'false { return false }', "receipt_reconciles_trial_execution_counters"),
 ]
 
 def main():

@@ -1791,6 +1791,56 @@ def empty_tag_list_is_not_all_cases(d):
     assert run.returncode == 0 and data["passed"] == 1
 
 
+def receipt_rejects_invalid_policy_and_case_types(d):
+    assert d.run([file_case("control")], "--output-dir", "out")[0].returncode == 0
+    original = d.read("last_run.json")
+    receipt = json.loads(d.read("eval-receipt.json"))
+    for key, value in (("minimum_execution_percent", -1), ("allow_retry_recovery", "yes"),
+                       ("required_groups", False), ("requirement", "unknown"), ("groups", False),
+                       ("definition_sha256", "g" * 64)):
+        saved = json.loads(original)
+        data = saved["data"]
+        parent = data["test_results"][0] if key in ("requirement", "groups", "definition_sha256") else data["policy"]
+        parent[key] = value
+        verified = rewrite_bound_result(d, saved, receipt)
+        assert verified.returncode == 2 and json.loads(verified.stdout)["ok"] is False, key
+
+
+def receipt_reconciles_lifecycle_and_execution(d):
+    assert d.run([file_case("control")], "--output-dir", "out", setup="true")[0].returncode == 0
+    original = d.read("last_run.json")
+    receipt = json.loads(d.read("eval-receipt.json"))
+    for change in ("execution_errors", "cancelled", "lifecycle_phase", "lifecycle_exit"):
+        saved = json.loads(original)
+        data = saved["data"]
+        if change == "execution_errors":
+            data["execution_errors"] = 4
+        elif change == "cancelled":
+            data["cancelled"] = True
+        elif change == "lifecycle_phase":
+            data["lifecycle"][0]["phase"] = "unknown"
+        else:
+            data["lifecycle"][0]["exit_code"] = 4
+        verified = rewrite_bound_result(d, saved, receipt)
+        assert verified.returncode == 2 and json.loads(verified.stdout)["ok"] is False, change
+    assert rewrite_bound_result(d, json.loads(original), receipt).returncode == 0
+
+
+def receipt_reconciles_trial_execution_counters(d):
+    assert d.run([file_case("control")], "--output-dir", "out", "--repeat", "2")[0].returncode == 0
+    original = d.read("last_run.json")
+    receipt = json.loads(d.read("eval-receipt.json"))
+    for change in ("execution_errors", "passed", "cancelled"):
+        saved = json.loads(original)
+        data = saved["data"]
+        data["trials"][0][change] = True if change == "cancelled" else 8
+        if change == "cancelled":
+            data["cancelled"] = True
+        verified = rewrite_bound_result(d, saved, receipt)
+        assert verified.returncode == 2 and json.loads(verified.stdout)["ok"] is False, change
+    assert rewrite_bound_result(d, json.loads(original), receipt).returncode == 0
+
+
 CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown,
           stopped, repeats, retries, swapped, all_fail, dry_plan, missing_executable,
           interrupted_command, duplicate, strict_exclusions, missing_group, freshness,
@@ -1824,7 +1874,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           teardown_cancellation_ends_cohort, json_shape_rejects_invalid_key_spec,
           environment_values_are_exact, reject_malformed_exit_status, snapshot_update_preserves_read_order,
           mixed_prefetch_respects_selection, prefetch_budget_falls_back_to_reads, watch_rejects_invalid_bounds,
-          retry_selects_transitive_prerequisites, cohort_failed_names_are_unique, empty_tag_list_is_not_all_cases]
+          retry_selects_transitive_prerequisites, cohort_failed_names_are_unique, empty_tag_list_is_not_all_cases,
+          receipt_rejects_invalid_policy_and_case_types, receipt_reconciles_lifecycle_and_execution,
+          receipt_reconciles_trial_execution_counters]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

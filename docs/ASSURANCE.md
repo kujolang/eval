@@ -44,7 +44,7 @@ JUnit and TAP emit a synthetic case error when a saved aggregate declares a diff
 
 Case dependencies use case names. Eval plans prerequisites before dependents, including forward references. Unknown dependencies or cycles are execution errors detected before suite hooks. A text `--seed` makes scheduling reproducible and respects prerequisite ordering. Filters still apply to prerequisites. A dependent is blocked when any prerequisite does not pass in the current trial.
 
-`--only-failed` reads the prior saved result for the selected suite and verifies its result digest when a receipt is present. It matches current cases by stable ID. Legacy results can match by suite and case name. If no readable saved result is available, run the suite first. The separate `last_failures.json` file is a convenience projection. Watch mode continues after completed failed or inconclusive runs. At its polling limit, it returns the outcome of the latest attempted evaluation, or 0 if it observed no change.
+`--only-failed` reads the prior saved result for the selected suite and verifies its result digest when a receipt is present. It matches current cases by stable ID and includes prerequisite cases in dependency order. Explicit filters and skips still apply. The saved selection lists added prerequisites in `retry_prerequisite_names`. Legacy results can match by suite and case name. If no readable saved result is available, run the suite first. The separate `last_failures.json` file lists each failed case name once. The saved run retains every observation and attempt. Watch mode continues after completed failed or inconclusive runs. At its polling limit, it returns the outcome of the latest attempted evaluation, or 0 if it observed no change.
 
 ## Policies
 
@@ -68,7 +68,7 @@ Run verification from the same workspace root or a relocated bundle with the sam
 kujo run --isolated-imports /path/to/eval/main.kujo verify-receipt out/eval-receipt.json --sha256 EXPECTED_RECEIPT_DIGEST
 ```
 
-Supply a digest from a trusted independent channel to detect rewriting of the receipt itself. An unpinned verification detects inconsistent or corrupted artifacts. Verification checks ordered attempts against case observations, reconciles repeated trials with the flattened cases and lifecycle records, and checks that those trials support the summary and gate verdict. Receipt wall time must match the saved run. Unobserved token counts and cost remain null in this receipt version. Byte integrity establishes neither authorship nor truthfulness. Verify evidence in a stable, access-controlled workspace. Eval runs trusted suite commands with host permissions. Use Workcell or another isolated runner for untrusted candidate code.
+Supply a digest from a trusted independent channel to detect rewriting of the receipt itself. An unpinned verification detects inconsistent or corrupted artifacts. Verification checks acceptance policy types, lifecycle operations, cancellation and execution error counts. It reconciles repeated trials with their flattened observations and recomputes the verdict. Receipt wall time must match the saved run. Unobserved token counts and cost remain null in this receipt version. Byte integrity establishes neither authorship nor truthfulness. Verify evidence in a stable, access-controlled workspace. Eval runs trusted suite commands with host permissions. Use Workcell or another isolated runner for untrusted candidate code.
 
 ## Execution planning and prefetch
 
