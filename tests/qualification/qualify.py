@@ -1228,6 +1228,23 @@ def command_length_limit_bytes(d):
     run, data = d.run([process_case("command_succeeds", inside)], "--output-dir", "out")
     assert run.returncode == 0 and data["test_results"][0]["outcome"] == "passed"
 
+
+def command_policy_token_whitespace(d):
+    checks = [
+        {"name": "same sequence", "check": "output_contains",
+         "params": {"command": "printf \t '%s' pépin", "expected": "pépin",
+                    "allowed_command_patterns": ["PRINTF\n'%s'\r pépin"]}},
+        {"name": "ASCII separators", "check": "command_succeeds",
+         "params": {"command": "printf '%s' x\t y", "blocked_arg_patterns": ["x  y"]}},
+        {"name": "Unicode is literal", "check": "command_succeeds",
+         "params": {"command": "printf '%s' 'déjà\u00a0vu'",
+                    "allowed_command_patterns": ["'déjà vu'"]}},
+    ]
+    run, data = d.run(checks, "--output-dir", "out", command_pattern_match_mode="token")
+    assert run.returncode == 2
+    assert [r["outcome"] for r in data["test_results"]] == ["passed", "invalid_input", "invalid_input"]
+
+
 def file_byte_thresholds(d):
     (d.cwd / "utf8").write_bytes("é世".encode())
     (d.cwd / "raw").write_bytes(bytes([255, 0, 128]))
@@ -2479,7 +2496,8 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           structured_stdout_survives_evidence_redaction, json_assertions_distinguish_missing_evidence,
           glob_preserves_literal_metacharacters, json_pointer_addresses_portable_artifacts,
           json_pointer_rejects_invalid_selectors, json_value_evidence_can_be_withheld,
-          invalid_artifact_definitions_are_classified, diagnostics_do_not_change_assertion_outcomes]
+          invalid_artifact_definitions_are_classified, diagnostics_do_not_change_assertion_outcomes,
+          command_policy_token_whitespace]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

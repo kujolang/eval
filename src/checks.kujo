@@ -104,44 +104,11 @@ func bool_flag(raw_value, default_value) {
 }
 
 func split_command_tokens(raw_text) {
-	tokens := []
-	text := trim(raw_text)
-	current := ""
-	i := 0
-	while i < len(text) {
-		c := substring(text, i, i + 1)
-		if c == " " || c == "\t" || c == "\n" || c == "\r" {
-			if current != "" {
-				tokens = push(tokens, current)
-				current = ""
-			}
-		} else {
-			current = current + c
-		}
-		i := i + 1
-	}
-
-	if current != "" {
-		tokens = push(tokens, current)
-	}
-
-	return tokens
+	return regex_find_all(trim(raw_text), "[^ \t\n\r]+")
 }
 
 func normalize_command_for_policy(raw_text) {
-	tokens := split_command_tokens(to_lower(raw_text))
-	if len(tokens) == 0 {
-		return ""
-	}
-
-	result := tokens[0]
-	i := 1
-	while i < len(tokens) {
-		result = result + " " + tokens[i]
-		i := i + 1
-	}
-
-	return result
+	return join(split_command_tokens(to_lower(raw_text)), " ")
 }
 
 func contains_token_sequence(command_tokens, pattern_tokens) {

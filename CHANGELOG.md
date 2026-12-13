@@ -4,6 +4,7 @@
 
 - Support JSON Pointer selectors for file, inline, and stdout value checks, including whole-document comparisons and literal punctuation in keys. Add opt-in redaction of compared values.
 - Keep assertion outcomes stable when values, paths, and patterns contain text resembling evaluator diagnostics. Detect missing artifact inputs earlier during lint.
+- Scan command policy tokens in native code to keep verification responsive for long valid commands.
 
 - Evaluate exact structured stdout in memory while protecting redacted command evidence and environment values in persisted results.
 - Distinguish missing JSON observations and malformed oracle definitions from product mismatches. Reject delimiter-only shape declarations.
