@@ -1984,6 +1984,43 @@ def diagnostics_do_not_change_assertion_outcomes(d):
     assert run.returncode == 2 and data["outcomes"]["evaluator_error"] == 1, data["outcomes"]
 
 
+
+def redaction_policy_rejects_invalid_patterns(d):
+    check = process_case("command_succeeds", "touch command-marker")
+    scopes = [
+        ({"redact_output_patterns": ["recognizable-config-marker("]}, {}, "redact_output_patterns[0]"),
+        ({"policy_stage_overlays": {"release": {"redact_output_patterns": [17]}}}, {},
+         "policy_stage_overlays.release.redact_output_patterns"),
+        ({}, {"redact_output_patterns": ["recognizable-config-marker("]}, "tests[0].params.redact_output_patterns[0]"),
+        ({"redact_output_patterns": {"pattern": "recognizable-config-marker"}}, {}, "redact_output_patterns"),
+    ]
+    for settings, params, location in scopes:
+        candidate = {**check, "params": {**check["params"], **params}}
+        run, _ = d.run([candidate], "--output-dir", "out", setup="touch setup-marker", **settings)
+        assert run.returncode == 2 and location in json.loads(run.stdout)["error"], run.stdout[:250]
+        lint = d.cli("lint", str(d.path), "--json")
+        assert lint.returncode == 1 and location in lint.stdout
+        assert "recognizable-config-marker" not in (run.stdout + run.stderr + lint.stdout)
+        assert not any((d.cwd / name).exists() for name in ("setup-marker", "command-marker", "out"))
+
+    checks = [
+        process_case("output_contains", "printf observed-private-placeholder", expected="REDACTED"),
+        {**process_case("output_contains", "printf public-placeholder", expected="public-placeholder"),
+         "name": "valid nonmatch"}
+    ]
+    run, data = d.run(checks, "--output-dir", "out",
+                      redact_output_patterns=["^observed-private-placeholder$"])
+    assert run.returncode == 0 and data["outcomes"]["passed"] == 2
+
+
+def regular_expression_failure_has_typed_outcome(d):
+    (d.cwd / "fixture").write_text("actual")
+    checks = [{"name": name, "check": "file_matches_regex", "params": {"path": "fixture", "pattern": pattern}}
+              for name, pattern in (("invalid", "["), ("nonmatch", "^missing$"), ("match", "^actual$"))]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 2
+    assert [row["outcome"] for row in data["test_results"]] == ["invalid_input", "failed", "passed"]
+
 def structured_stdout_survives_evidence_redaction(d):
     observed = "fixture-value-observed"
     different = "fixture-value-expected"
@@ -2497,7 +2534,8 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           glob_preserves_literal_metacharacters, json_pointer_addresses_portable_artifacts,
           json_pointer_rejects_invalid_selectors, json_value_evidence_can_be_withheld,
           invalid_artifact_definitions_are_classified, diagnostics_do_not_change_assertion_outcomes,
-          command_policy_token_whitespace]
+          command_policy_token_whitespace, redaction_policy_rejects_invalid_patterns,
+          regular_expression_failure_has_typed_outcome]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

@@ -69,6 +69,25 @@ export func normalize_array(value) {
 	return []
 }
 
+export func valid_regex_pattern(pattern) {
+	// Matching an empty subject validates syntax with the same engine as regex_match.
+	try { return type(regex_count("", pattern)) == "int" } except err { return false }
+}
+
+export func redaction_patterns_error(patterns, field) {
+	if type(patterns) != "array" { return field + " must be an array of regular expressions" }
+	i := 0
+	for pattern in patterns {
+		location := field + "[" + to_string(i) + "]"
+		if type(pattern) != "string" || trim(pattern) == "" {
+			return location + " must be a non-empty regular expression string"
+		}
+		if !valid_regex_pattern(trim(pattern)) { return location + " is not a valid regular expression" }
+		i = i + 1
+	}
+	return ""
+}
+
 export func normalize_dict(value) {
 	if type(value) == "dict" {
 		return value

@@ -38,3 +38,5 @@ Cached reports preserve the evaluation ID and refresh the derived evidence refer
 Supply an object to `--identity`. If using `--subject-context`, give each supplied subject ID a non-empty string and list each input evidence ID once. Keep the summary channel separate from configuration and identity inputs.
 
 JSON equality checks still accept existing dotted `json_path` values. Use `json_pointer` instead to select whole documents or property names containing punctuation or whitespace. Consumers can read either locator field in check details. File existence, size, and equality checks with missing required path parameters now produce `invalid_input` and exit 2. Environment checks rejected by their allowlist also produce `invalid_input`. Assertions still fail normally when an observed file presence, size, or content differs from its expectation.
+
+Upgrade the Kujo runtime to 1.10.0 or newer before running Eval. Eval now rejects malformed or blank custom redaction rules at suite admission. Correct the indexed rule or remove it if it was unused. A malformed `file_matches_regex` expression produces `invalid_input` instead of an assertion mismatch.

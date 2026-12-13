@@ -10,7 +10,7 @@
 #
 # The public check inventory is in KNOWN_CHECKS() in src/config.kujo.
 
-from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result, json_expectation_error, json_shape_keys_error, json_shape_csv_keys
+from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result, json_expectation_error, json_shape_keys_error, json_shape_csv_keys, redaction_patterns_error, valid_regex_pattern
 
 # ---------------------------------------------------------------------------
 # Shell command execution helper
@@ -161,7 +161,7 @@ func command_policy_from_params(params) {
 		"command_pattern_match_mode": match_mode,
 		"timeout_ms": normalize_int(dict_get_or(params, "timeout_ms", 0), 0),
 		"redaction_audit_mode": bool_flag(dict_get_or(params, "redaction_audit_mode", false), false),
-		"redact_output_patterns": normalize_string_list(dict_get_or(params, "redact_output_patterns", []))
+		"redact_output_patterns": dict_get_or(params, "redact_output_patterns", [])
 	}
 }
 
@@ -565,7 +565,13 @@ func capture_command(command, command_policy, structured_stdout) {
 	blocked_patterns := normalize_string_list(dict_get_or(command_policy, "blocked_arg_patterns", []))
 	command_pattern_match_mode := normalize_command_pattern_match_mode(dict_get_or(command_policy, "command_pattern_match_mode", "substring"))
 	redaction_audit_mode := bool_flag(dict_get_or(command_policy, "redaction_audit_mode", false), false)
-	redact_output_patterns := normalize_string_list(dict_get_or(command_policy, "redact_output_patterns", []))
+	raw_redaction := dict_get_or(command_policy, "redact_output_patterns", [])
+	redaction_error := redaction_patterns_error(raw_redaction, "redact_output_patterns")
+	if redaction_error != "" {
+		return {"stdout": "", "stderr": "", "exit_code": -1, "ok": false,
+			"error": redaction_error, "failure_outcome": "invalid_input"}
+	}
+	redact_output_patterns := normalize_string_list(raw_redaction)
 	timeout_ms := normalize_int(dict_get_or(command_policy, "timeout_ms", 0), 0)
 	if timeout_ms < 0 {
 		timeout_ms = 0
@@ -777,7 +783,11 @@ func load_path_content_with_optional_cache(params, path) {
 # Execution receives the original command; evidence receives the same redaction
 # policy as stdout/stderr, including configured custom patterns.
 func command_for_evidence(command, params) {
-    patterns := normalize_string_list(dict_get_or(params, "redact_output_patterns", []))
+    raw_patterns := dict_get_or(params, "redact_output_patterns", [])
+    if redaction_patterns_error(raw_patterns, "redact_output_patterns") != "" {
+        return "[REDACTED: invalid output redaction policy]"
+    }
+    patterns := normalize_string_list(raw_patterns)
     redacted := redact_sensitive_with_audit(command, patterns)
     return dict_get_or(redacted, "text", "")
 }
@@ -1865,7 +1875,9 @@ export func check_file_matches_regex(params) {
 	path := normalize_string(dict_get_or(params, "path", ""), "")
 	pattern := literal_text(params, "pattern")
 	if path == "" { return make_check_error("file_matches_regex", "No path specified", {"path": "", "pattern": pattern}) }
-	if pattern == "" { return make_check_error("file_matches_regex", "No regex pattern specified", {"path": path, "pattern": ""}) }
+	if !valid_regex_pattern(pattern) || pattern == "" {
+		return classified_check_error("file_matches_regex", "Expected a valid non-empty regular expression", {"path": path}, "invalid_input")
+	}
 
 	safety := is_path_safe(path, resolve_allowed_paths(params))
 	if safety["safe"] == false { return classified_check_error("file_matches_regex", "Path rejected: " + safety["reason"], {"path": path, "pattern": pattern}, "invalid_input") }

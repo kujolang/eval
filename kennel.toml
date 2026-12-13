@@ -18,7 +18,7 @@ public_api = true
 notes = "29 checks, 5 report formats, 16 CLI commands, and independent qualification fixtures. The repository includes a pinned-runtime Docker workflow."
 
 [kujo]
-minimum_version = "1.8.1"
+minimum_version = "1.10.0"
 entry = "main.kujo"
 sources = ["src", "."]
 includes = ["README.md", "tests", "examples", "schema", "docs"]

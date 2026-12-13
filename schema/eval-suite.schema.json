@@ -149,9 +149,7 @@
       "description": "When true, command check details include redaction audit metadata (redaction_hits, redaction_patterns)."
     },
     "redact_output_patterns": {
-      "type": "array",
-      "items": {"type": "string"},
-      "description": "Optional additional organization-specific redaction patterns applied to command stdout/stderr."
+      "$ref": "#/definitions/redactionPatterns"
     },
     "allowed_paths": {
       "type": "array",
@@ -242,7 +240,10 @@
           },
           "params": {
             "type": "object",
-            "description": "Check-specific parameters. See docs/eval-suite-reference.md for per-check param details."
+            "description": "Check-specific parameters. See docs/eval-suite-reference.md for per-check param details.",
+            "properties": {
+              "redact_output_patterns": { "$ref": "#/definitions/redactionPatterns" }
+            }
           },
           "skip": {
             "type": "boolean",
@@ -277,6 +278,11 @@
     }
   },
   "definitions": {
+    "redactionPatterns": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "description": "Additional redaction patterns for command output. Eval verifies regex syntax using the Kujo runtime."
+    },
     "policyOverlay": {
       "type": "object",
       "additionalProperties": false,
@@ -312,8 +318,7 @@
           "type": "boolean"
         },
         "redact_output_patterns": {
-          "type": "array",
-          "items": {"type": "string"}
+          "$ref": "#/definitions/redactionPatterns"
         },
         "allowed_paths": {
           "type": "array",

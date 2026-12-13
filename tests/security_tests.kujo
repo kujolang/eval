@@ -5,7 +5,7 @@
 
 test_setup {
     from tests.helpers.support import remove_test_path
-	from src.checks import run_shell, check_command_succeeds, check_file_exists, check_file_contains, check_env_var_equals
+	from src.checks import run_shell, run_shell_with_command_policy, check_command_succeeds, check_file_exists, check_file_contains, check_env_var_equals
 	from src.checks import check_output_contains, check_command_stdout_json_path_equals, check_two_files_equal, check_directory_diff
 	from src.checks import check_http_status, check_http_body_contains
 	from src.eval_core import run_suite
@@ -796,6 +796,21 @@ test "check_output_contains redacts organization specific custom patterns" {
 	assert_true(contains(stdout_val, "internal_secret_abcd1234") == 0)
 	assert_true(contains(stdout_val, "REDACTED") == 1)
 	assert_true(dict_get_or(details, "redaction_hits", 0) > 0)
+}
+
+test "direct command APIs reject malformed redaction before execution" {
+	marker := "eval-redaction-marker-" + uuid_v4()
+	command := "touch " + marker
+	patterns := ["private-policy-placeholder("]
+	shell := run_shell_with_command_policy(command, {"redact_output_patterns": patterns})
+	check := check_output_contains({"command": command, "expected": "anything", "redact_output_patterns": patterns})
+	assert_false(shell["ok"])
+	assert_equal(shell["failure_outcome"], "invalid_input")
+	assert_false(check["ok"])
+	assert_equal(check["data"]["outcome"], "invalid_input")
+	assert_false(path_exists(marker))
+	assert_true(contains(to_json([shell, check]), marker) == 0)
+	assert_true(contains(to_json([shell, check]), "private-policy-placeholder") == 0)
 }
 
 test "run_suite threads suite level custom redaction patterns into command checks" {

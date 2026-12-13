@@ -31,7 +31,7 @@ DEFAULT_HISTORY_RETENTION_RUNS := 200
 DEFAULT_AUX_ARTIFACT_RETENTION_FILES := 25
 DEFAULT_PARALLEL_WORKERS := 1
 
-from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error, json_shape_keys_error, json_shape_csv_keys, acceptance_policy_error
+from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error, json_shape_keys_error, json_shape_csv_keys, acceptance_policy_error, redaction_patterns_error
 
 func is_known_policy_profile(profile_name) {
 	if profile_name == "strict-ci" || profile_name == "local-dev" || profile_name == "release-gate" {
@@ -242,6 +242,11 @@ func stage_policy_error(overlays) {
 			value := overlay[key]
 			expected := get(fields, key, "")
 			if expected == "" { return field + " is not a supported policy field" }
+			if key == "redact_output_patterns" {
+				problem := redaction_patterns_error(value, field)
+				if problem != "" { return problem }
+				continue
+			}
 			if type(value) != expected { return field + " must have type " + expected }
 			if expected == "array" {
 				for entry in value {
@@ -825,6 +830,9 @@ export func validate_config(cfg) {
 
 	if len(tests) > MAX_TESTS { return make_result(false, "Config exceeds maximum test count of " + to_string(MAX_TESTS), {}) }
 
+	redaction_error := redaction_patterns_error(get(normalized, "redact_output_patterns", []), "redact_output_patterns")
+	if redaction_error != "" { return make_result(false, redaction_error, {}) }
+
 	acceptance := dict_get_or(normalized, "acceptance", {})
 	policy_error := acceptance_policy_error(acceptance)
 	if policy_error != "" { return make_result(false, policy_error, {}) }
@@ -899,6 +907,11 @@ export func validate_config(cfg) {
 		if description != "" { description = normalize_string(description, "") }
 		params := get(tdef, "params", {})
 		if type(params) != "dict" { params = {} }
+		if has_key(params, "redact_output_patterns") == 1 {
+			field := "tests[" + to_string(i) + "].params.redact_output_patterns"
+			problem := redaction_patterns_error(params["redact_output_patterns"], field)
+			if problem != "" { return make_result(false, problem, {}) }
+		}
 		tags := get(tdef, "tags", [])
 		if type(tags) != "array" { tags = [] }
 		dependencies := get(tdef, "depends_on", [])

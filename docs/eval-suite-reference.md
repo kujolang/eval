@@ -31,7 +31,7 @@ Complete reference for the `eval.json` suite configuration format.
 | `artifact_checksums` | bool | No | `false` | Include SHA-256 checksums in `artifact-manifest.json` for generated artifacts |
 | `tests` | array | Yes | — | Array of test definitions |
 
-Verify required custom redaction rules with harmless input before using them on sensitive output. The pinned regex matcher reports malformed patterns and valid patterns with no match the same way.
+Eval validates custom redaction patterns with the runtime's regex engine before running hooks or checks. Invalid suite rules, stage overlays, and case rules are rejected with the field and list index. Valid patterns that match nothing leave output unchanged.
 
 ## Policy Profiles
 
