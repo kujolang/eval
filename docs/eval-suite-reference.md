@@ -260,12 +260,35 @@ In file and command JSON shape checks, `required_keys` must be an array of non-e
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
-| `json_path` | string | Yes | Dotted object keys and nonnegative bracket indices, such as `items[0].ready` or `[0][1]` |
+| `json_path` | string | Choose one | Dotted object keys and nonnegative bracket indices, such as `items[0].ready` or `[0][1]` |
+| `json_pointer` | string | Choose one | [RFC 6901 JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901.html#section-5). Use `""` for the root, `/` for an empty property name, `~0` for a literal tilde, and `~1` for a literal slash. |
 | `expected` | JSON value | Yes | Value to compare, including an explicit empty string or null |
 | `expected_type` | string | No | `string`, `number`, `int`, `float`, `bool`/`boolean`, `array`, `object`/`dict`, or `null` |
 | `tolerance` | number | No | Nonnegative numeric tolerance for `json_value_equals` and `command_stdout_json_path_equals` |
+| `redact_values` | boolean | No | Withhold compared values from result diagnostics. For commands, also withhold the command, policy diagnostics, and free-text capture errors. Defaults to `false`. |
 
 Equality preserves JSON value types. A boolean `true` differs from the string `"true"`. Use `number` to accept either integer or floating-point representation. A bad path expression, missing input source, omitted expectation, or unsupported type name is invalid input. A missing or unreadable selected file is an evaluator error. Malformed JSON in an observed source, a valid path that fails to resolve, a type mismatch, or a value mismatch fails the assertion. A comma-separated shape must contain a property name when it is the declared shape.
+
+Use JSON Pointer for property names that contain dots, brackets, slashes, or leading or trailing whitespace. Array indices are zero-based decimal integers without leading zeroes. Numeric object keys use their literal spelling. The pointer is a JSON string and URI-fragment syntax is unsupported. Use unique object keys because the runtime JSON parser resolves duplicate names before Eval can inspect the object.
+
+```json
+{
+  "name": "Portable artifact contract",
+  "tests": [
+    {
+      "name": "JSON media type is supported",
+      "check": "json_value_equals",
+      "params": {
+        "json": "{\"media.types\":{\"application/json\":[\"stable\"]}}",
+        "json_pointer": "/media.types/application~1json/0",
+        "expected": "stable"
+      }
+    }
+  ]
+}
+```
+
+Use `redact_values: true` when the selected value may contain sensitive data. A comparison records `values_redacted: true` and keeps its outcome. Selectors, check names, evaluation definitions, and the original source artifact remain in their usual locations. Keep secrets out of labels and selectors and protect the suite and input files separately.
 
 ### `snapshot_matches`
 

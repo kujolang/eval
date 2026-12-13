@@ -690,8 +690,23 @@ export func lint_config_file(config_path) {
 		if type(params) != "dict" {
 			diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_PARAMS_TYPE", "tests[" + to_string(ti) + "].params", "params must be an object", "Set params to a JSON object containing check arguments.")
 		} else {
-			if (check_type == "command_succeeds" || check_type == "command_fails" || check_type == "output_contains" || check_type == "output_does_not_contain" || check_type == "output_matches_glob" || check_type == "command_stdout_json_path_equals" || check_type == "command_timing_less_than" || check_type == "exit_code_equals") && normalize_string(dict_get_or(params, "command", ""), "") == "" {
+			if (check_type == "command_succeeds" || check_type == "command_fails" || check_type == "output_contains" || check_type == "output_does_not_contain" || check_type == "output_matches_glob" || check_type == "command_stdout_json_path_equals" || check_type == "stdout_json_matches_shape" || check_type == "command_timing_less_than" || check_type == "exit_code_equals") && normalize_string(dict_get_or(params, "command", ""), "") == "" {
 				diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_COMMAND_REQUIRED", "tests[" + to_string(ti) + "].params.command", "Command-backed check requires params.command", "Add a non-empty command string.")
+			}
+			if (check_type == "json_matches_shape" || check_type == "json_value_equals") &&
+				normalize_string(get(params, "path", ""), "") == "" && normalize_string(get(params, "json", ""), "") == "" {
+				diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_JSON_SOURCE_REQUIRED",
+					"tests[" + to_string(ti) + "].params", "JSON check requires params.path or params.json", "Select a JSON artifact or provide inline JSON.")
+			}
+			required_paths := []
+			if check_type == "two_files_equal" { required_paths = ["path_a", "path_b"] }
+			if check_type == "file_size_less_than" || check_type == "file_size_greater_than" ||
+				check_type == "file_exists" || check_type == "file_does_not_exist" { required_paths = ["path"] }
+			for field in required_paths {
+				if normalize_string(get(params, field, ""), "") == "" {
+					diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_FILE_PATH_REQUIRED",
+						"tests[" + to_string(ti) + "].params." + field, "File check requires params." + field, "Select a file path.")
+				}
 			}
 
 			if check_type == "json_matches_shape" || check_type == "stdout_json_matches_shape" {
@@ -721,7 +736,7 @@ export func lint_config_file(config_path) {
 						location = location + ".expected_type"
 						code = "CFG_TEST_EXPECTED_TYPE_INVALID"
 					}
-					diagnostics = append_lint_diagnostic(diagnostics, code, location, problem, "Supply expected, use dotted keys and bracket indices, and choose a supported expected_type.")
+					diagnostics = append_lint_diagnostic(diagnostics, code, location, problem, "Supply expected, choose json_path or json_pointer, and check optional parameter types.")
 				}
 			}
 		}

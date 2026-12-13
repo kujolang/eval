@@ -180,6 +180,35 @@
       "items": {
         "type": "object",
         "required": ["name", "check", "params"],
+        "if": {
+          "properties": {
+            "check": { "enum": ["json_value_equals", "command_stdout_json_path_equals"] }
+          }
+        },
+        "then": {
+          "properties": {
+            "params": {
+              "required": ["expected"],
+              "oneOf": [
+                { "required": ["json_path"] },
+                { "required": ["json_pointer"] }
+              ],
+              "properties": {
+                "json_path": { "type": "string", "minLength": 1 },
+                "json_pointer": {
+                  "type": "string",
+                  "pattern": "^(/([^~/]|~[01])*)*(?![\\s\\S])",
+                  "description": "RFC 6901 JSON Pointer string. An empty string selects the root document."
+                },
+                "redact_values": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Withhold compared values from result evidence. For command checks, also withhold the command and policy diagnostics."
+                }
+              }
+            }
+          }
+        },
         "properties": {
           "id": { "type": "string", "minLength": 1 },
           "requirement": { "enum": ["mandatory", "optional", "informational"] },

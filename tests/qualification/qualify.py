@@ -1304,7 +1304,7 @@ def existence_batch_parity(d):
     assert observed[0] == observed[1] == observed[2]
     rows = observed[0]["test_results"]
     assert [case["outcome"] for case in rows] == [
-        "passed", "failed", "passed", "failed", "invalid_input", "failed", "skipped", "passed"]
+        "passed", "failed", "passed", "failed", "invalid_input", "invalid_input", "skipped", "passed"]
     assert rows[0]["id"] == "keep-id" and rows[0]["description"] == "keep description"
     assert rows[6]["message"] == "deferred"
 
@@ -1868,6 +1868,105 @@ def environment_assertions_keep_values_private(d):
         for payload in (run.stdout.encode(), *(p.read_bytes() for p in d.output.iterdir() if p.is_file())):
             assert expected.encode() not in payload and actual.encode() not in payload
 
+
+def json_pointer_addresses_portable_artifacts(d):
+    artifact = {"schema.version": {"media/type": ["ready"]}, "": None, "a[0]": 4,
+                "m~n": {"~1": 7}, " leading ": False, "01": 9, "é🌍": True}
+    (d.cwd / "observation.json").write_text(json.dumps(artifact, ensure_ascii=False))
+    expected = [("", artifact), ("/schema.version/media~1type/0", "ready"), ("/", None),
+                ("/a[0]", 4), ("/m~0n/~01", 7), ("/ leading ", False), ("/01", 9), ("/é🌍", True)]
+    checks = []
+    for check, source in (("json_value_equals", {"path": "observation.json"}),
+                          ("command_stdout_json_path_equals", {"command": "cat observation.json"})):
+        for pointer, value in expected:
+            checks.append({"name": check + repr(pointer), "check": check,
+                           "params": {**source, "json_pointer": pointer, "expected": value}})
+    # An empty inline pointer can also compare a non-object JSON document.
+    checks.append({"name": "whole inline array", "check": "json_value_equals",
+                   "params": {"json": "[false,null]", "json_pointer": "", "expected": [False, None]}})
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 0 and data["passed"] == len(checks), data.get("outcomes")
+    assert [row["details"]["json_pointer"] for row in data["test_results"]] == [
+        case["params"]["json_pointer"] for case in checks]
+    assert d.cli("lint", str(d.path), "--json").returncode == 0
+
+
+def json_pointer_rejects_invalid_selectors(d):
+    malformed = [{"json_pointer": "~0"}, {"json_pointer": "/a~2"}, {"json_pointer": "/a~"},
+                 {"json_pointer": None}, {"json_pointer": "#/a"}, {"json_pointer": "/a", "json_path": "a"}]
+    checks = [{"name": str(i), "check": "command_stdout_json_path_equals",
+               "params": {"command": "touch observed", "expected": True, **locator}}
+              for i, locator in enumerate(malformed)]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == len(checks)
+    assert not (d.cwd / "observed").exists()
+    lint = d.cli("lint", str(d.path), "--json")
+    assert lint.returncode == 1 and "json_pointer" in lint.stdout
+    checks = [{"name": pointer, "check": "json_value_equals",
+               "params": {"json": '{"items":[true]}', "json_pointer": pointer, "expected": True}}
+              for pointer in ("/items/00", "/items/-", "/items/18446744073709551616", "/items/2", "/absent")]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 1 and data["outcomes"]["failed"] == len(checks)
+
+
+def json_value_evidence_can_be_withheld(d):
+    actual = "synthetic-observed-value"
+    mismatch = "synthetic-expected-value"
+    (d.cwd / "observation.json").write_text(json.dumps({"result": actual}))
+    checks = []
+    for check, source in (("json_value_equals", {"path": "observation.json"}),
+                          ("command_stdout_json_path_equals", {"command": f"cat observation.json # {actual}"})):
+        for value in (actual, mismatch):
+            checks.append({"name": str(len(checks)), "check": check,
+                           "params": {**source, "json_path": "result", "expected": value, "redact_values": True}})
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 1
+    assert [r["outcome"] for r in data["test_results"]] == ["passed", "failed", "passed", "failed"]
+    assert all(r["details"]["values_redacted"] and "actual" not in r["details"] and
+               "expected" not in r["details"] for r in data["test_results"])
+    for payload in (run.stdout.encode(), *(p.read_bytes() for p in d.output.iterdir() if p.is_file())):
+        assert actual.encode() not in payload and mismatch.encode() not in payload
+    checks[-1]["params"]["redact_values"] = "true"
+    run, data = d.run(checks[-1:], "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == 1
+
+
+def invalid_artifact_definitions_are_classified(d):
+    invalid = [("file_exists", {}), ("file_size_less_than", {"bytes": 4}),
+               ("two_files_equal", {"path_a": "a"}),
+               ("json_matches_shape", {}), ("json_value_equals", {"json_path": "v", "expected": 1}),
+               ("stdout_json_matches_shape", {})]
+    checks = [{"name": check, "check": check, "params": params} for check, params in invalid]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == len(checks), data["outcomes"]
+    lint = d.cli("lint", str(d.path), "--json")
+    assert lint.returncode == 1
+    for code in ("CFG_TEST_FILE_PATH_REQUIRED", "CFG_TEST_JSON_SOURCE_REQUIRED", "CFG_TEST_COMMAND_REQUIRED"):
+        assert code in lint.stdout
+
+
+def diagnostics_do_not_change_assertion_outcomes(d):
+    (d.cwd / "observation.json").write_text(json.dumps({"result": "Command timed out"}))
+    checks = [
+        {"name": "file mismatch", "check": "json_value_equals",
+         "params": {"path": "observation.json", "json_path": "result", "expected": "ready"}},
+        {"name": "stdout mismatch", "check": "command_stdout_json_path_equals",
+         "params": {"command": "cat observation.json", "json_path": "result", "expected": "ready"}},
+        {"name": "missing key", "check": "json_matches_shape",
+         "params": {"path": "observation.json", "required_keys": ["File not found: metadata"]}},
+        {"name": "glob mismatch", "check": "file_matches_glob",
+         "params": {"path": "observation.json", "pattern": "*File not found: metadata"}},
+        {"name": "file presence unaffirmed", "check": "file_exists",
+         "params": {"path": "Command timed out"}},
+    ]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 1 and data["outcomes"]["failed"] == len(checks), data["outcomes"]
+    checks = [{"name": "missing observation", "check": "file_contains",
+               "params": {"path": "Command timed out", "expected": "marker"}}]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["evaluator_error"] == 1, data["outcomes"]
+
+
 def structured_stdout_survives_evidence_redaction(d):
     observed = "fixture-value-observed"
     different = "fixture-value-expected"
@@ -2378,7 +2477,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           comparison_respects_unverified_bound_evidence, comparison_reconciles_matching_suite_definitions,
           comparison_explains_additional_context_changes, environment_assertions_keep_values_private,
           structured_stdout_survives_evidence_redaction, json_assertions_distinguish_missing_evidence,
-          glob_preserves_literal_metacharacters]
+          glob_preserves_literal_metacharacters, json_pointer_addresses_portable_artifacts,
+          json_pointer_rejects_invalid_selectors, json_value_evidence_can_be_withheld,
+          invalid_artifact_definitions_are_classified, diagnostics_do_not_change_assertion_outcomes]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

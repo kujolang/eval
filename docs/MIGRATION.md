@@ -36,3 +36,5 @@ Archived suites should be validated offline and left in place. The compatibility
 Cached reports preserve the evaluation ID and refresh the derived evidence references. Reference IDs are opaque and can change when artifact bytes change or a new run writes the same output path. A cached report also adds an existing receipt to older manifests that omitted it.
 
 Supply an object to `--identity`. If using `--subject-context`, give each supplied subject ID a non-empty string and list each input evidence ID once. Keep the summary channel separate from configuration and identity inputs.
+
+JSON equality checks still accept existing dotted `json_path` values. Use `json_pointer` instead to select whole documents or property names containing punctuation or whitespace. Consumers can read either locator field in check details. File existence, size, and equality checks with missing required path parameters now produce `invalid_input` and exit 2. Assertions still fail normally when an observed file presence, size, or content differs from its expectation.

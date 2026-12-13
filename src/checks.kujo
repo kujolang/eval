@@ -982,12 +982,15 @@ func file_existence_result(check, params, expected) {
 	details := {"path": path}
 	message := "No path specified in params.path"
 	passed := false
+	outcome := "invalid_input"
 	if path != "" {
 		safety := is_path_safe(path, allowed)
 		if safety["safe"] {
 			exists := path_exists(path) == true
 			details["exists"] := exists
 			passed = (exists == expected)
+			outcome = "failed"
+			if passed { outcome = "passed" }
 			if expected {
 				if exists { message = "File exists: " + path }
 				else { message = "File does not exist: " + path }
@@ -1001,7 +1004,7 @@ func file_existence_result(check, params, expected) {
 	}
 	error := ""
 	if !passed { error = message }
-	return {"ok": passed, "error": error, "data": {"check": check, "message": message, "details": details}}
+	return {"ok": passed, "error": error, "data": {"check": check, "message": message, "details": details, "outcome": outcome}}
 }
 
 export func check_file_exists(params) {
@@ -1046,14 +1049,14 @@ export func check_file_contains(params) {
 	if expected == "" { return make_check_error("file_contains", "No expected text specified", {"path": path, "expected": ""}) }
 
 	safety := is_path_safe(path, resolve_allowed_paths(params))
-	if safety["safe"] == false { return make_check_error("file_contains", "Path rejected: " + safety["reason"], {"path": path, "expected": expected}) }
+	if safety["safe"] == false { return classified_check_error("file_contains", "Path rejected: " + safety["reason"], {"path": path, "expected": expected}, "invalid_input") }
 
-	if path_exists(path) == false { return make_check_error("file_contains", "File not found: " + path, {"path": path, "expected": expected, "found": false}) }
+	if path_exists(path) == false { return classified_check_error("file_contains", "File not found: " + path, {"path": path, "expected": expected, "found": false}, "evaluator_error") }
 
 	content_result := load_path_content_with_optional_cache(params, path)
 	if !content_result["ok"] {
-		return make_check_error("file_contains", "Failed to read file: " + path,
-			{"path": path, "expected": expected, "found": false, "error": "read_failed"})
+		return classified_check_error("file_contains", "Failed to read file: " + path,
+			{"path": path, "expected": expected, "found": false, "error": "read_failed"}, "evaluator_error")
 	}
 	content := content_result["content"]
 
@@ -1069,11 +1072,11 @@ export func check_file_does_not_contain(params) {
 	if unexpected == "" { return make_check_error("file_does_not_contain", "No expected text specified", {"path": path, "expected": ""}) }
 
 	safety := is_path_safe(path, resolve_allowed_paths(params))
-	if safety["safe"] == false { return make_check_error("file_does_not_contain", "Path rejected: " + safety["reason"], {"path": path, "expected": unexpected}) }
+	if safety["safe"] == false { return classified_check_error("file_does_not_contain", "Path rejected: " + safety["reason"], {"path": path, "expected": unexpected}, "invalid_input") }
 
 	if path_exists(path) == false {
 		if dict_get_or(params, "require_present", false) == true {
-			return make_check_error("file_does_not_contain", "File not found: " + path, {"path": path})
+			return classified_check_error("file_does_not_contain", "File not found: " + path, {"path": path}, "evaluator_error")
 		}
 		return make_check_success("file_does_not_contain", "File does not exist (trivially does not contain text): " + path, {"path": path, "expected": unexpected, "found": false})
 	}
@@ -1195,7 +1198,7 @@ export func check_json_matches_shape(params) {
 	if path != "" {
 		safety := is_path_safe(path, resolve_allowed_paths(params))
 		if safety["safe"] == false {
-			return make_check_error("json_matches_shape", "Path rejected: " + safety["reason"], {"path": path, "shape": expected_shape, "error": "path_rejected"})
+			return classified_check_error("json_matches_shape", "Path rejected: " + safety["reason"], {"path": path, "shape": expected_shape, "error": "path_rejected"}, "invalid_input")
 		}
 		if path_exists(path) == false {
 			return classified_check_error("json_matches_shape", "JSON file not found: " + path,
@@ -1203,7 +1206,7 @@ export func check_json_matches_shape(params) {
 		}
 		content_result := load_path_content_with_optional_cache(params, path)
 		if dict_get_or(content_result, "ok", false) == false {
-			return make_check_error("json_matches_shape", "Failed to read JSON file: " + path, {"path": path, "shape": expected_shape, "error": "read_failed"})
+			return classified_check_error("json_matches_shape", "Failed to read JSON file: " + path, {"path": path, "shape": expected_shape, "error": "read_failed"}, "evaluator_error")
 		}
 		source = normalize_string(dict_get_or(content_result, "content", ""), "")
 	} else {
@@ -1218,11 +1221,11 @@ export func check_json_matches_shape(params) {
 	try {
 		data = parse_json(source)
 	} except err {
-		return make_check_error("json_matches_shape", "Failed to parse JSON", {"path": path, "shape": expected_shape, "error": "parse_failed"})
+		return failed_assertion("json_matches_shape", "Failed to parse JSON", {"path": path, "shape": expected_shape, "error": "parse_failed"})
 	}
 
 	if type(data) != "dict" {
-		return make_check_error("json_matches_shape", "JSON root must be an object for shape matching", {"path": path, "shape": expected_shape, "actual_type": type(data)})
+		return failed_assertion("json_matches_shape", "JSON root must be an object for shape matching", {"path": path, "shape": expected_shape, "actual_type": type(data)})
 	}
 
 	if len(required_keys) == 0 {
@@ -1242,7 +1245,7 @@ export func check_json_matches_shape(params) {
 
 	if len(missing_keys) > 0 {
 		msg := "Missing required keys: " + join(missing_keys, ", ")
-		return make_check_error("json_matches_shape", msg, {
+		return failed_assertion("json_matches_shape", msg, {
 			"path": path,
 			"required_keys": required_keys,
 			"missing_keys": missing_keys,
@@ -1466,16 +1469,16 @@ export func check_file_matches_glob(params) {
 
 	safety := is_path_safe(path, resolve_allowed_paths(params))
 	if safety["safe"] == false {
-		return make_check_error("file_matches_glob", "Path rejected: " + safety["reason"], {"path": path})
+		return classified_check_error("file_matches_glob", "Path rejected: " + safety["reason"], {"path": path}, "invalid_input")
 	}
 
 	if path_exists(path) == false {
-		return make_check_error("file_matches_glob", "File not found: " + path, {"path": path, "pattern": pattern})
+		return classified_check_error("file_matches_glob", "File not found: " + path, {"path": path, "pattern": pattern}, "evaluator_error")
 	}
 
 	content_result := load_path_content_with_optional_cache(params, path)
 	if dict_get_or(content_result, "ok", false) == false {
-		return make_check_error("file_matches_glob", "Failed to read file: " + path, {"path": path, "pattern": pattern})
+		return classified_check_error("file_matches_glob", "Failed to read file: " + path, {"path": path, "pattern": pattern}, "evaluator_error")
 	}
 	content := content_result["content"]
 
@@ -1483,7 +1486,7 @@ export func check_file_matches_glob(params) {
 	if found {
 		return make_check_success("file_matches_glob", "File matches pattern: " + pattern, {"path": path, "pattern": pattern})
 	}
-	return make_check_error("file_matches_glob", "File does not match pattern: " + pattern, {"path": path, "pattern": pattern})
+	return failed_assertion("file_matches_glob", "File does not match pattern: " + pattern, {"path": path, "pattern": pattern})
 }
 
 export func check_output_matches_glob(params) {
@@ -1529,7 +1532,7 @@ export func check_output_matches_glob(params) {
 	if found {
 		return make_check_success("output_matches_glob", "Output matches pattern: " + pattern, details)
 	}
-	return make_check_error("output_matches_glob", "Output does not match pattern: " + pattern, details)
+	return failed_assertion("output_matches_glob", "Output does not match pattern: " + pattern, details)
 }
 
 func stringify_json_value(value) {
@@ -1558,6 +1561,10 @@ func value_matches_expected_json_type(value, expected_type) {
 
 func classified_check_error(check, message, details, state) {
 	return make_result(false, message, {"check": check, "message": message, "details": details, "outcome": state})
+}
+
+func failed_assertion(check, message, details) {
+	return classified_check_error(check, message, details, "failed")
 }
 
 func parse_json_path_tokens(json_path) {
@@ -1711,7 +1718,59 @@ func resolve_json_path_value(data, json_path) {
 	}
 }
 
-func compare_json_value(check, current, params, details, show_values) {
+func resolve_json_pointer(data, pointer) {
+	if pointer == "" { return {"ok": true, "value": data} }
+	parts := split(pointer, "/")
+	current := data
+	for i in range(1, len(parts)) {
+		segment := replace(replace(parts[i], "~1", "/"), "~0", "~")
+		if type(current) == "dict" && has_key(current, segment) == 1 {
+			current = current[segment]
+			continue
+		}
+		if type(current) == "array" && regex_match(segment, "^(0|[1-9][0-9]{0,18})$") {
+			index := normalize_int(segment, -1)
+			if index >= 0 && index < len(current) {
+				current = current[index]
+				continue
+			}
+		}
+		return {"ok": false, "error": "No value at JSON Pointer token " + to_string(i)}
+	}
+	return {"ok": true, "value": current}
+}
+
+func json_value_locator(params) {
+	if has_key(params, "json_pointer") == 1 { return {"json_pointer": params["json_pointer"]} }
+	return {"json_path": normalize_string(params["json_path"], "")}
+}
+
+func assert_json_value(check, data, params, details, show_values) {
+	resolved := {}
+	location := ""
+	if has_key(details, "json_pointer") == 1 {
+		location = "JSON Pointer " + to_json(details["json_pointer"])
+		resolved = resolve_json_pointer(data, details["json_pointer"])
+	} else {
+		location = details["json_path"]
+		resolved = resolve_json_path_value(data, location)
+	}
+	if !resolved["ok"] {
+		details["resolver_error"] := resolved["error"]
+		return failed_assertion(check, "Path not found: " + location, details)
+	}
+	current := resolved["value"]
+	expected_type := to_lower(trim(get(params, "expected_type", "")))
+	details["expected_type"] := expected_type
+	if expected_type != "" && !value_matches_expected_json_type(current, expected_type) {
+		details["actual_type"] := type(current)
+		return failed_assertion(check, "Type assertion failed at " + location, details)
+	}
+	if !show_values { details["values_redacted"] := true }
+	return compare_json_value(check, current, params, details, location, show_values)
+}
+
+func compare_json_value(check, current, params, details, location, show_values) {
 	expected := params["expected"]
 	if has_key(params, "tolerance") == 1 {
 		tolerance := params["tolerance"]
@@ -1721,7 +1780,7 @@ func compare_json_value(check, current, params, details, show_values) {
 		}
 		details["tolerance"] := tolerance
 		if !value_matches_expected_json_type(current, "number") {
-			return make_check_error(check, "Expected a numeric actual value", details)
+			return failed_assertion(check, "Expected a numeric actual value", details)
 		}
 		high := current
 		low := expected
@@ -1737,85 +1796,64 @@ func compare_json_value(check, current, params, details, show_values) {
 			within = high - low <= tolerance
 		}
 		if within { return make_check_success(check, "Numeric value within tolerance", details) }
-		return make_check_error(check, "Numeric value outside tolerance", details)
+		return failed_assertion(check, "Numeric value outside tolerance", details)
 	}
 
 	if !show_values {
-		if current == expected { return make_check_success(check, "Value matches at " + details["json_path"], details) }
-		return make_check_error(check, "Value differs at " + details["json_path"], details)
+		if current == expected { return make_check_success(check, "Value matches at " + location, details) }
+		return failed_assertion(check, "Value differs at " + location, details)
 	}
 	actual_str := stringify_json_value(current)
 	expected_str := stringify_json_value(expected)
 	details["actual"] := actual_str
 	details["expected"] := expected_str
 	if current == expected {
-		return make_check_success(check, "Value matches at " + details["json_path"], details)
+		return make_check_success(check, "Value matches at " + location, details)
 	}
-	return make_check_error(check, "Expected " + expected_str + " but got " + actual_str, details)
+	return failed_assertion(check, "Expected " + expected_str + " but got " + actual_str, details)
 }
 
 export func check_json_value_equals(params) {
+	check := "json_value_equals"
 	definition_error := json_expectation_error(params)
-	if definition_error != "" { return classified_check_error("json_value_equals", definition_error, {}, "invalid_input") }
+	if definition_error != "" { return classified_check_error(check, definition_error, {}, "invalid_input") }
 	path := normalize_string(dict_get_or(params, "path", ""), "")
-	json_path := normalize_string(dict_get_or(params, "json_path", ""), "")
-	expected_type := to_lower(trim(get(params, "expected_type", "")))
+	details := json_value_locator(params)
 
 	source := ""
 	if path != "" {
 		safety := is_path_safe(path, resolve_allowed_paths(params))
-		if safety["safe"] == false {
-			return make_check_error("json_value_equals", "Path rejected", {"path": path})
+		if !safety["safe"] {
+			return classified_check_error(check, "Path rejected", {"path": path}, "invalid_input")
 		}
-		if path_exists(path) == false {
-			return make_check_error("json_value_equals", "File not found: " + path, {"path": path})
+		if !path_exists(path) {
+			return classified_check_error(check, "File not found: " + path, {"path": path}, "evaluator_error")
 		}
 		content_result := load_path_content_with_optional_cache(params, path)
-		if dict_get_or(content_result, "ok", false) == false {
-			return make_check_error("json_value_equals", "Failed to read file", {"path": path})
+		if !get(content_result, "ok", false) {
+			return classified_check_error(check, "Failed to read file", {"path": path}, "evaluator_error")
 		}
-		source = normalize_string(dict_get_or(content_result, "content", ""), "")
+		source = normalize_string(get(content_result, "content", ""), "")
 	} else {
-		source = normalize_string(dict_get_or(params, "json", ""), "")
-	}
-
-	if path == "" && source == "" {
-		return classified_check_error("json_value_equals", "No JSON source specified. Provide params.path or params.json",
-			{"json_path": json_path}, "invalid_input")
+		source = normalize_string(get(params, "json", ""), "")
+		if source == "" {
+			return classified_check_error(check, "No JSON source specified. Provide params.path or params.json",
+				details, "invalid_input")
+		}
 	}
 
 	data := {}
 	try { data = parse_json(source) } except err {
-		return make_check_error("json_value_equals", "Failed to parse JSON", {"json_path": json_path})
+		return failed_assertion(check, "Failed to parse JSON", details)
 	}
-
-	resolved := resolve_json_path_value(data, json_path)
-	if dict_get_or(resolved, "ok", false) == false {
-		return make_check_error("json_value_equals", "Path not found: " + json_path, {
-			"json_path": json_path,
-			"resolver_error": dict_get_or(resolved, "error", "")
-		})
-	}
-
-	current := dict_get_or(resolved, "value", "")
-	if expected_type != "" {
-		if value_matches_expected_json_type(current, expected_type) == false {
-			return make_check_error("json_value_equals", "Type assertion failed at " + json_path, {
-				"json_path": json_path,
-				"expected_type": expected_type,
-				"actual_type": type(current)
-			})
-		}
-	}
-
-	return compare_json_value("json_value_equals", current, params, {
-		"json_path": json_path, "expected_type": expected_type
-	}, true)
+	return assert_json_value(check, data, params, details, !get(params, "redact_values", false))
 }
 
-func structured_stdout_details(command, params, policy, result) {
-	if get(result, "stdout_redacted", false) {
-		protected_details := {"command": "[REDACTED: command produced protected stdout]", "stdout_redacted": true}
+func structured_stdout_details(command, params, policy, result, redact_values) {
+	stdout_redacted := get(result, "stdout_redacted", false)
+	if stdout_redacted || redact_values {
+		protected_details := {"command": "[REDACTED]", "stdout_redacted": stdout_redacted}
+		if stdout_redacted { protected_details["command"] := "[REDACTED: command produced protected stdout]" }
 		if bool_flag(get(policy, "redaction_audit_mode", false), false) {
 			protected_details["redaction_hits"] := get(result, "redaction_hits", 0)
 		}
@@ -1832,40 +1870,28 @@ func structured_stdout_details(command, params, policy, result) {
 }
 
 export func check_command_stdout_json_path_equals(params) {
+	check := "command_stdout_json_path_equals"
 	definition_error := json_expectation_error(params)
-	if definition_error != "" { return classified_check_error("command_stdout_json_path_equals", definition_error, {}, "invalid_input") }
+	if definition_error != "" { return classified_check_error(check, definition_error, {}, "invalid_input") }
 	command := normalize_string(get(params, "command", ""), "")
-	json_path := normalize_string(get(params, "json_path", ""), "")
-	expected_type := to_lower(trim(get(params, "expected_type", "")))
+	locator := json_value_locator(params)
 	command_policy := command_policy_from_params(params)
-	if command == "" { return make_check_error("command_stdout_json_path_equals", "No command specified", {"json_path": json_path}) }
+	if command == "" { return classified_check_error(check, "No command specified", locator, "invalid_input") }
 
+	redact_values := get(params, "redact_values", false)
 	result := run_shell_for_stdout(command, command_policy, true)
-	details := structured_stdout_details(command, params, command_policy, result)
-	details["json_path"] := json_path
+	details := {...structured_stdout_details(command, params, command_policy, result, redact_values), ...locator}
 	if !result["ok"] {
-		return command_check_error("command_stdout_json_path_equals", result, details)
+		if !redact_values { return command_check_error(check, result, details) }
+		message := "Command failed before JSON comparison"
+		return command_check_error(check, {...result, "error": message}, details)
 	}
 
 	data := {}
 	try { data = parse_json(result["stdout_observation"]) } except err {
-		return make_check_error("command_stdout_json_path_equals", "Failed to parse stdout as JSON", details)
+		return failed_assertion(check, "Failed to parse stdout as JSON", details)
 	}
-	resolved := resolve_json_path_value(data, json_path)
-	if !resolved["ok"] {
-		details["resolver_error"] := resolved["error"]
-		return make_check_error("command_stdout_json_path_equals", "Path not found: " + json_path, details)
-	}
-	current := resolved["value"]
-	details["expected_type"] := expected_type
-	if expected_type != "" && !value_matches_expected_json_type(current, expected_type) {
-		details["actual_type"] := type(current)
-		return make_check_error("command_stdout_json_path_equals", "Type assertion failed at " + json_path, details)
-	}
-
-	protected := result["stdout_redacted"]
-	if protected { details["values_redacted"] := true }
-	return compare_json_value("command_stdout_json_path_equals", current, params, details, !protected)
+	return assert_json_value(check, data, params, details, !redact_values && !result["stdout_redacted"])
 }
 
 export func check_file_matches_regex(params) {
@@ -1875,13 +1901,13 @@ export func check_file_matches_regex(params) {
 	if pattern == "" { return make_check_error("file_matches_regex", "No regex pattern specified", {"path": path, "pattern": ""}) }
 
 	safety := is_path_safe(path, resolve_allowed_paths(params))
-	if safety["safe"] == false { return make_check_error("file_matches_regex", "Path rejected: " + safety["reason"], {"path": path, "pattern": pattern}) }
+	if safety["safe"] == false { return classified_check_error("file_matches_regex", "Path rejected: " + safety["reason"], {"path": path, "pattern": pattern}, "invalid_input") }
 
-	if path_exists(path) == false { return make_check_error("file_matches_regex", "File not found: " + path, {"path": path, "pattern": pattern}) }
+	if path_exists(path) == false { return classified_check_error("file_matches_regex", "File not found: " + path, {"path": path, "pattern": pattern}, "evaluator_error") }
 
 	content_result := load_path_content_with_optional_cache(params, path)
 	if dict_get_or(content_result, "ok", false) == false {
-		return make_check_error("file_matches_regex", "Failed to read file: " + path, {"path": path, "pattern": pattern})
+		return classified_check_error("file_matches_regex", "Failed to read file: " + path, {"path": path, "pattern": pattern}, "evaluator_error")
 	}
 	content := content_result["content"]
 
@@ -1954,7 +1980,7 @@ export func check_file_line_count(params) {
 	safety := is_path_safe(path, resolve_allowed_paths(params))
 	if safety["safe"] == false { return make_check_error("file_line_count", "Path rejected", {"path": path}) }
 
-	if path_exists(path) == false { return make_check_error("file_line_count", "File not found: " + path, {"path": path}) }
+	if path_exists(path) == false { return classified_check_error("file_line_count", "File not found: " + path, {"path": path}, "evaluator_error") }
 
 	content_result := load_path_content_with_optional_cache(params, path)
 	if dict_get_or(content_result, "ok", false) == false {
@@ -2018,7 +2044,10 @@ export func check_two_files_equal(params) {
 	path_a := normalize_string(dict_get_or(params, "path_a", ""), "")
 	path_b := normalize_string(dict_get_or(params, "path_b", ""), "")
 	allowed_paths := resolve_allowed_paths(params)
-	if path_a == "" || path_b == "" { return make_check_error("two_files_equal", "Both path_a and path_b required", {"path_a": path_a, "path_b": path_b}) }
+	if path_a == "" || path_b == "" {
+		return classified_check_error("two_files_equal", "Both path_a and path_b required",
+			{"path_a": path_a, "path_b": path_b}, "invalid_input")
+	}
 
 	safety_a := is_path_safe(path_a, allowed_paths)
 	safety_b := is_path_safe(path_b, allowed_paths)
@@ -2053,7 +2082,7 @@ func check_file_size_threshold(params, greater) {
 		return make_result(false, message, {"check": check, "message": message,
 			"details": {"path": path}, "outcome": "invalid_input"})
 	}
-	if path == "" { return make_check_error(check, "No path specified", {"path": ""}) }
+	if path == "" { return classified_check_error(check, "No path specified", {"path": ""}, "invalid_input") }
 	if !is_path_safe(path, resolve_allowed_paths(params))["safe"] {
 		return make_check_error(check, "Path rejected", {"path": path})
 	}
@@ -2098,17 +2127,17 @@ export func check_env_var_equals(params) {
 			if allowed[ai] == name { is_allowed = true }
 			ai := ai + 1
 		}
-		if is_allowed == false { return make_check_error("env_var_equals", "Env var '" + name + "' not in allowed list", {"name": name}) }
+		if is_allowed == false { return classified_check_error("env_var_equals", "Env var '" + name + "' not in allowed list", {"name": name}, "invalid_input") }
 	}
 	actual := env(name)
 	if actual == "" && env_or(name, "absent") != "" {
-		return make_check_error("env_var_equals", "Env var " + name + " is unset", {"name": name, "present": false})
+		return failed_assertion("env_var_equals", "Env var " + name + " is unset", {"name": name, "present": false})
 	}
 	details := {"name": name, "present": true}
 	if actual == expected_val {
 		return make_check_success("env_var_equals", "Env var " + name + " matches", details)
 	}
-	return make_check_error("env_var_equals", "Env var " + name + " differs from the expected value", details)
+	return failed_assertion("env_var_equals", "Env var " + name + " differs from the expected value", details)
 }
 
 export func check_stdout_json_matches_shape(params) {
@@ -2117,22 +2146,22 @@ export func check_stdout_json_matches_shape(params) {
 	problem := json_shape_keys_error(required_keys)
 	if problem != "" { return classified_check_error("stdout_json_matches_shape", problem, {}, "invalid_input") }
 	command_policy := command_policy_from_params(params)
-	if command == "" { return make_check_error("stdout_json_matches_shape", "No command specified", {}) }
+	if command == "" { return classified_check_error("stdout_json_matches_shape", "No command specified", {}, "invalid_input") }
 
 	result := run_shell_for_stdout(command, command_policy, true)
-	details := structured_stdout_details(command, params, command_policy, result)
+	details := structured_stdout_details(command, params, command_policy, result, false)
 	if !result["ok"] { return command_check_error("stdout_json_matches_shape", result, details) }
 
 	data := {}
 	try { data = parse_json(result["stdout_observation"]) } except err {
 		details["exit_code"] := result["exit_code"]
-		return make_check_error("stdout_json_matches_shape", "Command stdout is not valid JSON", details)
+		return failed_assertion("stdout_json_matches_shape", "Command stdout is not valid JSON", details)
 	}
 	if len(required_keys) == 0 {
 		return make_check_success("stdout_json_matches_shape", "No shape requirements (trivially passes)", details)
 	}
 	if type(data) != "dict" {
-		return make_check_error("stdout_json_matches_shape", "JSON root must be an object when required_keys is set",
+		return failed_assertion("stdout_json_matches_shape", "JSON root must be an object when required_keys is set",
 			{"actual_type": type(data), "required_keys": required_keys})
 	}
 	missing_keys := []
@@ -2141,7 +2170,7 @@ export func check_stdout_json_matches_shape(params) {
 	}
 	if len(missing_keys) > 0 {
 		details["missing_keys"] := missing_keys
-		return make_check_error("stdout_json_matches_shape", "Missing required keys in stdout JSON", details)
+		return failed_assertion("stdout_json_matches_shape", "Missing required keys in stdout JSON", details)
 	}
 	details["required_keys"] := required_keys
 	return make_check_success("stdout_json_matches_shape", "Stdout JSON matches expected shape", details)
