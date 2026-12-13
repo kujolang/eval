@@ -136,6 +136,58 @@ def dry_plan(d):
     assert plan["test_count"] == 2 and plan["planned_cases"] == 5
     assert not d.output.exists()
 
+
+def dry_plan_explains_selection_and_coverage(d):
+    checks = [
+        file_case("dependent", depends_on=["prerequisite"], groups=["release"]),
+        file_case("skip via policy", skip=True, skip_reason="fixture intentionally omitted"),
+        file_case("prerequisite", skip=True, requirement="optional"),
+        file_case("eligible", groups=["release"]),
+    ]
+    run, compact = d.run(checks, "--output-dir", "preview", "--snapshot-dir", "baselines", "--dry-run",
+                         "--repeat", "2", acceptance={"required_groups": ["release", "missing"],
+                                                     "minimum_execution_percent": 50, "minimum_trials": 3},
+                         setup="touch would-have-run")
+    assert run.returncode == 0 and not (d.cwd / "preview").exists() and not (d.cwd / "would-have-run").exists()
+    assert compact["output_dir"] == "preview" and compact["snapshot_dir"] == "baselines"
+    assert compact["summary_channel_path"] == "preview/cli-summary.json"
+    assert compact["requested_trials"] == 2 and "cases" not in compact
+    assert compact["acceptance"]["minimum_trials"] == 3
+    assert compact["coverage"] == {"planned": 4, "eligible": 1, "maximum_execution_percent": 25,
+                                   "mandatory": 3, "mandatory_eligible": 1,
+                                   "required_groups": {"release": {"planned": 2, "eligible": 1},
+                                                       "missing": {"planned": 0, "eligible": 0}}}
+    assert {issue["code"] for issue in compact["known_blockers"]} == {
+        "minimum_trials", "minimum_execution_percent", "required_group"}
+    _, verbose = d.run(checks, "--dry-run", "--verbose")
+    assert [(row["name"],row["schedule"]) for row in verbose["cases"]] == [
+        ("prerequisite","skipped"),("dependent","blocked"),("skip via policy","skipped"),("eligible","eligible")]
+    assert verbose["cases"][1]["unavailable_dependencies"] == ["prerequisite"]
+    assert verbose["cases"][2]["reason"] == "fixture intentionally omitted"
+    assert "gate" not in verbose and "test_results" not in verbose
+
+
+def dry_plan_checks_strict_admission_without_running(d):
+    (d.cwd / "used").mkdir()
+    (d.cwd / "used/last_run.json").write_text('{"marker":"untouched"}')
+    checks = [{"name": "snapshot", "check": "snapshot_matches", "params": {"name": "gold", "content": "new"}}]
+    flags = ("--output-dir", "used", "--dry-run")
+    run, plan = d.run(checks, *flags, "--update-snapshots", acceptance={"mode": "strict"}, setup="touch should-not-run")
+    assert run.returncode == 0
+    assert {issue["code"] for issue in plan["known_blockers"]} == {
+        "identity", "strict_snapshot_update", "strict_output_in_use"}
+    assert (d.cwd / "used/last_run.json").read_text() == '{"marker":"untouched"}'
+    assert not (d.cwd / "used/.eval-publish.lock").exists() and not (d.cwd / "should-not-run").exists()
+    opts = identity(d)
+    run, plan = d.run([file_case("ready")], *opts, "--output-dir", "new", "--dry-run", acceptance={"mode": "strict"})
+    assert run.returncode == 0 and plan["known_blockers"] == []
+    assert plan["coverage"]["maximum_execution_percent"] == 100 and not (d.cwd / "new").exists()
+    for invalid_path in ("suite.json", "missing/summary.json", "new/last_run.json"):
+        run, plan = d.run([file_case("ready")], "--output-dir", "new", "--summary-channel-path", invalid_path, "--dry-run")
+        assert run.returncode == 0 and [issue["code"] for issue in plan["known_blockers"]] == ["summary_channel_path"]
+        assert not (d.cwd / "new").exists() and not (d.cwd / "missing").exists()
+
+
 def missing_executable(d):
     run, data = d.run([{"name": "missing executable", "check": "command_succeeds",
                                    "params": {"command": "eval-fixture-program-unavailable"}}],
@@ -2629,7 +2681,8 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           invalid_artifact_definitions_are_classified, diagnostics_do_not_change_assertion_outcomes,
           command_policy_token_whitespace, redaction_policy_rejects_invalid_patterns,
           regular_expression_failure_has_typed_outcome, directory_change_expectations,
-          directory_pattern_is_literal, artifact_inspection_json, export_preserves_source]
+          directory_pattern_is_literal, artifact_inspection_json, export_preserves_source,
+          dry_plan_explains_selection_and_coverage, dry_plan_checks_strict_admission_without_running]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

@@ -11,7 +11,7 @@
 from src.config import load_config, KNOWN_CHECKS, canonical_policy_stage, order_case_dependencies
 from src.checks import run_check, run_shell_with_command_policy, evidence_file_allowed, snapshot_update_requested, run_file_existence_batch
 from src.common import make_result, normalize_int, dict_get_or, normalize_string, contains_text
-from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, attach_case_identities, finalize_trial, case_outcome_states, trials_result
+from src.outcome import case_row, case_outcome, assertion_outcome, attach_case_identity, attach_case_identities, finalize_trial, case_outcome_states, trials_result, percent
 from src.receipt import validate_identity, strict_identity_ready, identity_evidence_matches, valid_digest
 from src.snapshot import snapshot_stem
 
@@ -830,6 +830,109 @@ func safe_assertion(check, params) {
 	}
 }
 
+func strict_snapshot_update(definition, update_all) {
+	return definition["check"] == "snapshot_matches" &&
+		(update_all || snapshot_update_requested(get(definition["params"], "update", false)))
+}
+
+func prepare_evaluation_identity(options, strict) {
+	identity_result := validate_identity(get(options, "identity", {}))
+	if !identity_result["ok"] { return identity_result }
+	if strict && !strict_identity_ready(identity_result["data"]) {
+		return make_result(false, "Strict evaluation requires subject, environment, runtime and oracle identity", identity_result["data"])
+	}
+	return identity_result
+}
+
+func build_dry_plan(config, tests, selection, failed_index, options) {
+	policy := config["acceptance"]
+	strict := policy["mode"] == "strict"
+	verbose := get(options, "verbose", false)
+	requested := max(1, normalize_int(get(options, "requested_trials", 1), 1))
+	available := {}
+	names := []
+	blocked := []
+	cases := []
+	mandatory := 0
+	mandatory_eligible := 0
+	groups := {}
+	for group in policy["required_groups"] { groups[group] := {"planned": 0, "eligible": 0} }
+	issues := []
+	update_all := get(options, "update_snapshots", false)
+
+	for definition in tests {
+		name := definition["name"]
+		reason := skip_reason(definition, selection, failed_index)
+		schedule := "eligible"
+		unavailable := []
+		if reason == "" {
+			for dependency in definition["depends_on"] {
+				if has_key(available, dependency) == 0 { unavailable = push(unavailable, dependency) }
+			}
+			if len(unavailable) > 0 {
+				schedule = "blocked"
+				reason = "Prerequisite unavailable in this selection"
+				blocked = push(blocked, name)
+			}
+		} else { schedule = "skipped" }
+		eligible := schedule == "eligible"
+		if eligible {
+			names = push(names, name)
+			available[name] := true
+			if strict && strict_snapshot_update(definition, update_all) {
+				issues = push(issues, {"code": "strict_snapshot_update", "case_id": definition["id"],
+					"message": "Strict evaluation cannot update snapshots"})
+			}
+		}
+		if definition["requirement"] == "mandatory" {
+			mandatory = mandatory + 1
+			if eligible { mandatory_eligible = mandatory_eligible + 1 }
+		}
+		for group in definition["groups"] {
+			if has_key(groups, group) == 1 {
+				record := groups[group]
+				record["planned"] = record["planned"] + 1
+				if eligible { record["eligible"] = record["eligible"] + 1 }
+				groups[group] = record
+			}
+		}
+		if verbose {
+			cases = push(cases, {"id": definition["id"], "name": name, "schedule": schedule,
+				"reason": reason, "unavailable_dependencies": unavailable})
+		}
+	}
+
+	identity := prepare_evaluation_identity(options, strict)
+	if !identity["ok"] { issues = push(issues, {"code": "identity", "message": identity["error"]}) }
+	if len(names) == 0 { issues = push(issues, {"code": "no_eligible_cases", "message": "No cases can execute under this selection"}) }
+	if strict && (mandatory_eligible != mandatory || (mandatory == 0 && len(keys(groups)) == 0)) {
+		issues = push(issues, {"code": "mandatory_coverage", "message": "Strict evaluation cannot meet mandatory coverage"})
+	}
+	for group in policy["required_groups"] {
+		record := groups[group]
+		if record["planned"] == 0 || record["eligible"] != record["planned"] {
+			issues = push(issues, {"code": "required_group", "group": group, "message": "Selection cannot cover the required group"})
+		}
+	}
+	ceiling := percent(len(names), len(tests))
+	if ceiling != null && ceiling < policy["minimum_execution_percent"] {
+		issues = push(issues, {"code": "minimum_execution_percent", "message": "Selection cannot meet minimum execution coverage"})
+	}
+	if requested < policy["minimum_trials"] {
+		issues = push(issues, {"code": "minimum_trials", "message": "Requested cohort is below the minimum trial count"})
+	}
+
+	plan := {"suite_name": config["name"], "dry_run": true, "test_count": len(names),
+		"planned_cases": len(tests), "test_names": names, "requested_trials": requested,
+		"output_dir": config["output_dir"], "snapshot_dir": config["snapshot_dir"],
+		"active_policy_stage": get(config, "active_policy_stage", ""), "acceptance": policy, "known_blockers": issues,
+		"coverage": {"planned": len(tests), "eligible": len(names), "maximum_execution_percent": ceiling,
+			"mandatory": mandatory, "mandatory_eligible": mandatory_eligible, "required_groups": groups}}
+	if len(blocked) > 0 { plan["blocked_test_names"] := blocked }
+	if verbose { plan["cases"] := cases }
+	return plan
+}
+
 export func run_suite(config_path, options) {
     trial := run_loaded_suite(load_config(config_path), options)
     return trials_result([trial], 1)
@@ -1000,36 +1103,18 @@ export func run_loaded_suite(result, options) {
 	}
 
 	if dry_run {
-		names := range(0, len(tests))
-		available := {}
-		blocked := []
-		count := 0
-		for definition in tests {
-			if skip_reason(definition, selection, failed_index) != "" { continue }
-			name := definition["name"]
-			planned := true
-			if has_dependencies {
-				for dependency in definition["depends_on"] {
-					if has_key(available, dependency) == 0 { planned = false; break }
-				}
-			}
-			if planned {
-				names[count] = name
-				count = count + 1
-				if has_dependencies { available[name] := true }
-			} else {
-				blocked = push(blocked, name)
-			}
-		}
-		names = slice(names, 0, count)
-		if quiet_mode == false {
-			print_bullet_items(names)
-			print("Dry run: " + to_string(len(names)) + " tests would be executed")
+		plan := build_dry_plan(config, tests, selection, failed_index, opts)
+		if !quiet_mode {
+			print_bullet_items(plan["test_names"])
+			print("Dry run: " + to_string(plan["test_count"]) + " tests would be executed")
+			blocked := get(plan, "blocked_test_names", [])
 			if len(blocked) > 0 { print("Blocked by selection: " + join(blocked, ", ")) }
+			for issue in plan["known_blockers"] {
+				subject := get(issue, "case_id", get(issue, "group", ""))
+				if subject != "" { subject = " (" + subject + ")" }
+				print("Preflight: " + issue["message"] + subject)
+			}
 		}
-		plan := {"suite_name": config["name"], "dry_run": true, "test_count": count,
-			"planned_cases": len(tests), "test_names": names}
-		if len(blocked) > 0 { plan["blocked_test_names"] := blocked }
 		return make_result(true, "", plan)
 	}
 
@@ -1104,13 +1189,10 @@ export func run_loaded_suite(result, options) {
 	after_each_cmd := normalize_string(dict_get_or(config, "after_each", ""), "")
 
 	if config_timeout_ms > 0 { suite_command_policy["timeout_ms"] := config_timeout_ms }
-	identity_result := validate_identity(dict_get_or(opts, "identity", {}))
+	identity_result := prepare_evaluation_identity(opts, config["acceptance"]["mode"] == "strict")
 	identity := dict_get_or(identity_result, "data", {})
 	lifecycle := []
 	setup_passed := identity_result["ok"]
-	if config["acceptance"]["mode"] == "strict" && strict_identity_ready(identity) == false {
-		setup_passed = false
-	}
 	if setup_passed && identity_evidence_matches(identity, true) == false { setup_passed = false }
 	if setup_passed == false {
 		preflight := {"phase": "evidence_preflight", "outcome": "invalid_input",
@@ -1392,11 +1474,8 @@ export func run_loaded_suite(result, options) {
 				if config["acceptance"]["mode"] == "strict" && check_type == "file_does_not_contain" {
 					params["require_present"] := true
 				}
-				if config["acceptance"]["mode"] == "strict" && check_type == "snapshot_matches" {
-					update_value := dict_get_or(params, "update", false)
-					if update_snapshots || snapshot_update_requested(update_value) {
-						params["strict_snapshot_update"] := true
-					}
+				if config["acceptance"]["mode"] == "strict" && strict_snapshot_update(test_def, update_snapshots) {
+					params["strict_snapshot_update"] := true
 				}
 				if check_type == "external_result" {
 					if config["acceptance"]["mode"] == "strict" {

@@ -76,6 +76,10 @@ A dry run reports cases eligible under the current selection and lists selected 
 
 Dry runs apply the same command and path allowlist preflight as live runs for the selected policy stage. They forecast scheduling without executing hooks or assertions. Acceptance policy fields must use the documented names. Each case contributes at most once to each required group, even when the source definition repeats a group name. The public `run_suite` API records one trial and reports an inconclusive verdict if a minimum greater than one prevents acceptance. Use CLI `--repeat` for a multi-trial cohort.
 
+With `--dry-run --json`, the plan includes the effective output and snapshot directories, summary channel path, policy stage, acceptance settings, and requested trial count. Coverage uses every suite case as its denominator. The maximum execution percentage assumes every eligible case finishes its assertion. The plan identifies known blockers such as insufficient coverage or trial count, missing strict identity fields, strict snapshot updates, a previously used strict output directory, or a conflicting summary channel.
+
+Add `--verbose` to include case IDs, scheduling reasons, and unavailable prerequisites in the JSON plan. A successful exit means Eval built the plan. Check `known_blockers` before proceeding. Live execution verifies the identity's artifact bytes and produces the gate verdict.
+
 Parallel prefetch admits at most 32 MiB of observed file sizes. Files outside the cache budget use ordinary reads. Prefetch reads selected cases and the mixed scheduler stays serial when a snapshot update can change subsequent observations.
 
 ## Comparisons and baselines

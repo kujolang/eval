@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Expand dry-run plans with effective paths, requested trials, coverage ceilings, known acceptance blockers, and optional per-case selection reasons.
 - Support exact added, removed, and modified path expectations for directory comparisons. Preserve literal whitespace in directory filename checks and reject non-string patterns.
 - Add JSON output to `diff` and `snapshots`. JSON diff distinguishes changed files from unavailable observations.
 - Prevent shell export from replacing its source suite, including when the paths are aliases.

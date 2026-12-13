@@ -289,17 +289,34 @@ func resolve_summary_channel_path(flags, output_dir) {
     return output_dir + "/cli-summary.json"
 }
 
-func summary_channel_path_conflicts(path, output_dir, config_path, flags) {
+func prospective_directory(path) {
+    cursor := path
+    suffix := ""
+    while !path_is_dir(cursor) {
+        part := basename(cursor)
+        if path_exists(cursor) || part == "" || part == "." || part == ".." { return "" }
+        suffix = "/" + part + suffix
+        cursor = dirname(cursor)
+        if cursor == "" { cursor = "." }
+    }
+    return path_absolute(cursor) + suffix
+}
+
+func summary_channel_path_conflicts(path, output_dir, config_path, flags, allow_new_output) {
     parent := dirname(path)
     if parent == "" { parent = "." }
-    if path_is_dir(parent) == false { return true }
-    channel_path := manifest_entry_path(path)
+    parent_exists := path_is_dir(parent)
+    if !parent_exists && !allow_new_output { return true }
+    resolved_parent := prospective_directory(parent)
+    resolved_output := prospective_directory(output_dir)
+    if resolved_parent == "" || (!parent_exists && resolved_parent != resolved_output) { return true }
+    channel_path := resolved_parent + "/" + basename(path)
     for raw_input in [config_path, get(flags, "identity", ""), get(flags, "subject-context", "")] {
         input := normalize_string(raw_input, "")
         if input != "" && (channel_path == manifest_entry_path(input) ||
             (path_exists(input) && channel_path == path_absolute(input))) { return true }
     }
-    if path_absolute(parent) != path_absolute(output_dir) { return false }
+    if resolved_parent != resolved_output { return false }
     name := lower(basename(path))
     return starts_with(name, "eval-report.") || contains([
         "last_run.json", "history.json", "badge.json", "last_failures.json", "summary.json",
@@ -596,6 +613,11 @@ func load_history(output_dir) {
     return make_result(false, "Cannot read history.json: expected an array up to 8 MiB in " + output_dir, {})
 }
 
+func strict_output_in_use(config, output_dir) {
+    return config["acceptance"]["mode"] == "strict" &&
+        (path_exists(output_dir + "/last_run.json") || path_exists(output_dir + "/eval-receipt.json"))
+}
+
 func command_run(parsed, as_report, config_load_result) {
     flags := parsed["flags"]
     run_started_ms := time()
@@ -683,14 +705,11 @@ func command_run(parsed, as_report, config_load_result) {
     history := []
     if dry_run_mode == false && config_load_result["ok"] == true {
         lease = publish_directory_lease(output_dir)
-        if summary_channel_path_conflicts(resolve_summary_channel_path(flags, output_dir), output_dir, config_path, flags) {
+        if summary_channel_path_conflicts(resolve_summary_channel_path(flags, output_dir), output_dir, config_path, flags, false) {
             print(to_json(make_result(false, "Summary channel needs an existing directory and a path distinct from inputs and reserved artifacts", {})))
             exit(2)
         }
-        acceptance := get(loaded_config, "acceptance", {})
-        if dict_get_or(acceptance, "mode", "") == "strict" &&
-            (path_exists(output_dir + "/last_run.json") == true || path_exists(output_dir + "/eval-receipt.json") == true) &&
-            get(flags, "dry_run", false) == false {
+        if strict_output_in_use(loaded_config, output_dir) {
             print(to_json(make_result(false, "Strict evaluation needs a fresh output directory", {})))
             exit(2)
         }
@@ -716,6 +735,7 @@ func command_run(parsed, as_report, config_load_result) {
         "only_failed_names": only_failed_names,
         "only_failed_requested": only_failed,
         "identity": identity_result["data"],
+        "requested_trials": repeat_count,
         "quiet": quiet_mode,
         "verbose": verbose_mode,
         "dry_run": dry_run_mode,
@@ -725,23 +745,39 @@ func command_run(parsed, as_report, config_load_result) {
         "snapshot_dir_override": snapshot_dir,
         "parallel_workers": parallel_workers_val
     }
+    if dry_run_mode {
+        result := run_loaded_suite(config_load_result, run_options)
+        if !result["ok"] { print(to_json(result)); return 2 }
+        plan := result["data"]
+        summary_path := resolve_summary_channel_path(flags, output_dir)
+        plan["summary_channel_path"] := summary_path
+        if summary_channel_path_conflicts(summary_path, output_dir, config_path, flags, true) {
+            message := "Summary channel needs an existing directory or the planned output directory and a distinct path"
+            plan["known_blockers"] := push(plan["known_blockers"], {"code": "summary_channel_path", "message": message})
+            if !quiet_mode { print("Preflight: " + message) }
+        }
+        if strict_output_in_use(loaded_config, output_dir) {
+            message := "Strict evaluation needs a fresh output directory"
+            plan["known_blockers"] := push(plan["known_blockers"], {"code": "strict_output_in_use", "message": message})
+            if !quiet_mode { print("Preflight: " + message) }
+        }
+        result["data"] := plan
+        if is_json { print(to_json(result)) }
+        return 0
+    }
+
     all_runs := []
-    if dry_run_mode { repeat_count = 1 }
     while len(all_runs) < repeat_count {
         trial := run_loaded_suite(config_load_result, run_options)
         if len(all_runs) == 0 && trial["ok"] == false {
             print(to_json(trial))
-            if dry_run_mode == false { file_unlock(lease) }
+            file_unlock(lease)
             return 2
         }
         all_runs = push(all_runs, trial)
         if dict_get_or(trial["data"], "cancelled", false) == true { break }
     }
     results := trials_result(all_runs, repeat_count)
-    if dry_run_mode {
-        if is_json { print(to_json(results)) }
-        return 0
-    }
 
     stamped_result := results["data"]
     stamped_result["run_id"] := subject_data["subject"]["run_id"]
@@ -982,7 +1018,7 @@ func command_report(parsed) {
     }
 
     lease := publish_directory_lease(output_dir)
-    if summary_channel_path_conflicts(resolve_summary_channel_path(flags, output_dir), output_dir, config_path, flags) {
+    if summary_channel_path_conflicts(resolve_summary_channel_path(flags, output_dir), output_dir, config_path, flags, false) {
         print(to_json(make_result(false, "Summary channel needs an existing directory and a path distinct from inputs and reserved artifacts", {})))
         exit(2)
     }
