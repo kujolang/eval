@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Bind Watchdog telemetry to saved Eval run IDs by default. Accept saved result envelopes and support bounded suite-only and nonpassing case projections.
 - Check required JSON property types and optionally reject extra keys in file, inline, and command JSON. Preserve command redaction diagnostics when stdout is valid JSON with an incompatible root type.
 - Keep case transitions visible when an inconclusive or unrecorded gate prevents attributing regressions. Show both recorded gate verdicts and transition counts, and add `compare --summary-only` for compact output.
 - Report additional comparison-context changes alongside changed standard digests.

@@ -28,16 +28,41 @@ export watchdog_evaluation_events := func(results, correlation) {
 	if type(results) != "dict" || type(correlation) != "dict" { return {"ok": false, "error": "results and correlation must be objects"} }
 	trace_id := safe_id(dict_get_or(correlation, "trace_id", ""), "")
 	if trace_id == "" { return {"ok": false, "error": "trace_id is required"} }
-	run_id := safe_id(dict_get_or(correlation, "run_id", "eval-run"), "eval-run")
+	data := results
+	if has_key(results, "ok") == 1 {
+		data = get(results, "data", null)
+		if get(results, "ok", false) != true || type(data) != "dict" {
+			return {"ok": false, "error": "Saved Eval result must contain successful run data"}
+		}
+	}
+	case_limit := get(correlation, "case_limit", 99)
+	if type(case_limit) != "int" || case_limit < 0 || case_limit > 99 {
+		return {"ok": false, "error": "case_limit must be an integer from 0 to 99"}
+	}
+	case_selection := get(correlation, "case_selection", "first")
+	if case_selection != "first" && case_selection != "nonpassing" {
+		return {"ok": false, "error": "case_selection must be first or nonpassing"}
+	}
+
+	run_id := safe_id(get(correlation, "run_id", ""), "")
+	run_id_source := "correlation"
+	if run_id == "" {
+		run_id = safe_id(get(data, "run_id", ""), "")
+		run_id_source = "result"
+		if run_id == "" {
+			run_id = "eval-run"
+			run_id_source = "legacy_default"
+		}
+	}
 	parent := safe_id(dict_get_or(correlation, "parent_span_id", null), null)
-	suite := safe_id(dict_get_or(results, "suite_name", "eval-suite"), "eval-suite")
+	suite := safe_id(dict_get_or(data, "suite_name", "eval-suite"), "eval-suite")
 	refs := [{"type": "run", "id": run_id, "namespace": "eval", "relation": "evaluates"}]
 	target_run := safe_id(dict_get_or(correlation, "target_run_id", ""), "")
 	if target_run != "" { refs = push(refs, {"type": "run", "id": target_run, "namespace": "source", "relation": "evaluated"}) }
-	passed := dict_get_or(results, "passed", 0)
-	failed := dict_get_or(results, "failed", 0)
-	total := dict_get_or(results, "total", passed + failed)
-	verdict := verdict_for(results)
+	passed := dict_get_or(data, "passed", 0)
+	failed := dict_get_or(data, "failed", 0)
+	total := dict_get_or(data, "total", passed + failed)
+	verdict := verdict_for(data)
 	status := "ok"
 	if verdict == "fail" { status = "error" }
 	if verdict == "inconclusive" { status = "unset" }
@@ -45,16 +70,26 @@ export watchdog_evaluation_events := func(results, correlation) {
 	events := [evaluation_event(
 		"eval:" + substring(digest, 0, 24), trace_id,
 		substring(digest, 0, 16), parent, "eval.suite", status, refs,
-		{"evaluation.name": suite, "evaluation.score": passed, "evaluation.score_max": total, "evaluation.passed": (verdict == "pass"), "evaluation.verdict": verdict, "evaluation.failed_count": failed, "evaluation.skipped_count": dict_get_or(results, "skipped", 0)}
+		{"evaluation.name": suite, "evaluation.score": passed, "evaluation.score_max": total, "evaluation.passed": (verdict == "pass"), "evaluation.verdict": verdict, "evaluation.failed_count": failed, "evaluation.skipped_count": dict_get_or(data, "skipped", 0)}
 	)]
-	tests := normalize_array(dict_get_or(results, "test_results", []))
+	tests := normalize_array(dict_get_or(data, "test_results", []))
 	limit := len(tests)
-	if limit > 99 { limit = 99 }
+	if case_selection == "first" && limit > case_limit { limit = case_limit }
+	mut filtered := 0
 	mut i := 0
 	while i < limit {
 		item := tests[i]
-		name := safe_id(dict_get_or(item, "name", "check-" + to_string(i + 1)), "check")
 		outcome := case_outcome(item)
+		if case_selection == "nonpassing" && outcome == "passed" {
+			filtered = filtered + 1
+			i = i + 1
+			continue
+		}
+		if len(events) - 1 >= case_limit {
+			i = i + 1
+			continue
+		}
+		name := safe_id(dict_get_or(item, "name", "check-" + to_string(i + 1)), "check")
 		item_passed := outcome == "passed"
 		item_skipped := outcome == "skipped"
 		item_status := "unset"
@@ -69,5 +104,6 @@ export watchdog_evaluation_events := func(results, correlation) {
 		))
 		i = i + 1
 	}
-	return {"ok": true, "events": events, "truncated_count": len(tests) - limit}
+	return {"ok": true, "events": events, "run_id_source": run_id_source, "filtered_count": filtered,
+		"truncated_count": len(tests) - filtered - (len(events) - 1)}
 }

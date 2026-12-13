@@ -29,9 +29,67 @@ test "Watchdog event identifiers separate traces and telemetry text is bounded" 
 	repeated := watchdog_evaluation_events(fixture, {"trace_id": "trace-a"})
 	second := watchdog_evaluation_events(fixture, {"trace_id": "trace-b"})
 	assert_true(first["ok"])
+	assert_equal(first["run_id_source"], "legacy_default")
 	assert_equal(first["events"][0]["event_id"], repeated["events"][0]["event_id"])
 	assert_false(first["events"][0]["event_id"] == second["events"][0]["event_id"])
 	assert_false(first["events"][1]["event_id"] == second["events"][1]["event_id"])
 	assert_false(contains_text(to_json(first["events"]), long))
 	assert_false(watchdog_evaluation_events(fixture, {"trace_id": null})["ok"])
+}
+
+test "Watchdog distinguishes saved Eval runs in one trace" {
+	trace := {"trace_id": "shared-trace"}
+	run_a := {"suite_name": "same suite", "run_id": "recorded-a", "passed": 1,
+		"test_results": [{"name": "same case", "outcome": "passed"}]}
+	run_b := {...run_a, "run_id": "recorded-b"}
+	first := watchdog_evaluation_events(run_a, trace)
+	second := watchdog_evaluation_events(run_b, trace)
+	assert_true(first["ok"])
+	assert_true(second["ok"])
+	assert_false(first["events"][0]["event_id"] == second["events"][0]["event_id"])
+	assert_false(first["events"][1]["event_id"] == second["events"][1]["event_id"])
+	assert_equal(first["run_id_source"], "result")
+	assert_equal(second["run_id_source"], "result")
+	assert_equal(first["events"][0]["references"][0]["id"], "recorded-a")
+	assert_equal(second["events"][0]["references"][0]["id"], "recorded-b")
+	wrapped := watchdog_evaluation_events({"ok": true, "error": "", "data": run_b}, trace)
+	assert_equal(wrapped["events"][0]["event_id"], second["events"][0]["event_id"])
+	assert_equal(wrapped["events"][1]["event_id"], second["events"][1]["event_id"])
+	explicit := watchdog_evaluation_events(run_a, {"trace_id": "shared-trace", "run_id": "foreign"})
+	assert_equal(explicit["run_id_source"], "correlation")
+	assert_equal(explicit["events"][0]["references"][0]["id"], "foreign")
+	assert_false(watchdog_evaluation_events({"ok": false, "data": {}}, trace)["ok"])
+	assert_false(watchdog_evaluation_events({"ok": true, "data": []}, trace)["ok"])
+}
+
+test "Watchdog can select late nonpassing evidence without changing event identity" {
+	rows := []
+	for i in range(0, 105) {
+		row := {"name": "case-" + to_string(i), "outcome": "passed"}
+		rows = push(rows, row)
+	}
+	rows[0]["outcome"] = "failed"
+	rows[102]["outcome"] = "evaluator_error"
+	rows[104]["outcome"] = "skipped"
+	run := {"run_id": "selection", "suite_name": "mixed", "passed": 102, "failed": 1,
+		"skipped": 1, "total": 105, "test_results": rows, "gate": {"verdict": "inconclusive"}}
+	full := watchdog_evaluation_events(run, {"trace_id": "trace"})
+	assert_equal(len(full["events"]), 100)
+	assert_equal(full["truncated_count"], 6)
+	selected := watchdog_evaluation_events(run, {"trace_id": "trace", "case_selection": "nonpassing", "case_limit": 2})
+	assert_equal(len(selected["events"]), 3)
+	assert_equal(selected["filtered_count"], 102)
+	assert_equal(selected["truncated_count"], 1)
+	assert_equal(selected["events"][0]["event_id"], full["events"][0]["event_id"])
+	assert_equal(selected["events"][1]["event_id"], full["events"][1]["event_id"])
+	assert_equal(selected["events"][2]["attributes"]["evaluation.name"], "case-102")
+	assert_equal(selected["events"][2]["attributes"]["evaluation.outcome"], "evaluator_error")
+	summary := watchdog_evaluation_events(run, {"trace_id": "trace", "case_limit": 0})
+	assert_equal(len(summary["events"]), 1)
+	assert_equal(summary["truncated_count"], 105)
+	assert_equal(summary["filtered_count"], 0)
+	assert_equal(summary["events"][0]["attributes"]["evaluation.verdict"], "inconclusive")
+	assert_false(watchdog_evaluation_events(run, {"trace_id": "trace", "case_limit": 100})["ok"])
+	assert_false(watchdog_evaluation_events(run, {"trace_id": "trace", "case_limit": "0"})["ok"])
+	assert_false(watchdog_evaluation_events(run, {"trace_id": "trace", "case_selection": "unknown"})["ok"])
 }
