@@ -1435,17 +1435,29 @@ test "run_suite with verbose=true does not crash" {
 
 test "run_suite records duration_ms" {
 	from src.eval_core import run_suite
+	path := ".eval_test_time.json"
+	test_case := {"name": "t1", "check": "file_exists", "params": {"path": "kennel.toml"}}
+	suite := {"name": "time-suite", "tests": [test_case]}
+	if path_exists(path) { remove_test_path(path) }
+	write_file(path, to_json(suite))
+	fast := run_suite(path, {"quiet": true})
+	remove_test_path(path)
 
-	try {
-		write_file(".eval_test_time.json", "{\"name\":\"time-suite\",\"tests\":[{\"name\":\"t1\",\"check\":\"file_exists\",\"params\":{\"path\":\"kennel.toml\"}}]}")
-	} except err {}
+	# Measure a known delay as well as a check that can finish within one clock tick.
+	suite["setup"] := "sleep 0.05"
+	write_file(path, to_json(suite))
+	delayed := run_suite(path, {"quiet": true})
+	remove_test_path(path)
 
-	results := run_suite(".eval_test_time.json", {})
-	results_data := dict_get_or(results, "data", {})
-	assert_true(results["ok"])
-	assert_true(dict_get_or(results_data, "duration_ms", 0) > 0)
-
-	try { remove_test_path(".eval_test_time.json") } except err {}
+	assert_true(fast["ok"])
+	fast_ms := dict_get_or(fast["data"], "duration_ms", null)
+	assert_equal(type(fast_ms), "int")
+	assert_true(fast_ms >= 0)
+	assert_true(delayed["ok"])
+	assert_equal(delayed["data"]["lifecycle"][0]["outcome"], "passed")
+	delayed_ms := dict_get_or(delayed["data"], "duration_ms", null)
+	assert_equal(type(delayed_ms), "int")
+	assert_true(delayed_ms >= 40)
 }
 
 # ===========================================================================
