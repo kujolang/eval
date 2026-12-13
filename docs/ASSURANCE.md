@@ -91,6 +91,7 @@ Parallel prefetch admits at most 32 MiB of observed file sizes. Files outside th
 ```sh
 kujo run --isolated-imports /path/to/eval/main.kujo baseline before/last_run.json baseline.json
 kujo run --isolated-imports /path/to/eval/main.kujo compare baseline.json after/last_run.json --json
+kujo run --isolated-imports /path/to/eval/main.kujo compare baseline.json after/last_run.json --summary-only
 ```
 
 Baselines retain the recorded result and a digest. Replacement requires a prior baseline envelope and `--previous-sha256`, and archives the validated previous bytes at a digest-suffixed sibling path. If that path already exists, the archive bytes must match the requested digest before replacement can proceed. A POSIX publication lease serializes writes to the same baseline. Retain the digest-addressed prior version with its receipt. Compare reports per-case transitions and added, removed or changed definitions. Outcome-only changes can yield both improvement and regression with identical totals.
@@ -99,10 +100,12 @@ Baselines retain the recorded result and a digest. Replacement requires a prior 
 |---|---|
 | `strictly_comparable` | Matching suite bytes, selection, complete trial counts and declared execution controls. Both runs identify the same subject family and record environment, runtime and oracle digests. Candidate bytes can change. |
 | `compatible` | Matching suite and selection with incomplete subject or environment, runtime and oracle identity. Assess equivalence separately. |
-| `partially_comparable` | Changed suite, context, selection, cohort size or execution controls, including worker limits, seed, snapshot-update mode, provider, model, live/replay mode or treatment. Cancelled runs, incomplete cohorts, and runs that did not verify their declared subject or evidence also qualify. If the suite identity and digest match, conflicting case definitions or an unexpected change in case population limit comparability. Case transitions remain visible without an improvement or regression verdict. |
+| `partially_comparable` | Changed suite, context, selection, cohort size or execution controls, including worker limits, seed, snapshot-update mode, provider, model, live/replay mode or treatment. Cancelled runs, incomplete cohorts, and runs that did not verify their declared subject or evidence also qualify. An inconclusive or unrecorded gate limits comparability. If the suite identity and digest match, conflicting case definitions or an unexpected change in case population limit comparability. Case transitions remain visible without an improvement or regression verdict. |
 | `incompatible` | Different stable suite or subject identity. |
 | `legacy_unverified` | Missing modern suite/definition identity. Aggregate counts and available rows are descriptive. |
 
 `compare` exits 0 when it successfully produces a comparison, including an incompatible comparison. Automation must inspect the eligibility and case transitions. Files must contain saved run data, a baseline envelope, or recognizable legacy run counts. Portable projections and artifact manifests are separate formats. Modern comparisons and baseline creation reject incorrect case or trial identities, contradictory outcome flags and totals that disagree with case observations. Invalid input exits 2. See the [migration guide](MIGRATION.md).
+
+`run_a.verdict` and `run_b.verdict` expose the recorded gates, with `null` when a recognized verdict is unavailable. Check them even when every recorded case is unchanged. `case_change_counts` counts added, removed, changed-definition, outcome-changed and unchanged observations across case IDs and trials. An aggregate-only historical input supplies no case observations. `--summary-only` omits the `cases` array and keeps all other comparison fields and exit behavior. Use the full result to identify individual cases.
 
 The CLI uses a POSIX publication lease for output directories and baseline updates. Readers must verify complete receipts. Shared or hostile filesystems require a controlled runner.

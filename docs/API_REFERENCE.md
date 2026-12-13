@@ -91,10 +91,11 @@ Policy helpers normalize `policy_profile` and `path_policy_profile` values into 
 
 ## `src/eval_core.kujo` — Core Engine
 
-**Exports**: `run_suite`, `compare_runs`, `contract_version`, `shuffle_tests`, `build_dep_graph`, `has_matching_tag`
+**Exports**: `run_suite`, `compare_runs`, `summarize_run_comparison`, `contract_version`
 
 - `run_suite(config_path, options)` — Executes one suite trial and returns the policy verdict. A higher minimum trial count leaves the overall verdict inconclusive while preserving the trial result.
 - `compare_runs(results_a, results_b)` — Compares two runs for regression/improvement
+- `summarize_run_comparison(results_a, results_b)` — Returns the same comparison with counts and verdicts and omits the individual case rows
 - `contract_version()` — Returns `"2.0.0"`
 - `shuffle_tests(arr, seed)` — Fisher-Yates shuffle with LCG PRNG
 - `build_dep_graph(tests)` — Builds dependency map from test definitions

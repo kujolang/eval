@@ -21,7 +21,7 @@
 #   eval report
 #   eval compare
 
-from src.eval_core import run_loaded_suite, compare_runs, index_case_results, check_uses_command_execution, contract_version
+from src.eval_core import run_loaded_suite, compare_runs, summarize_run_comparison, index_case_results, check_uses_command_execution, contract_version
 from src.config import init_config, load_config, load_config_text, default_config_path, KNOWN_CHECKS, lint_config_file, policy_explain_config, canonical_policy_stage, publish_initial_config, order_case_dependencies
 from src.report import save_report_with_options
 from src.snapshot import list_snapshots, delete_snapshot
@@ -1292,7 +1292,14 @@ func command_compare(parsed) {
     right := read_comparison_input(args_list[2], false)
     if left["ok"] == false { print(to_json(left)); exit(2) }
     if right["ok"] == false { print(to_json(right)); exit(2) }
-    comparison := compare_runs(left["data"]["result"], right["data"]["result"])
+    before := left["data"]["result"]
+    after := right["data"]["result"]
+    comparison := {}
+    if get(parsed["flags"], "summary-only", false) == true {
+        comparison = summarize_run_comparison(before, after)
+    } else {
+        comparison = compare_runs(before, after)
+    }
     print(to_json(comparison))
     if comparison["ok"] == false { exit(2) }
 }

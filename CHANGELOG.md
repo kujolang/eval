@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep case transitions visible when an inconclusive or unrecorded gate prevents attributing regressions. Show both recorded gate verdicts and transition counts, and add `compare --summary-only` for compact output.
+- Report additional comparison-context changes alongside changed standard digests.
 - Add presence, absence, and type-only assertions for file and command JSON. Preserve literal spaces inside dotted keys and tokenize dotted selectors with the native matcher.
 - Verify retained history before viewing or appending when the manifest includes checksums, and keep checksums enabled across runs in that directory.
 - Show the recorded gate verdict alongside history counts, and support `report --history --last N` for focused read-only inspection.

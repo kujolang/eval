@@ -1643,6 +1643,93 @@ def comparison_explains_additional_context_changes(d):
     assert comparison.returncode == 0 and result["eligibility"] == "partially_comparable"
     assert "comparison_context" in result["differences"]
 
+
+def comparison_preserves_inconclusive_gate(d):
+    checks = [file_case("control")]
+    teardown = "test ! -e outage"
+    assert d.run(checks, "--output-dir", "before", teardown=teardown)[0].returncode == 0
+    (d.cwd / "present").unlink()
+    (d.cwd / "outage").touch()
+    assert d.run(checks, "--output-dir", "after", teardown=teardown)[0].returncode == 2
+
+    for left, right, verdicts in (
+            ("before", "after", ["pass", "inconclusive"]),
+            ("after", "before", ["inconclusive", "pass"])):
+        process = d.cli("compare", f"{left}/last_run.json", f"{right}/last_run.json")
+        result = json.loads(process.stdout)["data"]
+        assert process.returncode == 0 and result["eligibility"] == "partially_comparable", result
+        assert "inconclusive_gate" in result["differences"]
+        assert not result["regression"] and not result["improvement"]
+        assert [result[f"run_{side}"]["verdict"] for side in ("a", "b")] == verdicts
+        assert result["cases"][0]["change"] == "outcome_changed"
+
+    (d.cwd / "present").touch()
+    assert d.run(checks, "--output-dir", "same-cases", teardown=teardown)[0].returncode == 2
+    result = json.loads(d.cli("compare", "before/last_run.json", "same-cases/last_run.json",
+                              "--summary-only").stdout)["data"]
+    assert result["run_a"]["verdict"] == "pass" and result["run_b"]["verdict"] == "inconclusive"
+    assert result["case_change_counts"]["unchanged"] == 1
+
+
+def comparison_does_not_infer_unrecorded_gates(d):
+    checks = [file_case("control")]
+    assert d.run(checks, "--output-dir", "before")[0].returncode == 0
+    (d.cwd / "present").unlink()
+    assert d.run(checks, "--output-dir", "after")[0].returncode == 1
+    before = "before/last_run.json"
+    published = d.cwd / "after/last_run.json"
+    snapshot = json.loads(published.read_bytes())
+    del snapshot["data"]["gate"]
+    (d.cwd / "missing-gate.json").write_text(json.dumps(snapshot))
+    result = json.loads(d.cli("compare", before, "missing-gate.json").stdout)["data"]
+    assert result["eligibility"] == "partially_comparable", result
+    assert result["run_b"]["verdict"] is None and not result["regression"]
+    assert "unrecorded_gate" in result["differences"]
+    assert result["cases"][0]["after"] == "failed"
+
+
+def comparison_explains_all_context_changes(d):
+    assert d.run([file_case("control")], "--output-dir", "out")[0].returncode == 0
+    snapshot = json.loads(d.read("last_run.json"))
+    for path, context in (("left.json", {"executor_image_sha256": "a" * 64}),
+                          ("right.json", {"environment_sha256": "b" * 64, "executor_image_sha256": "c" * 64})):
+        snapshot["data"]["comparison_context"] = context
+        (d.cwd / path).write_text(json.dumps(snapshot))
+    process = d.cli("compare", "left.json", "right.json")
+    assert process.returncode == 0
+    assert set(json.loads(process.stdout)["data"]["differences"]) == {
+        "environment_sha256", "comparison_context"}
+
+
+def comparison_summary_keeps_case_counts(d):
+    old = [file_case("first"), file_case("removed", False), file_case("updated"), file_case("same")]
+    assert d.run(old, "--output-dir", "before")[0].returncode == 1
+    (d.cwd / "present").unlink()
+    new = [file_case("first"), file_case("added", False),
+           file_case("updated", False), file_case("same")]
+    assert d.run(new, "--output-dir", "after")[0].returncode == 1
+    args = ("compare", "before/last_run.json", "after/last_run.json")
+    full = d.cli(*args)
+    brief = d.cli(*args, "--summary-only")
+    assert full.returncode == brief.returncode == 0
+    result = json.loads(full.stdout)["data"]
+    compact = json.loads(brief.stdout)["data"]
+    expected = {"added": 1, "removed": 1, "changed_definition": 1,
+                "outcome_changed": 2, "unchanged": 0}
+    assert result.get("case_change_counts") == expected and "cases" not in compact
+    rows = result.pop("cases")
+    assert {change: sum(row["change"] == change for row in rows) for change in expected} == expected
+    assert result == compact
+
+    (d.cwd / "legacy.json").write_text('{"passed":1,"failed":0,"total":1}')
+    legacy = d.cli("compare", "legacy.json", "legacy.json", "--summary-only")
+    assert legacy.returncode == 0
+    data = json.loads(legacy.stdout)["data"]
+    assert data["eligibility"] == "legacy_unverified"
+    assert data["run_a"]["verdict"] is None and data["run_b"]["verdict"] is None
+    assert all(count == 0 for count in data["case_change_counts"].values())
+    assert d.cli("compare", "missing.json", "legacy.json", "--summary-only").returncode == 2
+
 def comparison_respects_unverified_bound_evidence(d):
     (d.cwd / "subject").write_text("candidate")
     options = identity(d, subject_path="subject")
@@ -2791,7 +2878,10 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           required_groups_count_cases_once, dry_plan_applies_guardrails,
           public_suite_api_enforces_minimum_trials, comparison_respects_execution_workers,
           comparison_respects_unverified_bound_evidence, comparison_reconciles_matching_suite_definitions,
-          comparison_explains_additional_context_changes, environment_assertions_keep_values_private,
+          comparison_explains_additional_context_changes, comparison_preserves_inconclusive_gate,
+          comparison_does_not_infer_unrecorded_gates, comparison_explains_all_context_changes,
+          comparison_summary_keeps_case_counts,
+          environment_assertions_keep_values_private,
           structured_stdout_survives_evidence_redaction, json_assertions_distinguish_missing_evidence,
           glob_preserves_literal_metacharacters, json_pointer_addresses_portable_artifacts,
           json_pointer_rejects_invalid_selectors, json_value_evidence_can_be_withheld,

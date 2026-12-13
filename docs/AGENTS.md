@@ -8,7 +8,7 @@
 6. Use `run` in a new output directory. Select the [strict evidence policy](ASSURANCE.md) for release-critical gates. Capture failed, skipped, blocked and inconclusive outcomes.
 7. When a fixture or baseline must change, preserve the earlier definition and outcome. Compare before and after against the same corrected oracle when possible.
 8. Preserve trial and attempt evidence, keep replay separate from live inference, and report unknown measures as unknown.
-9. Verify the receipt and use a separate oracle or consumer for decisions. Inspect `compare.eligibility` before attributing a case change to the candidate.
+9. Verify the receipt and use a separate oracle or consumer for decisions. Use `compare --summary-only` to inspect eligibility, recorded gate verdicts and case change counts. Inspect the full case rows before attributing a case change to the candidate.
 10. State exactly what the retained checks establish. A narrow passing oracle supports a narrow claim.
 
 [Result and policy reference](ASSURANCE.md), [external evaluator](EVALUATOR_EXTENSION.md), [migration](MIGRATION.md).
