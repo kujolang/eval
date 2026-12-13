@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Support exact added, removed, and modified path expectations for directory comparisons. Preserve literal whitespace in directory filename checks and reject non-string patterns.
+- Add JSON output to `diff` and `snapshots`. JSON diff distinguishes changed files from unavailable observations.
+- Prevent shell export from replacing its source suite, including when the paths are aliases.
 - Reject invalid custom output-redaction rules before evaluating a suite or launching a direct command. Classify malformed file regex assertions as invalid input. Pin Kujo 1.10.0 for regex diagnostics.
 - Support JSON Pointer selectors for file, inline, and stdout value checks, including whole-document comparisons and literal punctuation in keys. Add opt-in redaction of compared values.
 - Keep assertion outcomes stable when values, paths, and patterns contain text resembling evaluator diagnostics. Detect missing artifact inputs earlier during lint.

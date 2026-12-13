@@ -88,6 +88,38 @@ export func redaction_patterns_error(patterns, field) {
 	return ""
 }
 
+export func directory_change_expectation(value) {
+	if type(value) != "dict" { return make_result(false, "expected_changes must be an object", {}) }
+	for group in keys(value) {
+		if !contains(["added", "removed", "modified"], group) {
+			return make_result(false, "expected_changes accepts only added, removed, and modified", {})
+		}
+	}
+	changes := {}
+	seen := {}
+	for group in ["added", "removed", "modified"] {
+		paths := get(value, group, [])
+		field := "expected_changes." + group
+		if type(paths) != "array" || len(paths) > 10000 {
+			return make_result(false, field + " must be an array of up to 10000 relative paths", {})
+		}
+		for path in paths {
+			if type(path) != "string" { return make_result(false, field + " requires relative path strings", {}) }
+			for segment in split(path, "/") {
+				if segment == "" || segment == "." || segment == ".." {
+					return make_result(false, field + " requires relative paths without empty, '.' or '..' segments", {})
+				}
+			}
+			if has_key(seen, path) == 1 {
+				return make_result(false, "expected_changes paths must be unique across all groups", {})
+			}
+			seen[path] := true
+		}
+		changes[group] := sort(paths)
+	}
+	return make_result(true, "", changes)
+}
+
 export func normalize_dict(value) {
 	if type(value) == "dict" {
 		return value

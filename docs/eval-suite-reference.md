@@ -335,12 +335,15 @@ Snapshot filenames retain ASCII letters, digits, periods, underscores, and hyphe
 |-------|------|----------|-------------|
 | `dir_a` | string | Yes | First directory to compare |
 | `dir_b` | string | Yes | Second directory to compare |
+| `expected_changes` | object | No | Exact relative paths in `added`, `removed`, and `modified`. Omitted groups are empty. |
 
 Eval compares the trees recursively, including empty directories, entry types, regular-file sizes, and SHA-256 digests. Difference lists contain sorted paths relative to each root. A tree with unreadable entries, symbolic links, more than 10,000 entries, or more than 256 MiB of file data produces an evaluator error. Run the comparison against a stable tree.
 
+By default the trees must be identical. To verify a known set of edits, add `"expected_changes": {"modified": ["manifest.json"], "added": ["assets", "assets/theme.css"]}` to the parameters. Additions exist only in `dir_b` and removals exist only in `dir_a`. An entry that exists in both trees with different contents or a different type is modified. A new directory and its children each count as entries. Specify each path once, using forward slashes. Missing or unexpected changes fail the assertion.
+
 ### `directory_contains`
 
-Use `dir` for the directory, optional `pattern` for a case-sensitive filename substring, and optional `min_files` for the minimum number of matches (default 1). Only direct regular files count. Subdirectories and symbolic links do not count. An incomplete listing produces an evaluator error.
+Use `dir` for the directory, optional `pattern` for a case-sensitive filename substring, and optional `min_files` for the minimum number of matches (default 1). Whitespace in a pattern is literal. Omit the pattern or use an empty string to count all direct regular files. Subdirectories and symbolic links do not count. An incomplete listing produces an evaluator error.
 
 ### HTTP, timing, and line counts
 

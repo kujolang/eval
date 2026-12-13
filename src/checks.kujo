@@ -10,7 +10,7 @@
 #
 # The public check inventory is in KNOWN_CHECKS() in src/config.kujo.
 
-from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result, json_expectation_error, json_shape_keys_error, json_shape_csv_keys, redaction_patterns_error, valid_regex_pattern
+from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result, json_expectation_error, json_shape_keys_error, json_shape_csv_keys, redaction_patterns_error, valid_regex_pattern, directory_change_expectation
 
 # ---------------------------------------------------------------------------
 # Shell command execution helper
@@ -1373,6 +1373,16 @@ func collect_directory_evidence(root) {
 	return make_result(true, "", entries)
 }
 
+func unmatched_change_paths(paths, reference) {
+	index := {}
+	for path in reference { index[path] := true }
+	unmatched := []
+	for path in paths {
+		if has_key(index, path) == 0 { unmatched = push(unmatched, path) }
+	}
+	return unmatched
+}
+
 export func check_directory_diff(params) {
 	dir_a := normalize_string(dict_get_or(params, "dir_a", ""), "")
 	dir_b := normalize_string(dict_get_or(params, "dir_b", ""), "")
@@ -1381,6 +1391,14 @@ export func check_directory_diff(params) {
 
 	if dir_a == "" || dir_b == "" {
 		return classified_check_error("directory_diff", "Both dir_a and dir_b must be specified", roots, "invalid_input")
+	}
+	expected := null
+	if has_key(params, "expected_changes") == 1 {
+		expectation := directory_change_expectation(params["expected_changes"])
+		if !expectation["ok"] {
+			return classified_check_error("directory_diff", expectation["error"], roots, "invalid_input")
+		}
+		expected = expectation["data"]
 	}
 
 	for directory in [dir_a, dir_b] {
@@ -1412,6 +1430,27 @@ export func check_directory_diff(params) {
 		if has_key(left, relative) == 0 { only_in_b = push(only_in_b, relative) }
 	}
 	details := {...roots, "only_in_a": only_in_a, "only_in_b": only_in_b, "different": different}
+	if expected != null {
+		details["expected_changes"] := expected
+		observed := {"added": only_in_b, "removed": only_in_a, "modified": different}
+		if observed == expected { return make_check_success("directory_diff", "Directory changes match expectations", details) }
+		missing := {}
+		unexpected := {}
+		missing_count := 0
+		unexpected_count := 0
+		for group in ["added", "removed", "modified"] {
+			missing_paths := unmatched_change_paths(expected[group], observed[group])
+			unexpected_paths := unmatched_change_paths(observed[group], expected[group])
+			missing[group] := missing_paths
+			unexpected[group] := unexpected_paths
+			missing_count = missing_count + len(missing_paths)
+			unexpected_count = unexpected_count + len(unexpected_paths)
+		}
+		details["missing_changes"] := missing
+		details["unexpected_changes"] := unexpected
+		return failed_assertion("directory_diff", "Directory changes differ from expectations (" +
+			to_string(missing_count) + " missing, " + to_string(unexpected_count) + " unexpected)", details)
+	}
 	if len(only_in_a) == 0 && len(only_in_b) == 0 && len(different) == 0 {
 		return make_check_success("directory_diff", "Directories are identical", details)
 	}
@@ -1983,7 +2022,10 @@ export func check_file_line_count(params) {
 
 export func check_directory_contains(params) {
 	dir := normalize_string(dict_get_or(params, "dir", ""), "")
-	pattern := normalize_string(dict_get_or(params, "pattern", ""), "")
+	pattern := get(params, "pattern", "")
+	if type(pattern) != "string" {
+		return classified_check_error("directory_contains", "pattern must be a string", {"dir": dir}, "invalid_input")
+	}
 	min_files := normalize_int(dict_get_or(params, "min_files", 1), -1)
 	if dir == "" || min_files < 0 {
 		return classified_check_error("directory_contains", "Directory and a nonnegative min_files are required",

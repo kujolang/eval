@@ -207,6 +207,34 @@
             }
           }
         },
+        "allOf": [
+          {
+            "if": { "properties": { "check": { "const": "directory_diff" } } },
+            "then": {
+              "properties": {
+                "params": {
+                  "properties": {
+                    "expected_changes": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "added": { "$ref": "#/definitions/directoryChangePaths" },
+                        "removed": { "$ref": "#/definitions/directoryChangePaths" },
+                        "modified": { "$ref": "#/definitions/directoryChangePaths" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": { "properties": { "check": { "const": "directory_contains" } } },
+            "then": {
+              "properties": { "params": { "properties": { "pattern": { "type": "string" } } } }
+            }
+          }
+        ],
         "properties": {
           "id": { "type": "string", "minLength": 1 },
           "requirement": { "enum": ["mandatory", "optional", "informational"] },
@@ -278,6 +306,13 @@
     }
   },
   "definitions": {
+    "directoryChangePaths": {
+      "type": "array",
+      "maxItems": 10000,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1},
+      "description": "Exact relative entry paths separated by slashes. Paths must be unique across change groups."
+    },
     "redactionPatterns": {
       "type": "array",
       "items": {"type": "string", "minLength": 1},

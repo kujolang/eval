@@ -140,6 +140,12 @@ bash scripts/generate_command_inventory.sh --check
 
 ## Key Contracts
 
+Use `kujo run main.kujo diff <file-a> <file-b> --json` to get both SHA-256 digests and byte sizes. Exit 0 means identical bytes, exit 1 means the files differ, and exit 2 means the comparison could not be completed. A completed comparison returns `ok: true` and its conclusion is in `data.outcome`. Text mode retains its existing exit codes.
+
+Use `kujo run main.kujo snapshots --snapshot-dir <dir> --json` to list snapshot filenames in `data.snapshots` and count them in `data.count`. An unavailable directory exits 1 with an error envelope.
+
+Shell export requires a destination distinct from the suite being read. It continues to write the selected raw commands as a shell script. Use `run` when you need assertions, lifecycle hooks, policy enforcement, and retained evidence.
+
 - **Result envelope**: `{ok: bool, error: string, data: {}}` — v2.0.0
 - **Check result**: `data.check`, `data.message`, `data.details`
 - **All modules export** `describe_*_module()` at contract v2.0.0

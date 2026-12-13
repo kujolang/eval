@@ -31,7 +31,7 @@ DEFAULT_HISTORY_RETENTION_RUNS := 200
 DEFAULT_AUX_ARTIFACT_RETENTION_FILES := 25
 DEFAULT_PARALLEL_WORKERS := 1
 
-from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error, json_shape_keys_error, json_shape_csv_keys, acceptance_policy_error, redaction_patterns_error
+from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error, json_shape_keys_error, json_shape_csv_keys, acceptance_policy_error, redaction_patterns_error, directory_change_expectation
 
 func is_known_policy_profile(profile_name) {
 	if profile_name == "strict-ci" || profile_name == "local-dev" || profile_name == "release-gate" {
@@ -714,6 +714,17 @@ export func lint_config_file(config_path) {
 				}
 			}
 
+			if check_type == "directory_diff" && has_key(params, "expected_changes") == 1 {
+				expectation := directory_change_expectation(params["expected_changes"])
+				if !expectation["ok"] {
+					diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_DIRECTORY_CHANGES",
+						"tests[" + to_string(ti) + "].params.expected_changes", expectation["error"], "List exact relative paths under added, removed, or modified.")
+				}
+			}
+			if check_type == "directory_contains" && type(get(params, "pattern", "")) != "string" {
+				diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_DIRECTORY_PATTERN",
+					"tests[" + to_string(ti) + "].params.pattern", "pattern must be a string", "Supply a literal filename substring.")
+			}
 			if check_type == "json_matches_shape" || check_type == "stdout_json_matches_shape" {
 				problem := json_shape_keys_error(get(params, "required_keys", []))
 				if problem != "" {
