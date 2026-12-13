@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Verify retained history before viewing or appending when the manifest includes checksums, and keep checksums enabled across runs in that directory.
+- Show the recorded gate verdict alongside history counts, and support `report --history --last N` for focused read-only inspection.
 - Expand dry-run plans with effective paths, requested trials, coverage ceilings, known acceptance blockers, and optional per-case selection reasons.
 - Support exact added, removed, and modified path expectations for directory comparisons. Preserve literal whitespace in directory filename checks and reject non-string patterns.
 - Add JSON output to `diff` and `snapshots`. JSON diff distinguishes changed files from unavailable observations.

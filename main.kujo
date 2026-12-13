@@ -375,7 +375,7 @@ func manifest_entry_path(path) {
     return path_absolute(parent) + "/" + basename(path)
 }
 
-func verify_artifact_manifest_payload(manifest_path, retained_paths, legacy_optional_path) {
+func verify_artifact_manifest_payload(manifest_path, retained_paths, legacy_optional_path, retained_bytes) {
     if path_exists(manifest_path) == false {
         return make_result(false, "Manifest file not found: " + manifest_path, {"path": manifest_path})
     }
@@ -436,7 +436,12 @@ func verify_artifact_manifest_payload(manifest_path, retained_paths, legacy_opti
             verify_path = retained_paths[absolute]
             retained_digests[verify_path] := expected
         }
-        if hash_artifact_file(verify_path) != expected { failed_paths = push(failed_paths, path) }
+        observed := ""
+        if has_key(retained_bytes, verify_path) == 1 {
+            bytes := retained_bytes[verify_path]
+            if bytes != null { observed = sha256(bytes) }
+        } else { observed = hash_artifact_file(verify_path) }
+        if observed != expected { failed_paths = push(failed_paths, path) }
     }
     if retained_only {
         for absolute in keys(retained_paths) {
@@ -605,12 +610,29 @@ func print_saved_report(report, format) {
 
 func load_history(output_dir) {
     path := output_dir + "/history.json"
-    if !path_exists(path) { return make_result(true, "", {"entries": []}) }
-    try {
-        history := parse_json(read_file_beneath(output_dir, "history.json", 8388608))
-        if type(history) == "array" { return make_result(true, "", {"entries": history}) }
-    } except err {}
-    return make_result(false, "Cannot read history.json: expected an array up to 8 MiB in " + output_dir, {})
+    bytes := null
+    history := []
+    if path_exists(path) {
+        try {
+            bytes = read_file_beneath(output_dir, "history.json", 8388608)
+            history = parse_json(bytes)
+        } except err { history = null }
+        if type(history) != "array" {
+            return make_result(false, "Cannot read history.json: expected an array up to 8 MiB in " + output_dir, {})
+        }
+    }
+    checksummed := false
+    manifest := output_dir + "/artifact-manifest.json"
+    if path_exists(manifest) {
+        retained := {}
+        retained[manifest_entry_path(path)] := path
+        observations := {}
+        observations[path] := bytes
+        previous := verify_artifact_manifest_payload(manifest, retained, "", observations)
+        if !previous["ok"] { return previous }
+        checksummed = previous["data"]["checksummed"]
+    }
+    return make_result(true, "", {"entries": history, "checksummed": checksummed})
 }
 
 func strict_output_in_use(config, output_dir) {
@@ -716,6 +738,7 @@ func command_run(parsed, as_report, config_load_result) {
         prior_history := load_history(output_dir)
         if prior_history["ok"] == false { print(to_json(prior_history)); exit(2) }
         history = prior_history["data"]["entries"]
+        manifest_checksums_enabled = manifest_checksums_enabled || prior_history["data"]["checksummed"]
     }
 
     only_failed_names := []
@@ -985,10 +1008,24 @@ func command_report(parsed) {
                 exit(2)
             }
         }
+        limit := 0
+        if has_key(flags, "last") == 1 {
+            limit = normalize_int(flags["last"], 0)
+            if limit < 1 {
+                print(to_json(make_result(false, "--last must be a positive integer", {})))
+                exit(2)
+            }
+        }
         history_result := load_history(output_dir)
-        if history_result["ok"] == false { print(to_json(history_result)); exit(2) }
-        if get(flags, "json_output", false) == true { print(to_json(history_result)); return }
+        if !history_result["ok"] { print(to_json(history_result)); exit(2) }
         history := history_result["data"]["entries"]
+        total_entries := len(history)
+        data := {"entries": history}
+        if limit > 0 {
+            history = slice(history, max(0, total_entries - limit), total_entries)
+            data = {"entries": history, "total_entries": total_entries}
+        }
+        if get(flags, "json_output", false) == true { print(to_json(make_result(true, "", data))); return }
         if len(history) == 0 {
             print("No history entries found. Run a suite first.")
             return
@@ -997,15 +1034,18 @@ func command_report(parsed) {
         for entry in history {
             if type(entry) == "dict" {
                 name := normalize_string(get(entry, "suite_name", ""), "?")
+                verdict := get(dict_get_or(entry, "gate", {}), "verdict", "")
+                verdict_label := "verdict unavailable"
+                if contains(["pass", "fail", "inconclusive"], verdict) { verdict_label = verdict }
                 passed := get(entry, "passed", null)
                 total := get(entry, "total", null)
                 if type(passed) == "int" && type(total) == "int" && passed >= 0 && total >= passed {
                     rate := percent(passed, total)
                     label := "n/a"
                     if rate != null { label = to_string(rate) + "%" }
-                    print_kv(name, to_string(passed) + "/" + to_string(total) + " (" + label + ")")
+                    print_kv(single_line(name), to_string(passed) + "/" + to_string(total) + " (" + label + ") [" + verdict_label + "]")
                 } else {
-                    print_kv(name, "counts unavailable")
+                    print_kv(single_line(name), "counts unavailable [" + verdict_label + "]")
                 }
             }
         }
@@ -1068,7 +1108,7 @@ func command_report(parsed) {
         for path in [last_run_path, history_path, evaluation_result_path, receipt_file] {
             retained_paths[manifest_entry_path(path)] := path
         }
-        previous := verify_artifact_manifest_payload(manifest_path_target, retained_paths, receipt_file)
+        previous := verify_artifact_manifest_payload(manifest_path_target, retained_paths, receipt_file, {})
         if previous["ok"] == false {
             print(to_json(previous))
             exit(1)
@@ -1407,7 +1447,7 @@ func command_verify_manifest(parsed) {
     output_dir := normalize_string(dict_get_or(flags, "output-dir", ""), "./eval_results")
     manifest_path := normalize_string(dict_get_or(flags, "manifest", ""), output_dir + "/artifact-manifest.json")
 
-    result := verify_artifact_manifest_payload(manifest_path, null, "")
+    result := verify_artifact_manifest_payload(manifest_path, null, "", {})
     json_output := bool_flag(dict_get_or(flags, "json_output", false), false)
     if json_output {
         print(to_json(result))
@@ -1743,6 +1783,11 @@ if len(parsed["positionals"]) > 0 {
 if subcommand == "" {
     print_help()
     exit(0)
+}
+
+if has_key(parsed["flags"], "last") == 1 && (subcommand != "report" || !get(parsed["flags"], "history", false)) {
+    print(to_json(make_result(false, "--last requires report --history", {})))
+    exit(2)
 }
 
 positional_limits := {"init": 0, "run": 1, "report": 1, "compare": 2, "baseline": 2,

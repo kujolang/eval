@@ -31,6 +31,10 @@ For `run` and its summary channel:
 
 A cached report checks that a present receipt binds the saved run, including the run and suite identities, gate, and coverage. If the manifest already has checksums, the report keeps checksums enabled and verifies retained run data, history, the portable result, and any declared receipt before rendering. Cached rendering checks the portable verdict and its counts against the saved run and refreshes the evidence references to the new report and summary. It preserves the evaluation result ID, decision, original timestamps, and receipt bytes. If a retained file fails verification, restore it from trusted evidence or explicitly run the suite again. A cached report does not rerun assertions or revalidate the original subject files. Use `verify-receipt` to check subject and evidence files and recompute coverage and summary counts from the saved cases.
 
+`report --history --last N --json` returns the newest retained entries in their original order and includes `total_entries` before limiting. Without `--last`, it returns the full retained history. Text output shows the recorded gate verdict alongside the counts. Legacy entries without a recorded verdict display `verdict unavailable`.
+
+If the directory has a checksummed manifest, history inspection and live runs verify the retained history bytes against it. Runs in that directory keep checksums enabled. A missing or changed history covered by the manifest is rejected before suite hooks execute. Restore the original bytes from trusted evidence or use a fresh output directory to start new history.
+
 Fresh and cached machine summaries carry the same verdict, outcomes, trial counts, and rates. The compact terminal summary shows the planned and executed assertion rates. The executed rate is `n/a` when no assertions completed.
 
 JUnit and TAP include a synthetic acceptance gate error when the suite failed

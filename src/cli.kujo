@@ -75,6 +75,7 @@ export func print_help() {
     "  --rerun                  Force re-execution (for report command)",
     "  --incremental            Enable incremental report section reuse (report command)",
     "  --history                Show run history instead of generating report",
+    "  --last <N>               Show the latest N entries with report --history",
     "  --filter <pattern>       Run only tests whose name contains pattern",
     "  --exclude <pattern>      Skip tests whose name contains pattern",
     "  --policy-stage <local|ci|release>  Apply stage-specific policy overlays from config",
@@ -107,7 +108,7 @@ export func parse_cli_flags(args) {
         "summary-channel-path", "subject-context", "identity", "sha256", "previous-sha256",
         "manifest", "snapshot-dir", "poll-ms", "max-loops", "filter", "exclude", "policy-stage",
         "tags", "skip-tags", "format", "repeat", "parallel-workers", "parallel_workers", "seed",
-        "output", "shell"]
+        "output", "shell", "last"]
     aliases := {"update-snapshots": "update_snapshots", "json": "json_output",
         "only-failed": "only_failed", "dry-run": "dry_run", "no-color": "no_color"}
     flags := {}

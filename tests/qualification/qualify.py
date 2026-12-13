@@ -1249,6 +1249,49 @@ def history_view_modes_are_explicit(d):
         assert result.returncode == 2 and f"--history cannot be used with {options[0]}" in json.loads(result.stdout)["error"]
     assert (d.output / "history.json").read_bytes() == history_bytes
 
+
+def history_preview_reports_verdicts_and_recent_entries(d):
+    checks = [file_case("passes")]
+    assert d.run(checks, "--output-dir", "out", name="first")[0].returncode == 0
+    assert d.run(checks, "--output-dir", "out", name="second", teardown="false")[0].returncode == 2
+    args = ("report", "--history", "--output-dir", "out")
+    history = (d.output / "history.json").read_bytes()
+    rows = json.loads(history)
+    assert rows[-1]["passed"] == rows[-1]["total"] == 1
+    text = d.cli(*args)
+    assert "second: 1/1 (100%) [inconclusive]" in text.stdout, text.stdout
+    recent = d.cli(*args, "--last", "1", "--json")
+    assert recent.returncode == 0
+    assert json.loads(recent.stdout)["data"] == {"entries": rows[-1:], "total_entries": 2}
+    for opts in (("report", "--last", "1"), ("run", "--last", "1"), (*args, "--last", "0")):
+        rejected = d.cli(*opts)
+        assert rejected.returncode == 2 and "--last" in json.loads(rejected.stdout)["error"]
+    assert (d.output / "history.json").read_bytes() == history
+
+
+def history_view_and_append_verify_retained_checksums(d):
+    checks = [file_case("verification")]
+    run, _ = d.run(checks, "--output-dir", "out", "--artifact-checksums")
+    assert run.returncode == 0
+    history_path = d.output / "history.json"
+    original = history_path.read_bytes()
+    manifest_path = d.output / "artifact-manifest.json"
+    manifest = manifest_path.read_bytes()
+    history_path.write_bytes(b"[]")
+    read = d.cli("report", "--history", "--output-dir", "out", "--last", "1", "--json")
+    assert read.returncode == 2 and "checksum" in json.loads(read.stdout)["error"].lower()
+    attempted, _ = d.run(checks, "--output-dir", "out", setup="touch unexpected")
+    assert attempted.returncode == 2 and not (d.cwd / "unexpected").exists()
+    assert history_path.read_bytes() == b"[]" and manifest_path.read_bytes() == manifest
+    history_path.unlink()
+    assert d.cli("report", "--history", "--output-dir", "out", "--json").returncode == 2
+    history_path.write_bytes(original)
+    recovered, _ = d.run(checks, "--output-dir", "out")
+    assert recovered.returncode == 0 and len(json.loads(history_path.read_bytes())) == 2
+    assert json.loads(manifest_path.read_bytes())["checksums"]["algorithm"] == "sha256"
+    assert d.cli("verify-manifest", "--output-dir", "out", "--json").returncode == 0
+
+
 def file_line_count_preserves_records(d):
     path = d.cwd / "lines.txt"
     check = {"name": "count", "check": "file_line_count", "params": {"path": path.name}}
@@ -1642,6 +1685,7 @@ def keep_unreadable_history(d):
     assert run.returncode == 0
     old_run = (d.output / "last_run.json").read_bytes()
     history = d.output / "history.json"
+    original_history = history.read_bytes()
     corrupt = b'{"unexpected":true}'
     history.write_bytes(corrupt)
     result, _ = d.run([file_case("new")], "--output-dir", "out", setup="touch marker")
@@ -1650,10 +1694,10 @@ def keep_unreadable_history(d):
     assert not (d.cwd / "marker").exists()
     report = d.cli("report", "--history", "--output-dir", "out")
     assert report.returncode == 2 and "history.json" in report.stdout
-    history.write_text("[]")
+    history.write_bytes(original_history)
     result, _ = d.run([file_case("new")], "--output-dir", "out", setup="touch marker")
     assert result.returncode == 0 and (d.cwd / "marker").exists()
-    assert len(json.loads(history.read_text())) == 1
+    assert len(json.loads(history.read_text())) == 2
 
 
 def cached_report_selection(d):
@@ -2668,7 +2712,8 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           literal_text_whitespace, file_patterns_match_exact_observation, reject_invalid_case_thresholds,
           strict_external_bytes_match_bound_artifact, external_oracle_enforces_opt_in_and_optional_fields,
           http_checks_distinguish_oracle_and_transport_errors, snapshot_update_rejects_name_aliases,
-          history_view_modes_are_explicit, file_line_count_preserves_records,
+          history_view_modes_are_explicit, history_preview_reports_verdicts_and_recent_entries,
+          history_view_and_append_verify_retained_checksums, file_line_count_preserves_records,
           authoring_rejects_invalid_dependencies, init_keeps_admitted_definitions, watch_reports_initial_invalid_definition,
           watch_json_is_an_event_stream, acceptance_rejects_unknown_fields,
           required_groups_count_cases_once, dry_plan_applies_guardrails,
