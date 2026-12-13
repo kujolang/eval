@@ -42,3 +42,5 @@ JSON equality checks still accept existing dotted `json_path` values. Use `json_
 Upgrade the Kujo runtime to 1.10.0 or newer before running Eval. Eval now rejects malformed or blank custom redaction rules at suite admission. Correct the indexed rule or remove it if it was unused. A malformed `file_matches_regex` expression produces `invalid_input` instead of an assertion mismatch.
 
 `directory_contains` treats leading and trailing spaces in `pattern` as part of the filename substring. Remove spaces that were only for formatting. Omit `pattern` or use an empty string to count all direct regular files. Non-string patterns now produce `invalid_input`.
+
+Dotted JSON selectors preserve spaces inside each segment after trimming the complete selector. Remove spaces that were only for formatting. Use JSON Pointer when the first or last key itself includes whitespace at the edge of the selector.

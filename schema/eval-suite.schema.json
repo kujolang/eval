@@ -186,10 +186,22 @@
         "then": {
           "properties": {
             "params": {
-              "required": ["expected"],
               "oneOf": [
                 { "required": ["json_path"] },
                 { "required": ["json_pointer"] }
+              ],
+              "allOf": [
+                {
+                  "oneOf": [
+                    { "required": ["expected"], "not": { "required": ["expected_present"] } },
+                    {
+                      "required": ["expected_present"],
+                      "not": { "anyOf": [{ "required": ["expected"] }, { "required": ["tolerance"] }] },
+                      "if": { "properties": { "expected_present": { "const": false } } },
+                      "then": { "not": { "required": ["expected_type"] } }
+                    }
+                  ]
+                }
               ],
               "properties": {
                 "json_path": { "type": "string", "minLength": 1 },
@@ -202,6 +214,10 @@
                   "type": "boolean",
                   "default": false,
                   "description": "Withhold compared values from result evidence. For command checks, also withhold the command and policy diagnostics."
+                },
+                "expected_present": {
+                  "type": "boolean",
+                  "description": "Require a selected value to exist, or require its final property or array index to be absent."
                 }
               }
             }

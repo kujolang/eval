@@ -2115,6 +2115,78 @@ def json_pointer_rejects_invalid_selectors(d):
     assert run.returncode == 1 and data["outcomes"]["failed"] == len(checks)
 
 
+
+def json_presence_distinguishes_null_absence_and_bad_traversal(d):
+    document = '{"records":{"present":null,"flag":false},"items":[null],"scalar":10}'
+    (d.cwd / "observation.json").write_text(document)
+    selectors = [
+        ({"json_pointer": "/records/present"}, True, "passed"),
+        ({"json_path": "records.flag"}, True, "passed"),
+        ({"json_pointer": "/records/present"}, False, "failed"),
+        ({"json_pointer": "/records/absent"}, False, "passed"),
+        ({"json_path": "records.absent"}, True, "failed"),
+        ({"json_path": "items[1]"}, False, "passed"),
+        ({"json_pointer": "/items/01"}, False, "failed"),
+        ({"json_pointer": "/scalar/child"}, False, "failed"),
+        ({"json_pointer": "/missing_parent/child"}, False, "failed"),
+        ({"json_pointer": ""}, True, "passed"),
+    ]
+    checks = []
+    for check, source in (("json_value_equals", {"path": "observation.json"}),
+                          ("command_stdout_json_path_equals", {"command": "cat observation.json"})):
+        for i, (locator, expected, _) in enumerate(selectors):
+            checks.append({"name": f"{check} {i}", "check": check,
+                           "params": {**source, **locator, "expected_present": expected}})
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 1
+    rows = data["test_results"]
+    assert [r["outcome"] for r in rows] == [x[2] for x in selectors] * 2
+    assert rows[0]["details"]["present"] is True and rows[3]["details"]["present"] is False
+    assert all("actual" not in r["details"] and "expected" not in r["details"] for r in rows)
+    assert d.cli("lint", str(d.path), "--json").returncode == 0
+    for body, assertion, status in ((document, {"expected_present": True, "expected_type": "null"}, 0),
+                                    (document, {"expected_present": True, "expected_type": "string"}, 1),
+                                    ("{", {"expected_present": False}, 1)):
+        check = {"name": "presence", "check": "json_value_equals",
+                 "params": {"json": body, "json_pointer": "/records/present", **assertion}}
+        assert d.run([check], "--output-dir", "out")[0].returncode == status
+
+
+def json_presence_rejects_conflicting_expectations(d):
+    invalid = [
+        {"expected_present": "true"}, {"expected_present": None},
+        {"expected_present": False, "expected": None},
+        {"expected_present": False, "expected_type": "null"},
+        {"expected_present": False, "tolerance": 0},
+    ]
+    checks = [{"name": str(i), "check": "command_stdout_json_path_equals",
+               "params": {"command": "touch unexpected", "json_pointer": "/value", **params}}
+              for i, params in enumerate(invalid)]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 2 and data["outcomes"]["invalid_input"] == len(checks)
+    assert not (d.cwd / "unexpected").exists()
+    assert d.cli("lint", str(d.path), "--json").returncode == 1
+
+
+def dotted_json_selector_keeps_key_whitespace(d):
+    document = json.dumps({"root": {" key ": {"value": "padded"}, "key": {"value": "plain"}}})
+    checks = [{"name": name, "check": "json_value_equals",
+               "params": {"json": document, "json_path": locator, "expected": expected}}
+              for name, locator, expected in (
+                  ("padded", "root. key .value", "padded"),
+                  ("plain", "root.key.value", "plain"),
+                  ("false positive control", "root. key .value", "plain"),
+              )]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 1
+    assert [r["outcome"] for r in data["test_results"]] == ["passed", "passed", "failed"]
+    key = "é🌍" * 512
+    check = {"name": "long Unicode selector", "check": "json_value_equals",
+             "params": {"json": json.dumps({"root": {key: [True]}}),
+                        "json_path": f"root.{key}[0]", "expected": True}}
+    assert d.run([check], "--output-dir", "out")[0].returncode == 0
+
+
 def json_value_evidence_can_be_withheld(d):
     actual = "synthetic-observed-value"
     mismatch = "synthetic-expected-value"
@@ -2723,6 +2795,8 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           structured_stdout_survives_evidence_redaction, json_assertions_distinguish_missing_evidence,
           glob_preserves_literal_metacharacters, json_pointer_addresses_portable_artifacts,
           json_pointer_rejects_invalid_selectors, json_value_evidence_can_be_withheld,
+          json_presence_distinguishes_null_absence_and_bad_traversal, json_presence_rejects_conflicting_expectations,
+          dotted_json_selector_keeps_key_whitespace,
           invalid_artifact_definitions_are_classified, diagnostics_do_not_change_assertion_outcomes,
           command_policy_token_whitespace, redaction_policy_rejects_invalid_patterns,
           regular_expression_failure_has_typed_outcome, directory_change_expectations,

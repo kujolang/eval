@@ -188,8 +188,20 @@ export func describe_common_module() {
 
 
 export func json_expectation_error(params) {
-	if type(params) != "dict" || has_key(params, "expected") == 0 {
+	if type(params) != "dict" {
 		return "JSON assertion requires an explicit expected value"
+	}
+	if has_key(params, "expected_present") == 1 {
+		present := params["expected_present"]
+		if type(present) != "bool" { return "expected_present must be a boolean" }
+		if has_key(params, "expected") == 1 || has_key(params, "tolerance") == 1 {
+			return "expected_present cannot be combined with expected or tolerance"
+		}
+		if !present && has_key(params, "expected_type") == 1 {
+			return "expected_type requires expected_present to be true"
+		}
+	} else if has_key(params, "expected") == 0 {
+		return "JSON assertion requires an explicit expected value or expected_present"
 	}
 	if has_key(params, "tolerance") == 1 {
 		tolerance := params["tolerance"]

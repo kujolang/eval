@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add presence, absence, and type-only assertions for file and command JSON. Preserve literal spaces inside dotted keys and tokenize dotted selectors with the native matcher.
 - Verify retained history before viewing or appending when the manifest includes checksums, and keep checksums enabled across runs in that directory.
 - Show the recorded gate verdict alongside history counts, and support `report --history --last N` for focused read-only inspection.
 - Expand dry-run plans with effective paths, requested trials, coverage ceilings, known acceptance blockers, and optional per-case selection reasons.

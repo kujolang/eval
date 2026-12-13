@@ -752,7 +752,7 @@ export func lint_config_file(config_path) {
 						location = location + ".expected_type"
 						code = "CFG_TEST_EXPECTED_TYPE_INVALID"
 					}
-					diagnostics = append_lint_diagnostic(diagnostics, code, location, problem, "Supply expected, choose json_path or json_pointer, and check optional parameter types.")
+					diagnostics = append_lint_diagnostic(diagnostics, code, location, problem, "Supply expected or expected_present, choose json_path or json_pointer, and check optional parameter types.")
 				}
 			}
 		}

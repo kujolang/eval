@@ -1584,105 +1584,21 @@ func failed_assertion(check, message, details) {
 }
 
 func parse_json_path_tokens(json_path) {
-	trimmed := normalize_string(json_path, "")
-	if trimmed == "" {
-		return {
-			"ok": false,
-			"error": "json_path cannot be empty",
-			"tokens": []
-		}
-	}
-
+	// json_expectation_error has already validated the dotted-path grammar.
 	tokens := []
-	current := ""
-	i := 0
-	while i < len(trimmed) {
-		ch := trimmed[i]
-		if ch == "." {
-			if current != "" {
-				tokens = push(tokens, {
-					"kind": "key",
-					"value": current
-				})
-				current = ""
-			}
-		} else if ch == "[" {
-			if current != "" {
-				tokens = push(tokens, {
-					"kind": "key",
-					"value": current
-				})
-				current = ""
-			}
-
-			index_value := ""
-			i := i + 1
-			while i < len(trimmed) && trimmed[i] != "]" {
-				index_value = index_value + trimmed[i]
-				i := i + 1
-			}
-
-			if i >= len(trimmed) {
-				return {
-					"ok": false,
-					"error": "json_path has unterminated array index",
-					"tokens": []
-				}
-			}
-
-			index_int := normalize_int(index_value, -1)
-			if index_int < 0 {
-				return {
-					"ok": false,
-					"error": "json_path contains invalid array index: " + index_value,
-					"tokens": []
-				}
-			}
-
-			tokens = push(tokens, {
-				"kind": "index",
-				"value": index_int
-			})
-		} else {
-			current = current + ch
+	for segment in regex_find_all(json_path, "\\[[0-9]+\\]|[^.\\[\\]]+") {
+		token := {"kind": "key", "value": segment}
+		if starts_with(segment, "[") {
+			index := normalize_int(substring(segment, 1, len(segment) - 1), -1)
+			token = {"kind": "index", "value": index}
 		}
-
-		i := i + 1
+		tokens = push(tokens, token)
 	}
-
-	if current != "" {
-		tokens = push(tokens, {
-			"kind": "key",
-			"value": current
-		})
-	}
-
-	if len(tokens) == 0 {
-		return {
-			"ok": false,
-			"error": "json_path does not contain any addressable tokens",
-			"tokens": []
-		}
-	}
-
-	return {
-		"ok": true,
-		"error": "",
-		"tokens": tokens
-	}
+	return tokens
 }
 
 func resolve_json_path_value(data, json_path) {
-	parsed := parse_json_path_tokens(json_path)
-	if dict_get_or(parsed, "ok", false) == false {
-		return {
-			"ok": false,
-			"error": dict_get_or(parsed, "error", "Invalid json_path"),
-			"value": ""
-		}
-	}
-
-	tokens := dict_get_or(parsed, "tokens", [])
+	tokens := parse_json_path_tokens(json_path)
 	current := data
 	i := 0
 	while i < len(tokens) {
@@ -1690,11 +1606,12 @@ func resolve_json_path_value(data, json_path) {
 		kind := normalize_string(dict_get_or(token, "kind", ""), "")
 
 		if kind == "key" {
-			key_name := normalize_string(dict_get_or(token, "value", ""), "")
+			key_name := token["value"]
 			if type(current) != "dict" || has_key(current, key_name) == 0 {
 				return {
 					"ok": false,
 					"error": "Path not found at key: " + key_name,
+					"missing": (type(current) == "dict" && i == len(tokens) - 1),
 					"value": ""
 				}
 			}
@@ -1712,6 +1629,7 @@ func resolve_json_path_value(data, json_path) {
 				return {
 					"ok": false,
 					"error": "Array index out of range: " + to_string(index_value),
+					"missing": (index_value >= 0 && i == len(tokens) - 1),
 					"value": ""
 				}
 			}
@@ -1750,8 +1668,12 @@ func resolve_json_pointer(data, pointer) {
 				current = current[index]
 				continue
 			}
+			if index >= 0 && i == len(parts) - 1 {
+				return {"ok": false, "missing": true, "error": "No value at JSON Pointer token " + to_string(i)}
+			}
 		}
-		return {"ok": false, "error": "No value at JSON Pointer token " + to_string(i)}
+		return {"ok": false, "error": "No value at JSON Pointer token " + to_string(i),
+			"missing": (type(current) == "dict" && i == len(parts) - 1)}
 	}
 	return {"ok": true, "value": current}
 }
@@ -1771,9 +1693,19 @@ func assert_json_value(check, data, params, details, show_values) {
 		location = details["json_path"]
 		resolved = resolve_json_path_value(data, location)
 	}
-	if !resolved["ok"] {
+	presence_check := has_key(params, "expected_present") == 1
+	if !resolved["ok"] && (!presence_check || !get(resolved, "missing", false)) {
 		details["resolver_error"] := resolved["error"]
 		return failed_assertion(check, "Path not found: " + location, details)
+	}
+	if presence_check {
+		present := resolved["ok"]
+		details["present"] := present
+		details["expected_present"] := params["expected_present"]
+		if present != params["expected_present"] {
+			return failed_assertion(check, "Presence differs from expectation at " + location, details)
+		}
+		if !present { return make_check_success(check, "Value is absent at " + location, details) }
 	}
 	current := resolved["value"]
 	expected_type := to_lower(trim(get(params, "expected_type", "")))
@@ -1782,6 +1714,7 @@ func assert_json_value(check, data, params, details, show_values) {
 		details["actual_type"] := type(current)
 		return failed_assertion(check, "Type assertion failed at " + location, details)
 	}
+	if presence_check { return make_check_success(check, "Value is present at " + location, details) }
 	if !show_values { details["values_redacted"] := true }
 	return compare_json_value(check, current, params, details, location, show_values)
 }
