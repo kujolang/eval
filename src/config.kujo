@@ -31,7 +31,7 @@ DEFAULT_HISTORY_RETENTION_RUNS := 200
 DEFAULT_AUX_ARTIFACT_RETENTION_FILES := 25
 DEFAULT_PARALLEL_WORKERS := 1
 
-from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error, json_shape_keys_error, json_shape_csv_keys, acceptance_policy_error, redaction_patterns_error, directory_change_expectation
+from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error, json_shape_keys_error, json_shape_csv_keys, json_shape_options_error, acceptance_policy_error, redaction_patterns_error, directory_change_expectation
 
 func is_known_policy_profile(profile_name) {
 	if profile_name == "strict-ci" || profile_name == "local-dev" || profile_name == "release-gate" {
@@ -726,6 +726,12 @@ export func lint_config_file(config_path) {
 					"tests[" + to_string(ti) + "].params.pattern", "pattern must be a string", "Supply a literal filename substring.")
 			}
 			if check_type == "json_matches_shape" || check_type == "stdout_json_matches_shape" {
+				options_error := json_shape_options_error(params)
+				if len(keys(options_error)) > 0 {
+					diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_SHAPE_OPTIONS",
+						"tests[" + to_string(ti) + "].params." + options_error["field"], options_error["message"],
+						"Use a property-to-type map and a boolean for allow_extra_keys.")
+				}
 				problem := json_shape_keys_error(get(params, "required_keys", []))
 				if problem != "" {
 					diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_REQUIRED_KEYS",

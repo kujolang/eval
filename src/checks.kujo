@@ -10,7 +10,7 @@
 #
 # The public check inventory is in KNOWN_CHECKS() in src/config.kujo.
 
-from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result, json_expectation_error, json_shape_keys_error, json_shape_csv_keys, redaction_patterns_error, valid_regex_pattern, directory_change_expectation
+from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result, json_expectation_error, json_shape_keys_error, json_shape_csv_keys, json_shape_options_error, redaction_patterns_error, valid_regex_pattern, directory_change_expectation
 
 # ---------------------------------------------------------------------------
 # Shell command execution helper
@@ -1153,6 +1153,32 @@ export func check_output_does_not_contain(params) {
 	return make_check_error("output_does_not_contain", "Output contains unexpected text", details)
 }
 
+func inspect_json_shape(data, required_keys, required_types, collect_extra) {
+	required_index := {}
+	missing_keys := []
+	for key in required_keys {
+		required_index[key] := true
+		if has_key(data, key) == 0 { missing_keys = push(missing_keys, key) }
+	}
+	type_mismatches := []
+	for key in keys(required_types) {
+		if has_key(data, key) == 0 {
+			if has_key(required_index, key) == 0 { missing_keys = push(missing_keys, key) }
+		} else if !value_matches_expected_json_type(data[key], required_types[key]) {
+			mismatch := {"key": key, "expected_type": required_types[key], "actual_type": type(data[key])}
+			type_mismatches = push(type_mismatches, mismatch)
+		}
+		required_index[key] := true
+	}
+	extra_keys := []
+	if collect_extra {
+		for key in keys(data) {
+			if has_key(required_index, key) == 0 { extra_keys = push(extra_keys, key) }
+		}
+	}
+	return {"missing_keys": missing_keys, "type_mismatches": type_mismatches, "extra_keys": extra_keys}
+}
+
 export func check_json_matches_shape(params) {
 	path := normalize_string(dict_get_or(params, "path", ""), "")
 	shape := get(params, "shape", "")
@@ -1164,6 +1190,10 @@ export func check_json_matches_shape(params) {
 	problem := json_shape_keys_error(required_keys)
 	if problem != "" {
 		return classified_check_error("json_matches_shape", problem, {}, "invalid_input")
+	}
+	options_error := json_shape_options_error(params)
+	if has_key(options_error, "field") == 1 {
+		return classified_check_error("json_matches_shape", options_error["message"], {}, "invalid_input")
 	}
 	if len(required_keys) == 0 && expected_shape != "" {
 		parsed := json_shape_csv_keys(expected_shape)
@@ -1205,39 +1235,29 @@ export func check_json_matches_shape(params) {
 		return failed_assertion("json_matches_shape", "JSON root must be an object for shape matching", {"path": path, "shape": expected_shape, "actual_type": type(data)})
 	}
 
-	if len(required_keys) == 0 {
+	required_types := get(params, "required_types", {})
+	allow_extra := get(params, "allow_extra_keys", true)
+	if len(required_keys) == 0 && len(keys(required_types)) == 0 && allow_extra {
 		return make_check_success("json_matches_shape", "No shape requirements specified (trivially passes)", {"path": path, "matched": true})
 	}
 
-	required_index := {}
-	missing_keys := []
-	for key in required_keys {
-		required_index[key] := true
-		if has_key(data, key) == 0 { missing_keys = push(missing_keys, key) }
-	}
-	extra_keys := []
-	for data_key in keys(data) {
-		if has_key(required_index, data_key) == 0 { extra_keys = push(extra_keys, data_key) }
+	observation := inspect_json_shape(data, required_keys, required_types, true)
+	details := {"path": path, "required_keys": required_keys, "missing_keys": observation["missing_keys"],
+		"extra_keys": observation["extra_keys"], "matched": true}
+	if has_key(params, "required_types") == 1 {
+		details["required_types"] := required_types
+		details["type_mismatches"] := observation["type_mismatches"]
 	}
 
-	if len(missing_keys) > 0 {
-		msg := "Missing required keys: " + join(missing_keys, ", ")
-		return failed_assertion("json_matches_shape", msg, {
-			"path": path,
-			"required_keys": required_keys,
-			"missing_keys": missing_keys,
-			"extra_keys": extra_keys,
-			"matched": false
-		})
+	message := ""
+	if len(observation["missing_keys"]) > 0 { message = "Missing required keys: " + join(observation["missing_keys"], ", ") }
+	else if len(observation["type_mismatches"]) > 0 { message = "JSON properties have unexpected types" }
+	else if !allow_extra && len(observation["extra_keys"]) > 0 { message = "JSON object contains unexpected keys" }
+	if message != "" {
+		details["matched"] = false
+		return failed_assertion("json_matches_shape", message, details)
 	}
-
-	return make_check_success("json_matches_shape", "JSON matches expected shape", {
-		"path": path,
-		"required_keys": required_keys,
-		"missing_keys": [],
-		"extra_keys": extra_keys,
-		"matched": true
-	})
+	return make_check_success("json_matches_shape", "JSON matches expected shape", details)
 }
 
 export func snapshot_update_requested(value) {
@@ -2099,6 +2119,10 @@ export func check_stdout_json_matches_shape(params) {
 	required_keys := get(params, "required_keys", [])
 	problem := json_shape_keys_error(required_keys)
 	if problem != "" { return classified_check_error("stdout_json_matches_shape", problem, {}, "invalid_input") }
+	options_error := json_shape_options_error(params)
+	if has_key(options_error, "field") == 1 {
+		return classified_check_error("stdout_json_matches_shape", options_error["message"], {}, "invalid_input")
+	}
 	command_policy := command_policy_from_params(params)
 	if command == "" { return classified_check_error("stdout_json_matches_shape", "No command specified", {}, "invalid_input") }
 
@@ -2111,20 +2135,31 @@ export func check_stdout_json_matches_shape(params) {
 		details["exit_code"] := result["exit_code"]
 		return failed_assertion("stdout_json_matches_shape", "Command stdout is not valid JSON", details)
 	}
-	if len(required_keys) == 0 {
+	required_types := get(params, "required_types", {})
+	allow_extra := get(params, "allow_extra_keys", true)
+	if len(required_keys) == 0 && len(keys(required_types)) == 0 && allow_extra {
 		return make_check_success("stdout_json_matches_shape", "No shape requirements (trivially passes)", details)
 	}
 	if type(data) != "dict" {
-		return failed_assertion("stdout_json_matches_shape", "JSON root must be an object when required_keys is set",
-			{"actual_type": type(data), "required_keys": required_keys})
+		details["actual_type"] := type(data)
+		details["required_keys"] := required_keys
+		return failed_assertion("stdout_json_matches_shape", "JSON root must be an object for shape matching", details)
 	}
-	missing_keys := []
-	for key in required_keys {
-		if has_key(data, key) == 0 { missing_keys = push(missing_keys, key) }
+	observation := inspect_json_shape(data, required_keys, required_types, !allow_extra)
+	if has_key(params, "required_types") == 1 {
+		details["required_types"] := required_types
+		details["type_mismatches"] := observation["type_mismatches"]
 	}
-	if len(missing_keys) > 0 {
-		details["missing_keys"] := missing_keys
+	if !allow_extra { details["extra_keys"] := observation["extra_keys"] }
+	if len(observation["missing_keys"]) > 0 {
+		details["missing_keys"] := observation["missing_keys"]
 		return failed_assertion("stdout_json_matches_shape", "Missing required keys in stdout JSON", details)
+	}
+	if len(observation["type_mismatches"]) > 0 {
+		return failed_assertion("stdout_json_matches_shape", "Stdout JSON properties have unexpected types", details)
+	}
+	if len(observation["extra_keys"]) > 0 {
+		return failed_assertion("stdout_json_matches_shape", "Stdout JSON object contains unexpected keys", details)
 	}
 	details["required_keys"] := required_keys
 	return make_check_success("stdout_json_matches_shape", "Stdout JSON matches expected shape", details)

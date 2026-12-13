@@ -187,6 +187,10 @@ export func describe_common_module() {
 }
 
 
+func valid_json_type_name(kind) {
+	return type(kind) == "string" && contains(["string", "number", "int", "float", "bool", "boolean", "array", "object", "dict", "null"], kind)
+}
+
 export func json_expectation_error(params) {
 	if type(params) != "dict" {
 		return "JSON assertion requires an explicit expected value"
@@ -216,7 +220,7 @@ export func json_expectation_error(params) {
 		return "Unsupported expected_type: expected a type name"
 	}
 	kind := to_lower(trim(raw_type))
-	if kind != "" && !contains(["string", "number", "int", "float", "bool", "boolean", "array", "object", "dict", "null"], kind) {
+	if kind != "" && !valid_json_type_name(kind) {
 		return "Unsupported expected_type: " + kind
 	}
 	if type(get(params, "redact_values", false)) != "bool" {
@@ -247,17 +251,33 @@ export func json_shape_keys_error(required_keys) {
 	return ""
 }
 
+export func json_shape_options_error(params) {
+	required_types := get(params, "required_types", {})
+	if type(required_types) != "dict" {
+		return {"field": "required_types", "message": "required_types must map property names to JSON type names"}
+	}
+	for key in keys(required_types) {
+		if !valid_json_type_name(required_types[key]) {
+			return {"field": "required_types", "message": "required_types must use supported JSON type names"}
+		}
+	}
+	if type(get(params, "allow_extra_keys", true)) != "bool" {
+		return {"field": "allow_extra_keys", "message": "allow_extra_keys must be a boolean"}
+	}
+	return {}
+}
+
 export func json_shape_csv_keys(shape) {
 	if type(shape) != "string" { return make_result(false, "shape must be a string", {}) }
-	keys := []
+	properties := []
 	if trim(shape) != "" {
 		for part in split(shape, ",") {
 			key := trim(part)
-			if key != "" { keys = push(keys, key) }
+			if key != "" { properties = push(properties, key) }
 		}
-		if len(keys) == 0 { return make_result(false, "shape must contain a property name", {}) }
+		if len(properties) == 0 { return make_result(false, "shape must contain a property name", {}) }
 	}
-	return make_result(true, "", {"keys": keys})
+	return make_result(true, "", {"keys": properties})
 }
 
 export func acceptance_policy_error(acceptance) {

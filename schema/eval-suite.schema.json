@@ -225,6 +225,29 @@
         },
         "allOf": [
           {
+            "if": { "properties": { "check": { "enum": ["json_matches_shape", "stdout_json_matches_shape"] } } },
+            "then": {
+              "properties": {
+                "params": {
+                  "properties": {
+                    "required_types": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "enum": ["string", "number", "int", "float", "bool", "boolean", "array", "object", "dict", "null"]
+                      },
+                      "description": "Required top-level properties and their JSON value types."
+                    },
+                    "allow_extra_keys": {
+                      "type": "boolean",
+                      "default": true,
+                      "description": "Allow properties outside required_keys, shape, and required_types."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
             "if": { "properties": { "check": { "const": "directory_diff" } } },
             "then": {
               "properties": {

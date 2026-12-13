@@ -2398,6 +2398,77 @@ def structured_stdout_survives_evidence_redaction(d):
     assert observed.encode() not in run.stdout.encode()
     assert all(observed.encode() not in p.read_bytes() for p in d.output.iterdir() if p.is_file())
 
+def typed_json_shape_checks_file_inline_and_command(d):
+    observed = {"id": 2, "": None, "enabled": False, "score": 0.25,
+                "object": {}, "items": [], "message": "private-observation"}
+    (d.cwd / "shape.json").write_text(json.dumps(observed))
+    required_types = {"id": "int", "": "null", "enabled": "boolean",
+                      "score": "number", "object": "object", "items": "array", "message": "string"}
+
+    typed = {"required_keys": ["id"], "required_types": required_types, "allow_extra_keys": False}
+    checks = [
+        {"name": "file", "check": "json_matches_shape", "params": {"path": "shape.json", **typed}},
+        {"name": "inline", "check": "json_matches_shape", "params": {
+            "json": json.dumps({"id": "2", "extra": None}), "required_keys": ["id"],
+            "required_types": {"id": "int", "expected": "null"}, "allow_extra_keys": False}},
+        {"name": "command", "check": "stdout_json_matches_shape", "params": {
+            "command": "cat shape.json", "required_types": {"enabled": "string"}}},
+        {"name": "closed shape", "check": "stdout_json_matches_shape",
+         "params": {"command": "printf '{}'", "allow_extra_keys": False}},
+        {"name": "closed shape requires object", "check": "stdout_json_matches_shape",
+         "params": {"command": "printf '[]'", "allow_extra_keys": False}},
+        {"name": "legacy parse-only", "check": "stdout_json_matches_shape",
+         "params": {"command": "printf '[]'"}},
+        {"name": "inline extra only", "check": "json_matches_shape",
+         "params": {"json": '{"extra":1}', "allow_extra_keys": False}},
+        {"name": "stdout extra only", "check": "stdout_json_matches_shape",
+         "params": {"command": "cat shape.json", "required_types": {"id": "int"}, "allow_extra_keys": False}},
+    ]
+    run, data = d.run(checks, "--output-dir", "out", redact_output_patterns=["private-observation"],
+                      redaction_audit_mode=True)
+    rows = data["test_results"]
+    assert run.returncode == 1 and [row["outcome"] for row in rows] == [
+        "passed", "failed", "failed", "passed", "failed", "passed", "failed", "failed"]
+    assert rows[0]["details"]["required_types"] == required_types
+    mismatch = rows[1]["details"]
+    assert mismatch["missing_keys"] == ["expected"] and mismatch["extra_keys"] == ["extra"]
+    assert mismatch["type_mismatches"] == [{"key": "id", "expected_type": "int", "actual_type": "string"}]
+    command = rows[2]["details"]
+    assert command["stdout_redacted"] and command["redaction_hits"] > 0
+    assert command["type_mismatches"] == [{"key": "enabled", "expected_type": "string", "actual_type": "bool"}]
+    assert rows[4]["details"]["actual_type"] == "array"
+    assert rows[6]["details"]["extra_keys"] == ["extra"]
+    assert set(rows[7]["details"]["extra_keys"]) == observed.keys() - {"id"}
+    assert "private-observation" not in run.stdout
+
+
+def json_shape_rejects_invalid_oracle_before_observation(d):
+    for bad, field in (({"required_types": {"id": "typo"}}, "required_types"),
+                       ({"required_types": []}, "required_types"),
+                       ({"allow_extra_keys": "false"}, "allow_extra_keys")):
+        case = {"name": "invalid", "check": "stdout_json_matches_shape", "params": {
+            "command": "touch marker && printf '{}'", **bad}}
+        run, data = d.run([case], "--output-dir", "out")
+        assert run.returncode == 2 and data["test_results"][0]["outcome"] == "invalid_input"
+        assert not (d.cwd / "marker").exists()
+        lint = d.cli("lint", str(d.path), "--json")
+        assert lint.returncode == 1
+        diagnostic = json.loads(lint.stdout)["data"]["diagnostics"][0]
+        assert diagnostic["location"] == f"tests[0].params.{field}"
+
+
+def json_shape_preserves_command_diagnostics_on_non_object(d):
+    case = {"name": "shape", "check": "stdout_json_matches_shape", "params": {
+        "command": "printf '[\"private-marker\"]'", "required_keys": ["id"]}}
+    run, data = d.run([case], "--output-dir", "out", redact_output_patterns=["private-marker"],
+                      redaction_audit_mode=True)
+    assert run.returncode == 1
+    details = data["test_results"][0]["details"]
+    assert details["actual_type"] == "array" and details["required_keys"] == ["id"]
+    assert details["stdout_redacted"] and details["redaction_hits"] > 0
+    assert "private-marker" not in run.stdout
+
+
 def json_assertions_distinguish_missing_evidence(d):
     checks = [
         {"name": "shape path", "check": "json_matches_shape", "params": {"path": "absent.json"}},
@@ -2882,7 +2953,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           comparison_does_not_infer_unrecorded_gates, comparison_explains_all_context_changes,
           comparison_summary_keeps_case_counts,
           environment_assertions_keep_values_private,
-          structured_stdout_survives_evidence_redaction, json_assertions_distinguish_missing_evidence,
+          structured_stdout_survives_evidence_redaction, typed_json_shape_checks_file_inline_and_command,
+          json_shape_rejects_invalid_oracle_before_observation, json_shape_preserves_command_diagnostics_on_non_object,
+          json_assertions_distinguish_missing_evidence,
           glob_preserves_literal_metacharacters, json_pointer_addresses_portable_artifacts,
           json_pointer_rejects_invalid_selectors, json_value_evidence_can_be_withheld,
           json_presence_distinguishes_null_absence_and_bad_traversal, json_presence_rejects_conflicting_expectations,

@@ -235,16 +235,18 @@ Use `two_files_equal` with `path_a` and `path_b` for exact byte equality. A miss
 
 Environment equality requires an explicit string expectation and compares it exactly. An unset variable fails an empty-string expectation.
 
-### `json_matches_shape`
+### `json_matches_shape` and `stdout_json_matches_shape`
 
-In file and command JSON shape checks, `required_keys` must be an array of non-empty property names. A command with an invalid key specification is rejected before execution.
+Check top-level property presence and types in one observation. Eval rejects invalid shape options before launching a command.
 
 ```json
 {
   "check": "json_matches_shape",
   "params": {
     "path": "./output/data.json",
-    "required_keys": ["id", "name", "status"]
+    "required_keys": ["id"],
+    "required_types": {"name": "string", "status": "string", "duration_ms": "number"},
+    "allow_extra_keys": false
   }
 }
 ```
@@ -253,8 +255,13 @@ In file and command JSON shape checks, `required_keys` must be an array of non-e
 |-------|------|----------|-------------|
 | `path` | string | Conditionally | Path to JSON file (or use `json`) |
 | `json` | string | Conditionally | Inline JSON string (or use `path`) |
+| `command` | string | For stdout | Run one command and parse its complete JSON stdout |
 | `required_keys` | array | No | Required top-level keys |
-| `shape` | string | No | Comma-separated key names (alternative to `required_keys`) |
+| `shape` | string | File or inline only | Comma-separated key names used when `required_keys` is empty |
+| `required_types` | object | No | Map of required property names to types. Use `string`, `number`, `int`, `float`, `bool`/`boolean`, `array`, `object`/`dict`, or `null`. |
+| `allow_extra_keys` | boolean | No | Defaults to `true`. Set `false` to allow only the properties named by the other shape options. With no required properties, this requires `{}`. |
+
+Type requirements imply presence. A null property matches `null`, a missing property fails, and numeric strings fail `number`. Property names in `required_types` are literal. A check records missing properties, type mismatches, or disallowed extra properties without recording compared property values. Use [JSON value assertions](#json_value_equals-and-command_stdout_json_path_equals) for nested properties. With no shape options, the file check accepts JSON objects and the stdout check accepts any valid JSON value.
 
 ### `json_value_equals` and `command_stdout_json_path_equals`
 

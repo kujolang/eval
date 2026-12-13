@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Check required JSON property types and optionally reject extra keys in file, inline, and command JSON. Preserve command redaction diagnostics when stdout is valid JSON with an incompatible root type.
 - Keep case transitions visible when an inconclusive or unrecorded gate prevents attributing regressions. Show both recorded gate verdicts and transition counts, and add `compare --summary-only` for compact output.
 - Report additional comparison-context changes alongside changed standard digests.
 - Add presence, absence, and type-only assertions for file and command JSON. Preserve literal spaces inside dotted keys and tokenize dotted selectors with the native matcher.
