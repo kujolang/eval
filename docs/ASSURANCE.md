@@ -91,7 +91,7 @@ Baselines retain the recorded result and a digest. Replacement requires a prior 
 |---|---|
 | `strictly_comparable` | Matching suite bytes, selection, complete trial counts and declared execution controls. Both runs identify the same subject family and record environment, runtime and oracle digests. Candidate bytes can change. |
 | `compatible` | Matching suite and selection with incomplete subject or environment, runtime and oracle identity. Assess equivalence separately. |
-| `partially_comparable` | Changed suite, context, selection, cohort size or execution controls, including seed, snapshot-update mode, provider, model, live/replay mode or treatment. Cancelled runs and incomplete trial cohorts also qualify. Case transitions remain visible without an improvement or regression verdict. |
+| `partially_comparable` | Changed suite, context, selection, cohort size or execution controls, including worker limits, seed, snapshot-update mode, provider, model, live/replay mode or treatment. Cancelled runs, incomplete cohorts, and runs that did not verify their declared subject or evidence also qualify. If the suite identity and digest match, conflicting case definitions or an unexpected change in case population limit comparability. Case transitions remain visible without an improvement or regression verdict. |
 | `incompatible` | Different stable suite or subject identity. |
 | `legacy_unverified` | Missing modern suite/definition identity. Aggregate counts and available rows are descriptive. |
 

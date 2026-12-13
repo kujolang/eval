@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Limit comparison verdicts when configured worker limits differ, bound evidence failed verification, or matching suite definitions disagree on case observations. Explain changes to additional comparison context digests.
+
 - Reject unrecognized acceptance keys, count each case once per required group, and enforce minimum trial counts through the standalone suite API.
 - Apply the same stage allowlist preflight to dry runs and live execution.
 

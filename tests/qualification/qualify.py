@@ -1439,6 +1439,62 @@ def comparable_trial_provenance(d):
     comparison = json.loads(d.cli("compare", "live/last_run.json", "interrupted.json").stdout)["data"]
     assert comparison["eligibility"] == "partially_comparable" and "trial_completion" in comparison["differences"]
 
+def comparison_respects_execution_workers(d):
+    checks = [file_case("control")]
+    for output, workers in (("serial", "1"), ("parallel", "4")):
+        run, _ = d.run(checks, "--output-dir", output, "--parallel-workers", workers)
+        assert run.returncode == 0
+    comparison = d.cli("compare", "serial/last_run.json", "parallel/last_run.json")
+    result = json.loads(comparison.stdout)["data"]
+    assert comparison.returncode == 0 and result["eligibility"] == "partially_comparable"
+    assert "parallel_workers" in result["differences"]
+
+def comparison_explains_additional_context_changes(d):
+    assert d.run([file_case("control")], "--output-dir", "out")[0].returncode == 0
+    snapshot = json.loads(d.read("last_run.json"))
+    snapshot["data"].setdefault("comparison_context", {})["executor_image_sha256"] = "a" * 64
+    (d.cwd / "other-context.json").write_text(json.dumps(snapshot))
+    comparison = d.cli("compare", "out/last_run.json", "other-context.json")
+    result = json.loads(comparison.stdout)["data"]
+    assert comparison.returncode == 0 and result["eligibility"] == "partially_comparable"
+    assert "comparison_context" in result["differences"]
+
+def comparison_respects_unverified_bound_evidence(d):
+    (d.cwd / "subject").write_text("candidate")
+    options = identity(d, subject_path="subject")
+    checks = [file_case("control")]
+    setup = "if test -f disturb; then rm present; printf changed > subject; fi"
+    run, before = d.run(checks, "--output-dir", "before", *options, setup=setup)
+    assert run.returncode == 0 and before["evidence_verified"]
+    (d.cwd / "disturb").touch()
+    run, after = d.run(checks, "--output-dir", "after", *options, setup=setup)
+    assert run.returncode == 2 and after["failed"] == 1 and not after["evidence_verified"]
+    result = json.loads(d.cli("compare", "before/last_run.json", "after/last_run.json").stdout)["data"]
+    assert result["eligibility"] == "partially_comparable" and "bound_evidence" in result["differences"]
+    assert not result["regression"] and result["cases"][0]["after"] == "failed"
+
+def comparison_reconciles_matching_suite_definitions(d):
+    checks = [file_case("first"), file_case("second")]
+    assert d.run(checks, "--output-dir", "before")[0].returncode == 0
+    (d.cwd / "present").unlink()
+    assert d.run(checks, "--output-dir", "after")[0].returncode == 1
+    chosen = d.cwd / "after/last_run.json"
+    retained = json.loads(chosen.read_text())
+    for mismatch in ("population", "definition"):
+        snapshot = json.loads(json.dumps(retained))
+        data = snapshot["data"]
+        if mismatch == "population":
+            data["test_results"].pop()
+            data.update(total=1, failed=1)
+        else:
+            data["test_results"][1]["definition_sha256"] = "a" * 64
+        (d.cwd / "mismatch.json").write_text(json.dumps(snapshot))
+        result = json.loads(d.cli("compare", "before/last_run.json", "mismatch.json").stdout)["data"]
+        assert result["eligibility"] == "partially_comparable" and "case_" + mismatch in result["differences"]
+        assert not result["regression"] and not result["improvement"]
+        assert any(row["change"] == "outcome_changed" for row in result["cases"])
+    control = json.loads(d.cli("compare", "before/last_run.json", "after/last_run.json").stdout)["data"]
+    assert control["eligibility"] == "compatible" and control["regression"]
 
 def keep_unreadable_history(d):
     run, _ = d.run([file_case("old")], "--output-dir", "out", "--artifact-checksums")
@@ -2238,7 +2294,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           authoring_rejects_invalid_dependencies, init_keeps_admitted_definitions, watch_reports_initial_invalid_definition,
           watch_json_is_an_event_stream, acceptance_rejects_unknown_fields,
           required_groups_count_cases_once, dry_plan_applies_guardrails,
-          public_suite_api_enforces_minimum_trials]
+          public_suite_api_enforces_minimum_trials, comparison_respects_execution_workers,
+          comparison_respects_unverified_bound_evidence, comparison_reconciles_matching_suite_definitions,
+          comparison_explains_additional_context_changes]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
