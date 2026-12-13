@@ -31,7 +31,7 @@ DEFAULT_HISTORY_RETENTION_RUNS := 200
 DEFAULT_AUX_ARTIFACT_RETENTION_FILES := 25
 DEFAULT_PARALLEL_WORKERS := 1
 
-from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error, json_shape_keys_error, acceptance_policy_error
+from src.common import dict_get_or, normalize_string, normalize_int, normalize_bool, normalize_array, normalize_dict, make_result, read_selected_text, json_expectation_error, json_shape_keys_error, json_shape_csv_keys, acceptance_policy_error
 
 func is_known_policy_profile(profile_name) {
 	if profile_name == "strict-ci" || profile_name == "local-dev" || profile_name == "release-gate" {
@@ -699,6 +699,16 @@ export func lint_config_file(config_path) {
 				if problem != "" {
 					diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_REQUIRED_KEYS",
 						"tests[" + to_string(ti) + "].params.required_keys", problem, "Use an array of JSON property names.")
+				}
+				if check_type == "json_matches_shape" && problem == "" {
+					shape := get(params, "shape", "")
+					if type(shape) != "string" || len(get(params, "required_keys", [])) == 0 {
+						parsed := json_shape_csv_keys(shape)
+						if !parsed["ok"] {
+							diagnostics = append_lint_diagnostic(diagnostics, "CFG_TEST_SHAPE",
+								"tests[" + to_string(ti) + "].params.shape", parsed["error"], "Use comma-separated JSON property names.")
+						}
+					}
 				}
 			}
 

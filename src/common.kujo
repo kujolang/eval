@@ -173,6 +173,19 @@ export func json_shape_keys_error(required_keys) {
 	return ""
 }
 
+export func json_shape_csv_keys(shape) {
+	if type(shape) != "string" { return make_result(false, "shape must be a string", {}) }
+	keys := []
+	if trim(shape) != "" {
+		for part in split(shape, ",") {
+			key := trim(part)
+			if key != "" { keys = push(keys, key) }
+		}
+		if len(keys) == 0 { return make_result(false, "shape must contain a property name", {}) }
+	}
+	return make_result(true, "", {"keys": keys})
+}
+
 export func acceptance_policy_error(acceptance) {
 	if type(acceptance) != "dict" { return "acceptance must be an object" }
 	supported := ["mode", "minimum_execution_percent", "minimum_trials", "allow_retry_recovery", "required_groups"]

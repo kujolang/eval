@@ -27,6 +27,8 @@ A cached `report` must match any explicitly selected configuration. Use `--rerun
 
 A reused output directory with unreadable or malformed `history.json` returns exit 2 before running cases. Preserve that file for investigation and choose a new output directory. The history limit is 8 MiB. Set `history_retention_runs` to bound the retained history.
 
+Consumers of environment equality results should read the outcome and presence flag. JSON command value results with `values_redacted: true` omit both compared values. This applies to reports, saved attempts, and JSON output.
+
 `diff` compares binary or text files up to 128 MiB and reports byte sizes. `export` emits commands from enabled command cases. Run the Eval suite for lifecycle hooks, policy enforcement, assertions and receipt generation.
 
 Archived suites should be validated offline and left in place. The compatibility harness reads original hashes and invokes configuration admission only. Historical outcomes remain historical. Legacy reports can be rendered and compared descriptively, but they do not gain absent identity or coverage by being read through the current CLI. Choose a fresh output directory and emit a new receipt for a new strict gate.

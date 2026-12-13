@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Evaluate exact structured stdout in memory while protecting redacted command evidence and environment values in persisted results.
+- Distinguish missing JSON observations and malformed oracle definitions from product mismatches. Reject delimiter-only shape declarations.
+- Translate wildcard patterns with bounded passes while preserving multiline, Unicode, and literal matching behavior.
+
 - Limit comparison verdicts when configured worker limits differ, bound evidence failed verification, or matching suite definitions disagree on case observations. Explain changes to additional comparison context digests.
 
 - Reject unrecognized acceptance keys, count each case once per required group, and enforce minimum trial counts through the standalone suite API.

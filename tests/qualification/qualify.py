@@ -1851,6 +1851,86 @@ def environment_values_are_exact(d):
                                  capture_output=True, text=True, timeout=15)
         assert process.returncode == status, (expected, observed, process.stdout[:500])
 
+def environment_assertions_keep_values_private(d):
+    variable = "KUJO_EVAL_QUALIFY_PRIVATE_VALUE"
+    expected = "fixture-value-expected"
+    actual = "fixture-value-observed"
+    case = {"name": "environment", "check": "env_var_equals",
+            "params": {"name": variable, "expected": expected}}
+    d.path.write_text(json.dumps({"name": "env evidence", "tests": [case]}))
+    cmd = [d.runtime, "run", str(d.source / "main.kujo"), "run", str(d.path), "--json", "--output-dir", "out"]
+    for observation, status in ((actual, 1), (expected, 0)):
+        run = subprocess.run(cmd, cwd=d.cwd, env={**os.environ, variable: observation},
+                             capture_output=True, text=True, timeout=35)
+        assert run.returncode == status
+        check = json.loads(run.stdout)["data"]["test_results"][0]
+        assert check["details"] == {"name": variable, "present": True}
+        for payload in (run.stdout.encode(), *(p.read_bytes() for p in d.output.iterdir() if p.is_file())):
+            assert expected.encode() not in payload and actual.encode() not in payload
+
+def structured_stdout_survives_evidence_redaction(d):
+    observed = "fixture-value-observed"
+    different = "fixture-value-expected"
+    (d.cwd / "observation.json").write_text(json.dumps({"token": observed, "result": "complete"}))
+    values = {"command": "cat observation.json", "json_path": "token", "expected": observed}
+    cases = [
+        {"name": "shape", "check": "stdout_json_matches_shape",
+         "params": {"command": "cat observation.json", "required_keys": ["result"]}},
+        {"name": "matching value", "check": "command_stdout_json_path_equals", "params": values},
+        {"name": "nonmatching value", "check": "command_stdout_json_path_equals",
+         "params": {**values, "expected": different}},
+    ]
+    run, data = d.run(cases, "--output-dir", "out")
+    assert run.returncode == 1
+    assert [row["outcome"] for row in data["test_results"]] == ["passed", "passed", "failed"]
+    for row in data["test_results"][1:]:
+        assert row["details"]["values_redacted"] is True
+        assert "actual" not in row["details"] and "expected" not in row["details"]
+    for payload in (run.stdout.encode(), *(p.read_bytes() for p in d.output.iterdir() if p.is_file())):
+        assert observed.encode() not in payload and different.encode() not in payload
+    (d.cwd / "observation.json").write_text(json.dumps({"result": observed}))
+    values["json_path"] = "result"
+    run, data = d.run(cases[:2], "--output-dir", "out", redact_output_patterns=[observed],
+                      redaction_audit_mode=True)
+    assert run.returncode == 0 and data["passed"] == 2
+    assert all(row["details"]["redaction_hits"] > 0 for row in data["test_results"])
+    assert observed.encode() not in run.stdout.encode()
+    assert all(observed.encode() not in p.read_bytes() for p in d.output.iterdir() if p.is_file())
+
+def json_assertions_distinguish_missing_evidence(d):
+    checks = [
+        {"name": "shape path", "check": "json_matches_shape", "params": {"path": "absent.json"}},
+        {"name": "value source", "check": "json_value_equals", "params": {"json_path": "yes", "expected": True}},
+        {"name": "shape source", "check": "json_matches_shape", "params": {}},
+        {"name": "bad shape", "check": "json_matches_shape", "params": {"json": "{}", "shape": ", ,"}},
+        {"name": "malformed candidate", "check": "json_matches_shape", "params": {"json": "{"}},
+        {"name": "valid schema", "check": "json_matches_shape", "params": {"json": '{"id":1}', "shape": " , id, "}},
+    ]
+    run, data = d.run(checks, "--output-dir", "out")
+    assert run.returncode == 2
+    assert [row["outcome"] for row in data["test_results"]] == [
+        "evaluator_error", "invalid_input", "invalid_input", "invalid_input", "failed", "passed"]
+    d.path.write_text(json.dumps({"name": "invalid shape", "tests": checks[3:4]}))
+    lint = d.cli("lint", str(d.path), "--json")
+    assert lint.returncode == 1 and "CFG_TEST_SHAPE" in lint.stdout
+
+def glob_preserves_literal_metacharacters(d):
+    literal = r"[a].(x){y}+z^$|\!"
+    pattern = "begin***é?" + literal + "end"
+    (d.cwd / "glob.txt").write_text("begin\né😀" + literal + "end")
+    cases = [
+        {"name": "multiline file", "check": "file_matches_glob",
+         "params": {"path": "glob.txt", "pattern": pattern}},
+        {"name": "multiline stdout", "check": "output_matches_glob",
+         "params": {"command": "cat glob.txt", "pattern": pattern}},
+        {"name": "literal dot", "check": "file_matches_glob",
+         "params": {"path": "glob.txt", "pattern": pattern.replace(".", "q")}},
+        {"name": "full match", "check": "file_matches_glob",
+         "params": {"path": "glob.txt", "pattern": pattern + "!"}},
+    ]
+    run, data = d.run(cases, "--output-dir", "out")
+    assert run.returncode == 1
+    assert [row["outcome"] for row in data["test_results"]] == ["passed", "passed", "failed", "failed"]
 
 def reject_malformed_exit_status(d):
     check = {"name": "exit", "check": "exit_code_equals", "params": {"command": "touch marker", "expected": "zero"}}
@@ -2296,7 +2376,9 @@ CHECKS = [passing, mixed, mixed_skip, all_skip, filtered, empty, setup, teardown
           required_groups_count_cases_once, dry_plan_applies_guardrails,
           public_suite_api_enforces_minimum_trials, comparison_respects_execution_workers,
           comparison_respects_unverified_bound_evidence, comparison_reconciles_matching_suite_definitions,
-          comparison_explains_additional_context_changes]
+          comparison_explains_additional_context_changes, environment_assertions_keep_values_private,
+          structured_stdout_survives_evidence_redaction, json_assertions_distinguish_missing_evidence,
+          glob_preserves_literal_metacharacters]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

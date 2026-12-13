@@ -10,7 +10,7 @@
 #
 # The public check inventory is in KNOWN_CHECKS() in src/config.kujo.
 
-from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result, json_expectation_error, json_shape_keys_error
+from src.common import dict_get_or, normalize_string, normalize_int, contains_text, make_check_error, make_check_success, make_result, json_expectation_error, json_shape_keys_error, json_shape_csv_keys
 
 # ---------------------------------------------------------------------------
 # Shell command execution helper
@@ -557,8 +557,10 @@ func redact_sensitive_with_audit(text, custom_patterns) {
 	}
 }
 
-func run_shell_with_policy(command, command_policy) {
+func capture_command(command, command_policy, structured_stdout) {
 	stdout_val := ""
+	stdout_observation := ""
+	stdout_redacted := false
 	stderr_val := ""
 	exit_val := -1
 	ok_flag := false
@@ -633,7 +635,12 @@ func run_shell_with_policy(command, command_policy) {
 		if type(stdout_raw) == "string" {
 			redacted_stdout := redact_sensitive_with_audit(stdout_raw, redact_output_patterns)
 			stdout_val = dict_get_or(redacted_stdout, "text", "")
-			redaction_hits = redaction_hits + normalize_int(dict_get_or(redacted_stdout, "hits", 0), 0)
+			stdout_hits := normalize_int(dict_get_or(redacted_stdout, "hits", 0), 0)
+			if structured_stdout {
+				stdout_observation = stdout_raw
+				stdout_redacted = stdout_hits > 0
+			}
+			redaction_hits = redaction_hits + stdout_hits
 			stdout_patterns := dict_get_or(redacted_stdout, "patterns", [])
 			if type(stdout_patterns) == "array" {
 				spi := 0
@@ -718,7 +725,7 @@ func run_shell_with_policy(command, command_policy) {
 		error_msg = "Failed to execute command"
 	}
 
-	return {
+	output := {
 		"stdout": stdout_val,
 		"stderr": stderr_val,
 		"exit_code": exit_val,
@@ -731,11 +738,20 @@ func run_shell_with_policy(command, command_policy) {
 		"redaction_patterns": redaction_patterns,
 		"redaction_audit_enabled": redaction_audit_mode
 	}
+	if structured_stdout {
+		output["stdout_redacted"] := stdout_redacted
+		if ok_flag && !stdout_truncated { output["stdout_observation"] := stdout_observation }
+	}
+	return output
+}
+
+func run_shell_with_policy(command, command_policy) {
+	return capture_command(command, command_policy, false)
 }
 
 # Output assertions consume a complete observation, never the capture diagnostic.
-func run_shell_for_stdout(command, command_policy) {
-	result := run_shell_with_policy(command, command_policy)
+func run_shell_for_stdout(command, command_policy, structured_stdout) {
+	result := capture_command(command, command_policy, structured_stdout)
 	if result["ok"] && dict_get_or(result, "stdout_truncated", false) {
 		result["ok"] = false
 		result["failure_outcome"] = "evaluator_error"
@@ -1080,7 +1096,7 @@ export func check_output_contains(params) {
 	if command == "" { return make_check_error("output_contains", "No command specified", {"command": "", "expected": expected}) }
 	if expected == "" { return make_check_error("output_contains", "No expected text specified", {"command": command_for_evidence(command, params), "expected": ""}) }
 
-	result := run_shell_for_stdout(command, command_policy)
+	result := run_shell_for_stdout(command, command_policy, false)
 	if result["ok"] == false {
 		details := {
 			"command": command_for_evidence(command, params),
@@ -1122,7 +1138,7 @@ export func check_output_does_not_contain(params) {
 	if command == "" { return make_check_error("output_does_not_contain", "No command specified", {"command": "", "expected": unexpected}) }
 	if unexpected == "" { return make_check_error("output_does_not_contain", "No expected text specified", {"command": command_for_evidence(command, params), "expected": ""}) }
 
-	result := run_shell_for_stdout(command, command_policy)
+	result := run_shell_for_stdout(command, command_policy, false)
 	if result["ok"] == false {
 		details := {
 			"command": command_for_evidence(command, params),
@@ -1170,9 +1186,9 @@ export func check_json_matches_shape(params) {
 		return classified_check_error("json_matches_shape", problem, {}, "invalid_input")
 	}
 	if len(required_keys) == 0 && expected_shape != "" {
-		for part in split(expected_shape, ",") {
-			if trim(part) != "" { required_keys = push(required_keys, trim(part)) }
-		}
+		parsed := json_shape_csv_keys(expected_shape)
+		if !parsed["ok"] { return classified_check_error("json_matches_shape", parsed["error"], {}, "invalid_input") }
+		required_keys = parsed["data"]["keys"]
 	}
 
 	source := ""
@@ -1182,7 +1198,8 @@ export func check_json_matches_shape(params) {
 			return make_check_error("json_matches_shape", "Path rejected: " + safety["reason"], {"path": path, "shape": expected_shape, "error": "path_rejected"})
 		}
 		if path_exists(path) == false {
-			return make_check_error("json_matches_shape", "JSON file not found: " + path, {"path": path, "shape": expected_shape, "error": "file_not_found"})
+			return classified_check_error("json_matches_shape", "JSON file not found: " + path,
+				{"path": path, "shape": expected_shape, "error": "file_not_found"}, "evaluator_error")
 		}
 		content_result := load_path_content_with_optional_cache(params, path)
 		if dict_get_or(content_result, "ok", false) == false {
@@ -1192,7 +1209,8 @@ export func check_json_matches_shape(params) {
 	} else {
 		source = normalize_string(dict_get_or(params, "json", ""), "")
 		if source == "" {
-			return make_check_error("json_matches_shape", "No JSON source specified. Provide params.path or params.json", {"path": "", "shape": expected_shape})
+			return classified_check_error("json_matches_shape", "No JSON source specified. Provide params.path or params.json",
+				{"path": "", "shape": expected_shape}, "invalid_input")
 		}
 	}
 
@@ -1280,7 +1298,7 @@ export func check_snapshot_matches(params) {
 		}
 	} else if command != "" {
 		command_policy := command_policy_from_params(params)
-		result := run_shell_for_stdout(command, command_policy)
+		result := run_shell_for_stdout(command, command_policy, false)
 		if result["ok"] == false {
 			failure_details := {
 				"name": name,
@@ -1429,19 +1447,10 @@ func glob_matches_text(text, pattern) {
 	if contains_text(pattern, "*") == false && contains_text(pattern, "?") == false {
 		return contains_text(text, pattern)
 	}
-	expression := "(?s)^"
-	index := 0
-	while index < len(pattern) {
-		char := pattern[index]
-		if char == "*" { expression = expression + ".*" }
-		else if char == "?" { expression = expression + "." }
-		else {
-			if contains_text("\\^$.|+(){}[]", char) { expression = expression + "\\" }
-			expression = expression + char
-		}
-		index = index + 1
-	}
-	return regex_match(text, expression + "$") == true
+	escaped := regex_replace(pattern, "([\\\\^$.|+(){}\\[\\]])", "\\" + "$1")
+	escaped = regex_replace(escaped, "\\*+", "*")
+	expression := replace(replace(escaped, "*", ".*"), "?", ".")
+	return regex_match(text, "(?s)^" + expression + "$") == true
 }
 
 export func check_file_matches_glob(params) {
@@ -1489,7 +1498,7 @@ export func check_output_matches_glob(params) {
 		return make_check_error("output_matches_glob", "No pattern specified", {"command": command_for_evidence(command, params), "pattern": ""})
 	}
 
-	result := run_shell_for_stdout(command, command_policy)
+	result := run_shell_for_stdout(command, command_policy, false)
 	if result["ok"] == false {
 		details := {
 			"command": command_for_evidence(command, params),
@@ -1702,12 +1711,14 @@ func resolve_json_path_value(data, json_path) {
 	}
 }
 
-func compare_json_value(check, current, params, details) {
+func compare_json_value(check, current, params, details, show_values) {
 	expected := params["expected"]
 	if has_key(params, "tolerance") == 1 {
 		tolerance := params["tolerance"]
-		details["actual"] := current
-		details["expected"] := expected
+		if show_values {
+			details["actual"] := current
+			details["expected"] := expected
+		}
 		details["tolerance"] := tolerance
 		if !value_matches_expected_json_type(current, "number") {
 			return make_check_error(check, "Expected a numeric actual value", details)
@@ -1729,6 +1740,10 @@ func compare_json_value(check, current, params, details) {
 		return make_check_error(check, "Numeric value outside tolerance", details)
 	}
 
+	if !show_values {
+		if current == expected { return make_check_success(check, "Value matches at " + details["json_path"], details) }
+		return make_check_error(check, "Value differs at " + details["json_path"], details)
+	}
 	actual_str := stringify_json_value(current)
 	expected_str := stringify_json_value(expected)
 	details["actual"] := actual_str
@@ -1764,8 +1779,9 @@ export func check_json_value_equals(params) {
 		source = normalize_string(dict_get_or(params, "json", ""), "")
 	}
 
-	if source == "" || json_path == "" {
-		return make_check_error("json_value_equals", "Missing source or json_path", {"json_path": json_path})
+	if path == "" && source == "" {
+		return classified_check_error("json_value_equals", "No JSON source specified. Provide params.path or params.json",
+			{"json_path": json_path}, "invalid_input")
 	}
 
 	data := {}
@@ -1794,94 +1810,62 @@ export func check_json_value_equals(params) {
 
 	return compare_json_value("json_value_equals", current, params, {
 		"json_path": json_path, "expected_type": expected_type
-	})
+	}, true)
+}
+
+func structured_stdout_details(command, params, policy, result) {
+	if get(result, "stdout_redacted", false) {
+		protected_details := {"command": "[REDACTED: command produced protected stdout]", "stdout_redacted": true}
+		if bool_flag(get(policy, "redaction_audit_mode", false), false) {
+			protected_details["redaction_hits"] := get(result, "redaction_hits", 0)
+		}
+		return protected_details
+	}
+	details := {
+		"command": command_for_evidence(command, params),
+		"allowed_commands": get(policy, "allowed_commands", []),
+		"allowed_command_patterns": get(policy, "allowed_command_patterns", []),
+		"blocked_arg_patterns": get(policy, "blocked_arg_patterns", []),
+		"command_pattern_match_mode": get(policy, "command_pattern_match_mode", "substring")
+	}
+	return maybe_add_redaction_audit(details, policy, result)
 }
 
 export func check_command_stdout_json_path_equals(params) {
 	definition_error := json_expectation_error(params)
 	if definition_error != "" { return classified_check_error("command_stdout_json_path_equals", definition_error, {}, "invalid_input") }
-	command := normalize_string(dict_get_or(params, "command", ""), "")
-	json_path := normalize_string(dict_get_or(params, "json_path", ""), "")
+	command := normalize_string(get(params, "command", ""), "")
+	json_path := normalize_string(get(params, "json_path", ""), "")
 	expected_type := to_lower(trim(get(params, "expected_type", "")))
 	command_policy := command_policy_from_params(params)
-
 	if command == "" { return make_check_error("command_stdout_json_path_equals", "No command specified", {"json_path": json_path}) }
-	if json_path == "" { return make_check_error("command_stdout_json_path_equals", "No json_path specified", {"command": command_for_evidence(command, params)}) }
 
-	result := run_shell_for_stdout(command, command_policy)
-	if result["ok"] == false {
-		failure_details := {
-			"command": command_for_evidence(command, params),
-			"json_path": json_path,
-			"allowed_commands": dict_get_or(command_policy, "allowed_commands", []),
-			"allowed_command_patterns": dict_get_or(command_policy, "allowed_command_patterns", []),
-			"blocked_arg_patterns": dict_get_or(command_policy, "blocked_arg_patterns", []),
-			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
-		}
-		failure_details = maybe_add_redaction_audit(failure_details, command_policy, result)
-		return command_check_error("command_stdout_json_path_equals", result, failure_details)
+	result := run_shell_for_stdout(command, command_policy, true)
+	details := structured_stdout_details(command, params, command_policy, result)
+	details["json_path"] := json_path
+	if !result["ok"] {
+		return command_check_error("command_stdout_json_path_equals", result, details)
 	}
 
-	source := result["stdout"]
 	data := {}
-	try { data = parse_json(source) } except err {
-		parse_details := {
-			"command": command_for_evidence(command, params),
-			"json_path": json_path,
-			"allowed_commands": dict_get_or(command_policy, "allowed_commands", []),
-			"allowed_command_patterns": dict_get_or(command_policy, "allowed_command_patterns", []),
-			"blocked_arg_patterns": dict_get_or(command_policy, "blocked_arg_patterns", []),
-			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
-		}
-		parse_details = maybe_add_redaction_audit(parse_details, command_policy, result)
-		return make_check_error("command_stdout_json_path_equals", "Failed to parse stdout as JSON", parse_details)
+	try { data = parse_json(result["stdout_observation"]) } except err {
+		return make_check_error("command_stdout_json_path_equals", "Failed to parse stdout as JSON", details)
 	}
-
 	resolved := resolve_json_path_value(data, json_path)
-	if dict_get_or(resolved, "ok", false) == false {
-		missing_path_details := {
-			"command": command_for_evidence(command, params),
-			"json_path": json_path,
-			"resolver_error": dict_get_or(resolved, "error", ""),
-			"allowed_commands": dict_get_or(command_policy, "allowed_commands", []),
-			"allowed_command_patterns": dict_get_or(command_policy, "allowed_command_patterns", []),
-			"blocked_arg_patterns": dict_get_or(command_policy, "blocked_arg_patterns", []),
-			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
-		}
-		missing_path_details = maybe_add_redaction_audit(missing_path_details, command_policy, result)
-		return make_check_error("command_stdout_json_path_equals", "Path not found: " + json_path, missing_path_details)
+	if !resolved["ok"] {
+		details["resolver_error"] := resolved["error"]
+		return make_check_error("command_stdout_json_path_equals", "Path not found: " + json_path, details)
+	}
+	current := resolved["value"]
+	details["expected_type"] := expected_type
+	if expected_type != "" && !value_matches_expected_json_type(current, expected_type) {
+		details["actual_type"] := type(current)
+		return make_check_error("command_stdout_json_path_equals", "Type assertion failed at " + json_path, details)
 	}
 
-	current := dict_get_or(resolved, "value", "")
-	if expected_type != "" {
-		if value_matches_expected_json_type(current, expected_type) == false {
-			type_details := {
-				"command": command_for_evidence(command, params),
-				"json_path": json_path,
-				"expected_type": expected_type,
-				"actual_type": type(current),
-				"allowed_commands": dict_get_or(command_policy, "allowed_commands", []),
-				"allowed_command_patterns": dict_get_or(command_policy, "allowed_command_patterns", []),
-				"blocked_arg_patterns": dict_get_or(command_policy, "blocked_arg_patterns", []),
-				"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
-			}
-			type_details = maybe_add_redaction_audit(type_details, command_policy, result)
-			return make_check_error("command_stdout_json_path_equals", "Type assertion failed at " + json_path, type_details)
-		}
-	}
-
-	details := {
-		"command": command_for_evidence(command, params),
-		"json_path": json_path,
-		"expected_type": expected_type,
-		"allowed_commands": dict_get_or(command_policy, "allowed_commands", []),
-		"allowed_command_patterns": dict_get_or(command_policy, "allowed_command_patterns", []),
-		"blocked_arg_patterns": dict_get_or(command_policy, "blocked_arg_patterns", []),
-		"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
-	}
-	details = maybe_add_redaction_audit(details, command_policy, result)
-
-	return compare_json_value("command_stdout_json_path_equals", current, params, details)
+	protected := result["stdout_redacted"]
+	if protected { details["values_redacted"] := true }
+	return compare_json_value("command_stdout_json_path_equals", current, params, details, !protected)
 }
 
 export func check_file_matches_regex(params) {
@@ -2120,64 +2104,33 @@ export func check_env_var_equals(params) {
 	if actual == "" && env_or(name, "absent") != "" {
 		return make_check_error("env_var_equals", "Env var " + name + " is unset", {"name": name, "present": false})
 	}
+	details := {"name": name, "present": true}
 	if actual == expected_val {
-		return make_check_success("env_var_equals", "Env var " + name + " matches", {"name": name, "expected": expected_val})
+		return make_check_success("env_var_equals", "Env var " + name + " matches", details)
 	}
-	return make_check_error("env_var_equals", "Expected " + expected_val + " but got " + actual, {"name": name, "expected": expected_val, "actual": actual})
+	return make_check_error("env_var_equals", "Env var " + name + " differs from the expected value", details)
 }
 
 export func check_stdout_json_matches_shape(params) {
-	command := normalize_string(dict_get_or(params, "command", ""), "")
+	command := normalize_string(get(params, "command", ""), "")
 	required_keys := get(params, "required_keys", [])
 	problem := json_shape_keys_error(required_keys)
-	if problem != "" {
-		return classified_check_error("stdout_json_matches_shape", problem, {}, "invalid_input")
-	}
+	if problem != "" { return classified_check_error("stdout_json_matches_shape", problem, {}, "invalid_input") }
 	command_policy := command_policy_from_params(params)
 	if command == "" { return make_check_error("stdout_json_matches_shape", "No command specified", {}) }
 
-	result := run_shell_for_stdout(command, command_policy)
-	if result["ok"] == false {
-		details := {
-			"command": command_for_evidence(command, params),
-			"exit_code": result["exit_code"],
-			"allowed_commands": dict_get_or(command_policy, "allowed_commands", []),
-			"allowed_command_patterns": dict_get_or(command_policy, "allowed_command_patterns", []),
-			"blocked_arg_patterns": dict_get_or(command_policy, "blocked_arg_patterns", []),
-			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
-		}
-		details = maybe_add_redaction_audit(details, command_policy, result)
-		return command_check_error("stdout_json_matches_shape", result, details)
-	}
-
-	stdout := result["stdout"]
+	result := run_shell_for_stdout(command, command_policy, true)
+	details := structured_stdout_details(command, params, command_policy, result)
+	if !result["ok"] { return command_check_error("stdout_json_matches_shape", result, details) }
 
 	data := {}
-	try { data = parse_json(stdout) } except err {
-		details := {
-			"command": command_for_evidence(command, params),
-			"exit_code": result["exit_code"],
-			"allowed_commands": dict_get_or(command_policy, "allowed_commands", []),
-			"allowed_command_patterns": dict_get_or(command_policy, "allowed_command_patterns", []),
-			"blocked_arg_patterns": dict_get_or(command_policy, "blocked_arg_patterns", []),
-			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
-		}
-		details = maybe_add_redaction_audit(details, command_policy, result)
+	try { data = parse_json(result["stdout_observation"]) } except err {
+		details["exit_code"] := result["exit_code"]
 		return make_check_error("stdout_json_matches_shape", "Command stdout is not valid JSON", details)
 	}
-
 	if len(required_keys) == 0 {
-		details := {
-			"command": command_for_evidence(command, params),
-			"allowed_commands": dict_get_or(command_policy, "allowed_commands", []),
-			"allowed_command_patterns": dict_get_or(command_policy, "allowed_command_patterns", []),
-			"blocked_arg_patterns": dict_get_or(command_policy, "blocked_arg_patterns", []),
-			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
-		}
-		details = maybe_add_redaction_audit(details, command_policy, result)
 		return make_check_success("stdout_json_matches_shape", "No shape requirements (trivially passes)", details)
 	}
-
 	if type(data) != "dict" {
 		return make_check_error("stdout_json_matches_shape", "JSON root must be an object when required_keys is set",
 			{"actual_type": type(data), "required_keys": required_keys})
@@ -2186,28 +2139,11 @@ export func check_stdout_json_matches_shape(params) {
 	for key in required_keys {
 		if has_key(data, key) == 0 { missing_keys = push(missing_keys, key) }
 	}
-
 	if len(missing_keys) > 0 {
-		details := {
-			"command": command_for_evidence(command, params),
-			"missing_keys": missing_keys,
-			"allowed_commands": dict_get_or(command_policy, "allowed_commands", []),
-			"allowed_command_patterns": dict_get_or(command_policy, "allowed_command_patterns", []),
-			"blocked_arg_patterns": dict_get_or(command_policy, "blocked_arg_patterns", []),
-			"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
-		}
-		details = maybe_add_redaction_audit(details, command_policy, result)
+		details["missing_keys"] := missing_keys
 		return make_check_error("stdout_json_matches_shape", "Missing required keys in stdout JSON", details)
 	}
-	details := {
-		"command": command_for_evidence(command, params),
-		"required_keys": required_keys,
-		"allowed_commands": dict_get_or(command_policy, "allowed_commands", []),
-		"allowed_command_patterns": dict_get_or(command_policy, "allowed_command_patterns", []),
-		"blocked_arg_patterns": dict_get_or(command_policy, "blocked_arg_patterns", []),
-		"command_pattern_match_mode": dict_get_or(command_policy, "command_pattern_match_mode", "substring")
-	}
-	details = maybe_add_redaction_audit(details, command_policy, result)
+	details["required_keys"] := required_keys
 	return make_check_success("stdout_json_matches_shape", "Stdout JSON matches expected shape", details)
 }
 

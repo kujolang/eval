@@ -74,6 +74,8 @@ Each test in the `tests` array:
 
 Text assertions preserve whitespace in nonempty substring expectations, including spaces and newlines. File glob and regex assertions use the complete file text. Glob patterns containing `*` or `?` match the complete observation, and literal glob patterns match as substrings.
 
+Environment equality checks compare exact values and record the variable name and whether it was present. Command JSON shape and value checks evaluate the original complete stdout in memory. When the redaction policy protects that stdout, Eval suppresses the command and compared values in retained evidence, with a redaction hit count available in audit mode. Text and snapshot command checks continue to evaluate redacted stdout.
+
 ### `command_succeeds`
 
 ```json
@@ -263,7 +265,7 @@ In file and command JSON shape checks, `required_keys` must be an array of non-e
 | `expected_type` | string | No | `string`, `number`, `int`, `float`, `bool`/`boolean`, `array`, `object`/`dict`, or `null` |
 | `tolerance` | number | No | Nonnegative numeric tolerance for `json_value_equals` and `command_stdout_json_path_equals` |
 
-Equality preserves JSON value types. A boolean `true` differs from the string `"true"`. Use `number` to accept either integer or floating-point representation. A bad path expression, omitted expectation, or unsupported type name is invalid input. A well-formed path that fails to resolve, a type mismatch, or a value mismatch fails the assertion.
+Equality preserves JSON value types. A boolean `true` differs from the string `"true"`. Use `number` to accept either integer or floating-point representation. A bad path expression, missing input source, omitted expectation, or unsupported type name is invalid input. A missing or unreadable selected file is an evaluator error. Malformed JSON in an observed source, a valid path that fails to resolve, a type mismatch, or a value mismatch fails the assertion. A comma-separated shape must contain a property name when it is the declared shape.
 
 ### `snapshot_matches`
 
