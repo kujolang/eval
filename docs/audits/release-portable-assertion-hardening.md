@@ -11,7 +11,7 @@ Repository `kujolang/eval`, branch `main`. Starting revision `4aad91764569bde167
 | V3 | P1 | Portable locators | Dotted paths cannot express every JSON key or address the root. The baseline rejected all 17 controls using JSON Pointer across file, inline and command input. | Support RFC 6901 string selectors and reuse the existing typed equality and tolerance oracle. Preserve existing dotted paths. | Implemented |
 | V4 | P1 | Evidence minimization | The baseline published compared values even when a caller requested the new privacy option. File and inline values previously had no check-level projection control. | Add explicit boolean `redact_values`. Keep verdict and locator while withholding compared values. For command evidence, also withhold command and policy diagnostics and capture error text. | Implemented |
 | V5 | P1 | Command policy performance | The initial baseline timed out on the command-length control. The normalizer extracted one Unicode character at a time and repeatedly concatenated segments, including when only built-in safety rules were active. A targeted rerun passed. | Use native token extraction and joining. Preserve existing case normalization and ASCII separator semantics. | Fixed |
-| V6 | P0 | Custom redaction policy | A valid custom pattern withheld a synthetic CLI marker. Malformed syntax left the marker in retained output and produced no regex policy diagnostic. The pinned native matcher returns the same false value for compilation failure and an ordinary nonmatch. | Requires a runtime API that distinguishes malformed patterns. Reject invalid redaction definitions before commands execute once that API is available. | Open |
+| V6 | P0 | Custom redaction policy | A valid custom pattern withheld a synthetic CLI marker. Malformed syntax left the marker in retained output and produced no regex policy diagnostic. The pinned native matcher returns the same false value for compilation failure and an ordinary nonmatch. | Requires a runtime API that distinguishes malformed patterns. Reject invalid redaction definitions before commands execute once that API is available. | Resolved in the follow-up below |
 
 ## Design and compatibility
 
@@ -36,7 +36,7 @@ Repository `kujolang/eval`, branch `main`. Starting revision `4aad91764569bde167
 
 ## Security and cross-repository follow-up
 
-The remaining regex issue depends on `kujolang/kujo` at runtime pin `357796a1a868f2c80bc8f7b8edcc7d6aff384f04`, `src/builtins.rs` function `regex_match`. Its syntax and compilation result must come from the same engine used for matching. A valid nonmatching pattern must continue to be admissible. A malformed redaction rule should produce an invalid policy outcome before execution. The local finding is tracked in SignalBox as `sig_0657cdd8-cc75-40a4-b656-84617508774f`. For comparisons that can retain sensitive values, explicit `redact_values` protects the comparison evidence independently of pattern detection.
+Before the follow-up, the regex issue depended on `kujolang/kujo` at runtime pin `357796a1a868f2c80bc8f7b8edcc7d6aff384f04`, `src/builtins.rs` function `regex_match`. Its syntax and compilation result must come from the same engine used for matching. A valid nonmatching pattern must continue to be admissible. A malformed redaction rule should produce an invalid policy outcome before execution. The original finding was recorded in SignalBox as `sig_0657cdd8-cc75-40a4-b656-84617508774f`. For comparisons that can retain sensitive values, explicit `redact_values` protects the comparison evidence independently of pattern detection.
 
 ## Verification
 
@@ -61,3 +61,14 @@ Kujo 1.8.1 on macOS x86_64, baseline `4aad917` and final engine `80dd213`. Each 
 | 32,767 | 16.097 s / 14.370 s | 1.315 s / 1.114 s |
 
 The near-limit command was about 12.2× faster end to end on this workload. The shortest sample showed no improvement. Other host work was active throughout the paired run.
+
+## Follow-up on custom redaction policy
+
+Eval commit `f324c8028ee26a70b1e53c33595b7d444233081b` uses Kujo's existing `regex_count` on an empty subject to validate regex compilation. This uses the matcher’s own syntax and distinguishes a valid nonmatch from a compile error. Eval rejects invalid suite rules, stage overlays, and case rules before launching hooks or checks. Direct command APIs enforce the same boundary and withhold command diagnostics when the redaction policy is invalid. Malformed file regexes produce `invalid_input`.
+
+The release pin and minimum runtime are now Kujo 1.10.0. Git dereferenced the official release tag to `5d1eeca402f0dfbd1450452f796417fad0c5aa00`. The local macOS x86_64 binary used for qualification matched the checksummed release asset byte for byte. [Kujo 1.10.0](https://github.com/kujolang/kujo/releases/tag/v1.10.0)
+
+- Independent before-and-after controls exercised malformed patterns at all configured levels, setup and command non-execution, diagnostics without pattern text, valid matches and valid nonmatches. A second control distinguished malformed file regexes from valid nonmatches. Both controls reproduced the earlier defect on `5739b7b` and passed on the follow-up.
+- All 404 native assertions passed on Kujo 1.10.0, including direct API preflight and diagnostics. Snapshot storage, dry-run rejection, and policy explanation rejection were verified in both VM and interpreter modes.
+- Historical admission agreed on all 901 checksum-matched suite definitions with zero historical command executions. Nineteen inventory rows were unavailable or changed. The schema admitted a valid suite and rejected invalid redaction values at the suite, stage, and case levels.
+- The full local release script passed on clean baseline and follow-up clones using the official Kujo 1.10.0 binary. Independent qualification was 156/156 on the baseline suite and 158/158 on the expanded follow-up suite. The follow-up receipt SHA-256 is `1b52f76380d2850817b689e1fee00a73d89da2d378a6aedd08287cd79dcaa430`. The release script ran with human signoff disabled.
