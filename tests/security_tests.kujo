@@ -630,7 +630,9 @@ test "run_suite threads suite-level allowed_env_vars into env checks" {
 	assert_true(results["ok"])
 	assert_equal(dict_get_or(data, "total", 0), 2)
 	assert_equal(dict_get_or(data, "passed", 0), 1)
-	assert_equal(dict_get_or(data, "failed", 0), 1)
+	assert_equal(dict_get_or(data, "failed", 0), 0)
+	assert_equal(data["outcomes"]["invalid_input"], 1)
+	assert_equal(data["test_results"][1]["outcome"], "invalid_input")
 
 	try { remove_test_path(".eval_allowed_env_suite.json") } except err {}
 }

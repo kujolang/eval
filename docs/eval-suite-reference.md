@@ -31,6 +31,8 @@ Complete reference for the `eval.json` suite configuration format.
 | `artifact_checksums` | bool | No | `false` | Include SHA-256 checksums in `artifact-manifest.json` for generated artifacts |
 | `tests` | array | Yes | — | Array of test definitions |
 
+Verify required custom redaction rules with harmless input before using them on sensitive output. The pinned regex matcher reports malformed patterns and valid patterns with no match the same way.
+
 ## Policy Profiles
 
 `policy_profile` controls command/path/env defaults across the suite. A stage overlay changes the fields it explicitly supplies. Other fields inherit suite or profile defaults. An explicit list replaces the inherited list. `path_policy_profile` is narrower: it only expands path-policy defaults and can be used either at top level or in `policy_stage_overlays`.
