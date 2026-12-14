@@ -160,6 +160,10 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           docker build -t kujo-eval:ci .
 
+      - name: Smoke-test the built Docker image
+        if: matrix.os == 'ubuntu-latest'
+        run: docker run --rm kujo-eval:ci run examples/release_gate_suite.json --summary-only
+
       - name: Run release quality gates (mandatory)
         shell: bash
         run: |
