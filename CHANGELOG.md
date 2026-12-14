@@ -1,6 +1,6 @@
 # Changelog
 
-## [2.0.0] — pending release
+## [2.0.0] - 2026-12-14
 
 ### Upgrade requirements
 
