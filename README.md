@@ -1,12 +1,12 @@
 # Eval
 
-[![Version](https://img.shields.io/badge/version-1.1.0-black)](https://github.com/kujolang/eval)
+[![Latest release](https://img.shields.io/github/v/release/kujolang/eval?color=black)](https://github.com/kujolang/eval/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 [![built with Kujo](https://img.shields.io/badge/built%20with-Kujo-white.svg)](https://github.com/kujolang/kujo)
 
 A standalone evaluation engine for observable software behavior, AI systems, workflows and artifacts.
 
-> **v1.1.0 development checkout with unreleased assurance changes:** 29 checks, 16 CLI commands, 10 test suites.
+> **v2.0.0:** 29 checks, 16 CLI commands, 10 test suites. [Release notes](docs/RELEASE_NOTES.md) · [Migration](docs/MIGRATION.md)
 
 Eval answers the question:
 

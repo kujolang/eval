@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## [2.0.0] — pending release
+
+### Upgrade requirements
+
+- Use Kujo 1.10.0 or newer. The release build pins Kujo 1.10.0.
+- Update CI and workflow consumers to handle `run` exits 0 (passed), 1 (assertion failure), and 2 (inconclusive, incomplete, or invalid evaluation). Consume the recorded gate verdict and coverage for release decisions.
+- Review the [release notes](docs/RELEASE_NOTES.md) and [migration guide](docs/MIGRATION.md) before updating an installed pin.
+
+### Changes
 
 - Bind Watchdog telemetry to saved Eval run IDs by default. Accept saved result envelopes and support bounded suite-only and nonpassing case projections.
 - Check required JSON property types and optionally reject extra keys in file, inline, and command JSON. Preserve command redaction diagnostics when stdout is valid JSON with an incompatible root type.
@@ -104,11 +112,10 @@
 - Qualify behavior with independent known outcomes, deliberate mutations and offline historical corpus validation.
 - Keep guarded file evaluation within the existing scale budget by reusing normalized definitions and avoiding duplicate scheduling and success-message classification. Preserve result order, case digests and attempts.
 
-[Upgrade notes](docs/RELEASE_NOTES.md) and [migration](docs/MIGRATION.md).
-
 - Save snapshot updates atomically, limit mismatch output to 64 KiB, list only regular snapshots in filename order, and reject symlink leaves.
 - Require the release suite process to exit successfully and verify its artifact checksums and assurance receipt before accepting its summary.
 - Use temporary path templates that work with both BSD and GNU `mktemp`.
+- Align the scheduled compatibility workflow with the pinned runtime, run the packaged Docker smoke check in CI, and point the manifest smoke script at the passing release suite.
 
 ## [1.1.0] - 2026-10-14
 

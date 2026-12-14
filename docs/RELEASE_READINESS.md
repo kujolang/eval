@@ -1,6 +1,6 @@
 # Eval assurance upgrade qualification
 
-**Local release qualification:** The two reported Eval performance failures and the Paperclip outcome-handling defect are resolved in the follow-up. See the [blocker resolution and verification](RELEASE_BLOCKERS.md) for the current results and remaining release workflow steps.
+See the [2.0.0 release notes](RELEASE_NOTES.md) and [release candidate runbook](release-candidate-runbook.md) for the publishing checklist. The earlier performance and Paperclip outcome-handling defects were resolved in follow-up work. [Blocker verification](RELEASE_BLOCKERS.md)
 
 The sections below retain the original qualification and release hold evidence for comparison.
 
@@ -86,4 +86,4 @@ The portable Dispatch validator was executed against real pass, fail, blocked an
 
 At the original qualification, Paperclip's pinned adapter expected exits 0 and 1. The follow-up adapter has been tested against the existing pin and the qualified candidate. See the [integration evidence](RELEASE_BLOCKERS.md#paperclip-compatibility). The evaluator extension ingests a bounded report from a separately invoked oracle. The external runner owns that process, timeout, resource observations, setup, permissions and isolation. Eval supplies experiment and execution identifiers and exports observations for external analysis. Multi-dataset scheduling, model inference, judge calibration, holdout custody, human adjudication workflows and statistical experiment analysis remain external. Repeat cohorts share their caller's working directory. Use separate runner-owned workspaces when trials need distinct fresh outputs or subject state. No whole-suite storage transaction or forced-termination recovery guarantee was established.
 
-The local verification covered the two released runtimes, standalone VM/interpreter execution, and the consumer tests above. Hosted installation, release packaging, and platform-specific performance remain unqualified. See [verification data](qualification/) for the exact results from this workstation.
+The original qualification covered two released runtimes, standalone VM and interpreter execution, and the consumer tests above. For current release qualification, use the hosted Linux and macOS jobs and the Docker check listed in the [release candidate runbook](release-candidate-runbook.md). See [verification data](qualification/) for the original workstation results.

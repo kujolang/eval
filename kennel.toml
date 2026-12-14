@@ -1,6 +1,6 @@
 [package]
 name = "eval"
-version = "1.1.0"
+version = "2.0.0"
 description = "Standalone evaluation engine for observable behavior and verifiable evidence. Contract v2.0.0."
 license = "MIT"
 authors = ["Kujolang <contact@kujolang.ai"]
@@ -35,7 +35,7 @@ artifacts = []
 
 [scripts]
 test = "kujo test"
-smoke = "kujo run main.kujo run examples/basic_suite.json --json"
+smoke = "kujo run main.kujo run examples/release_gate_suite.json --json"
 init = "kujo run main.kujo init"
 
 [package.exports]

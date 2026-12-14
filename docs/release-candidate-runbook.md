@@ -11,7 +11,7 @@ export KUJO_BIN=kujo
 ```
 
 Expected:
-- Kujo runtime prints a version string.
+- The runtime matches the released version identified by `RUNTIME_VERSION`.
 
 ## 2. Core Validation Sequence
 
@@ -21,7 +21,7 @@ Expected:
 bash scripts/verify_artifact_contract.sh
 bash scripts/cli_smoke_matrix.sh
 bash scripts/verify_docs_command_parity.sh
-bash scripts/release_quality_gates.sh
+KUJO_EVAL_CHANGELOG_BASE_REF=v1.1.0 bash scripts/release_quality_gates.sh
 bash scripts/generate_command_inventory.sh --check
 ```
 
@@ -58,7 +58,7 @@ After the sequence completes:
 - `eval_results/benchmarks.json` exists and contains benchmark suite timing data.
 - `eval_results/benchmark_trend.csv` exists and retains the latest rolling trend window used by Gate 1D slope checks.
 - No `.eval_*` temporary directories remain in the repository root.
-- Working tree is clean except for intentional version/changelog updates for the pending release.
+- The candidate commit has a clean working tree. Both hosted CI jobs and the artifact guard passed on the candidate commit. The Linux job built and ran the pinned-runtime Docker image.
 
 ### Benchmark Trend Gate Controls
 
@@ -80,6 +80,8 @@ Capture these in the release PR:
 - CLI smoke matrix output.
 - README/docs parity output.
 - Release gate summary.
+
+Confirm the package versions in `kennel.toml` and `kujo.toml` match the candidate. Review the [changelog](../CHANGELOG.md), [release notes](RELEASE_NOTES.md), and migration instructions. Record the publication date when the release is approved.
 
 ## 5. Fail-Fast Guidance
 
