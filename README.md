@@ -64,7 +64,7 @@ Eval answers:
 
 ## Requirements
 
-- Kujo CLI/runtime 1.10.0 or newer available on your machine.
+- Kujo CLI/runtime 1.10.0 or newer available on your machine. CI and Docker use the Kujo 1.11.0 release commit in `RUNTIME_VERSION`.
 - No API keys or external services needed (fully local, deterministic).
 
 ## Containerized Usage
